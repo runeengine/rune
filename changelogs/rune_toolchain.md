@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Runtimes are downloaded through `dist.runeengine.org`, which redirects to GitHub Releases, so
+  that they can move without a new version of the crate.
+
 ## 0.1.0 - 2026-12-25
 
 ### Added

@@ -263,7 +263,7 @@ cost nothing to serve and anyone can mirror them, in keeping with self-hosted re
 To start with, they are hosted on GitHub:
 
 ```text
-GitHub Pages, dist.runeengine.org   changes with every release
+GitHub Pages, gh-pages branch       changes with every release
 └── runtime/index.json              every version
     runtime/index.json.sig          its signature
 
@@ -303,17 +303,22 @@ The front and the runtime have versions of their own, so each has its own GitHub
 The signed index names each archive by file name, SHA-256 and size, never by URL. Where
 archives are downloaded from is the front's setting:
 
-- By default, `https://github.com/runeengine/rune/releases/download/v<version>/<file>`, and
-  the index from `https://dist.runeengine.org/runtime/index.json` (GitHub Pages).
-- With `RUNE_DIST_SERVER=<base>`, a mirror laid out as `<base>/runtime/index.json`,
-  `<base>/runtime/index.json.sig` and `<base>/runtime/<version>/<file>`, with
-  `<file>.minisig` next to each archive.
+- By default, `https://dist.runeengine.org`, which holds no files: it redirects the index to
+  GitHub Pages and each archive to its GitHub release (see
+  [The domain](releasing.md#the-domain)).
+- With `RUNE_DIST_SERVER=<base>`, a mirror at that URL.
+
+Both are laid out alike: `<base>/runtime/index.json`, `<base>/runtime/index.json.sig` and
+`<base>/runtime/<version>/<file>`, with `<file>.minisig` next to each archive.
 
 A mirror can then copy the files as they are, without re-signing anything, and the project
 can move off GitHub (to R2 or S3 behind a CDN) by publishing the same files elsewhere. The
-index is on the project's own domain, so it moves by changing DNS, and published fronts
-follow; archives move by changing the front's default. An index signed with absolute GitHub
-URLs would tie every mirror, and every published front, to GitHub.
+index and the archives are asked for on the project's own domain, so they move by changing where
+it redirects, and published fronts follow. An index signed with absolute GitHub URLs would tie
+every mirror, and every published front, to GitHub.
+
+`runeengine_toolchain` 0.1.0, and so the front 0.1.0, ask GitHub for archives themselves: the
+releases stay there even after a move.
 
 ### Hosting on GitHub
 
@@ -357,7 +362,7 @@ matching one has been released (see [Newer releases](#newer-releases)):
 2. Pick the newest version that matches the requirement, is not yanked, has an archive for
    this target and speaks a contract version this front does. A yanked version is only
    picked when the requirement pins it exactly (`=0.3.2`).
-3. Download the archive (from the release, or the mirror) and check its size and SHA-256
+3. Download the archive (from `dist.runeengine.org`, or the mirror) and check its size and SHA-256
    against the index.
 4. Unpack it under a temporary name inside `toolchains/`, then rename it to `<version>/`.
    `Toolchains` ignores directories not named exactly as a version, so an interrupted

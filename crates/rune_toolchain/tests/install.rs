@@ -494,9 +494,7 @@ fn official_and_mirror_urls() {
     );
     assert_eq!(
         Server::Official.archive_url(&version, &archive),
-        format!(
-            "https://github.com/runeengine/rune/releases/download/v0.3.2/rune-runtime-0.3.2-{TARGET}.tar.gz"
-        )
+        format!("https://dist.runeengine.org/runtime/0.3.2/rune-runtime-0.3.2-{TARGET}.tar.gz")
     );
     let mirror = Server::Mirror("https://mirror.example/rune/".into());
     assert_eq!(
