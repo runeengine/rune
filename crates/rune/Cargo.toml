@@ -1,7 +1,7 @@
 [package]
 name = "runeengine"
 description = "A moddable engine for games and interactive apps, built on Bevy with WebAssembly mods"
-version = "0.0.2"
+version = "0.0.3"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
