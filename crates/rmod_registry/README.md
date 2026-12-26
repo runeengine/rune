@@ -30,6 +30,35 @@ Then `scribe login --registry http://127.0.0.1:8080` saves the token for the com
 | `--storage`    | `RMOD_REGISTRY_STORAGE`      | `rmod-registry/archives`        |
 | `--max-upload` | `RMOD_REGISTRY_MAX_UPLOAD`   | 64 MiB                          |
 
+On `SIGTERM` or Ctrl-C the server stops accepting connections, answers the requests in
+progress, then exits.
+
+### In a container
+
+The [`Dockerfile`](https://github.com/runeengine/rune/blob/main/crates/rmod_registry/Dockerfile)
+builds an image of the server, from the root of the repository:
+
+```sh
+docker build -f crates/rmod_registry/Dockerfile -t rmod-registry .
+
+# Create an account and an API token, while the server is stopped.
+docker run --rm -v rmod-registry:/data rmod-registry token create --login alice
+
+# Serve the registry.
+docker run -d --name rmod-registry --restart unless-stopped --stop-timeout 60 \
+    -v rmod-registry:/data -p 127.0.0.1:8080:8080 \
+    -e RMOD_REGISTRY_PUBLIC_URL=https://mods.example.com \
+    rmod-registry
+```
+
+- The database and the archives are in `/data`: keep it in a volume. A host directory mounted
+  there instead must be writable by the user the server runs as, 65532.
+- The server speaks plain HTTP. Put a reverse proxy that serves HTTPS in front of it, and set
+  `RMOD_REGISTRY_PUBLIC_URL` to the address browsers use.
+- `--stop-timeout` is how long requests in progress, such as uploads, have to finish before
+  Docker kills the server: 10 seconds by default.
+- Run a single container: only one process can open the embedded database.
+
 ### Signing in
 
 People sign in at `/login` and create tokens at `/account` (see

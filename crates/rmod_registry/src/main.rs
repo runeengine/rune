@@ -251,6 +251,30 @@ async fn open(args: &DbArgs) -> Result<Db, BoxError> {
     Ok(db)
 }
 
+/// Listens for signals to stop from now on. The future resolves on the first: Ctrl-C, or, on
+/// Unix, the `SIGTERM` that service managers and container runtimes send.
+#[cfg(unix)]
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
+}
+
+/// Listens for Ctrl-C from now on. The future resolves on the first.
+#[cfg(windows)]
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    Ok(async move {
+        ctrl_c.recv().await;
+    })
+}
+
 async fn run(cli: Cli) -> Result<(), BoxError> {
     match cli.command {
         Command::Serve {
@@ -260,6 +284,8 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             max_upload,
             signin,
         } => {
+            // Before anything slow, so that a signal received while starting is not lost.
+            let shutdown = shutdown_signal()?;
             let web = signin.web_config(listen).await?;
             let db = open(&db).await?;
             let blobs = FsBlobStore::new(storage);
@@ -288,7 +314,8 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             registry.web = web;
             axum::serve(listener, router(Arc::new(registry)))
                 .with_graceful_shutdown(async {
-                    let _ = tokio::signal::ctrl_c().await;
+                    shutdown.await;
+                    tracing::info!("stopping once the requests in progress are answered");
                 })
                 .await?;
             Ok(())

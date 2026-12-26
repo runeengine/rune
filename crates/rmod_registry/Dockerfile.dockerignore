@@ -1,0 +1,11 @@
+# Only what cargo needs: every crate, since they are all members of the workspace.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+# .cargo is left out on purpose: its config links with clang and mold, which the image does
+# not have.
+**/target
+**/*.wasm
+**/.env*
