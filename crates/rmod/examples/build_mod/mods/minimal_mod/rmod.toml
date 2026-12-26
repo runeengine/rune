@@ -1,0 +1,20 @@
+# rmod manifest, parsed by the `rmod` crate. The format is a draft and will change.
+#
+# The mod directory contains this file and the wasm component named by `mod.entry`.
+# Built by the `build_mod` example of the `rmod` crate:
+#
+#   cargo run -p runeengine_rmod --example build_mod -- minimal_mod
+
+[mod]
+name = "minimal_mod"
+version = "0.1.0"
+description = "Minimal wasvy mod that logs and spawns an entity on startup"
+# Wasm component to load, relative to this file.
+entry = "minimal_mod.wasm"
+
+[compat]
+# Rune versions the mod works with.
+rune = "0.0.2"
+
+[dependencies]
+# Other mods this mod depends on, as version requirements resolved from the registry.

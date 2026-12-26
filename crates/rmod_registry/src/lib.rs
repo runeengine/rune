@@ -1,0 +1,16 @@
+//! Web server for the rmod registry, where rmod packages are published and downloaded.
+//!
+//! [`router`] serves the API described in [`rmod_api`] and the pages of [`web`] over a
+//! [`Registry`]: an account store
+//! and blob storage from [`registry_core`], and a [`PackageStore`] for mods. The `rmod_registry`
+//! binary runs it over SurrealDB ([`surreal`]) and a storage directory; tests use the
+//! in-memory stores.
+
+pub mod api;
+pub mod store;
+pub mod surreal;
+pub mod web;
+
+pub use api::{ApiError, Registry, router};
+pub use store::{MemoryPackageStore, PackageStore, PublishError, SearchPage, VersionRecord};
+pub use surreal::SurrealPackageStore;

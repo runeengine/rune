@@ -1,0 +1,35 @@
+# rmod_manifest (`runeengine_rmod_manifest`)
+
+Data model and parser for `rmod.toml`, the manifest of a Rune mod.
+
+The manifest is read by everything that looks at a mod: the runtime that loads it, scribe
+that resolves and stores it, the rmod registry that indexes it and the registry API types.
+Keeping it in its own small crate, apart from [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod) and its archive handling, lets
+each of them read the same structs without pulling in packaging dependencies (like
+[`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest) does for `rune.toml`).
+
+## Format
+
+```toml
+[mod]
+name = "minimal_mod"
+version = "0.1.0"
+description = "A minimal mod"            # optional
+entry = "minimal_mod.wasm"               # relative to rmod.toml
+
+[compat]                                 # optional
+rune = "0.0.1"                           # Rune versions the mod works with
+
+[dependencies]                           # optional
+physics = "1.2"                          # version requirements, resolved from the registry
+```
+
+The format is a draft and will change.
+
+## Usage
+
+```rust
+use rmod_manifest::Manifest;
+
+let manifest = Manifest::from_mod_dir("path/to/mod")?;
+```

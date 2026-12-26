@@ -1,0 +1,102 @@
+# scribe (`runeengine_scribe`)
+
+Package manager for Rune mods.
+
+scribe reads the mods a project declares in `rune.toml`, resolves them against the
+[rmod](https://github.com/runeengine/rune/tree/main/crates/rmod) registry and installs them into a store shared by all projects. It is the
+front end of the mod tooling: it ties together the manifest, the resolver and the registry
+client.
+
+## Mod store
+
+Mods from the registry are installed once, into a store shared by every project, instead of
+into each project (like Cargo's registry cache rather than `node_modules`):
+
+```text
+~/.rune/                          # or $RUNE_HOME
+├── mods/<name>/<version>/<id>/   # rmod.toml, its entry component and .rune-store.toml;
+│                                 # never modified in place
+├── toolchains/                   # Rune runtimes, managed by `rune toolchain`
+└── credentials.toml              # API tokens saved by `scribe login`, by registry URL
+```
+
+`<id>` is the start of the mod's content hash (see [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod)), and
+`.rune-store.toml` records the full hash and where the mod came from (`registry+<url>`, or
+`local` for `store add`). The same name and version with different files, from two registries
+or from a registry and a local build, are different mods and are kept apart; the same files
+are the same mod wherever they came from, and are stored once. Mods stored before content
+hashes are ignored and downloaded again.
+
+A project keeps `rune.toml` and `rune.lock`. Resolving them gives the absolute directory of
+every mod: `path` dependencies from the project itself, other mods from the store (exactly
+the mod `rune.lock` pins, or else the newest stored version that matches). Resolution never
+touches the network, so the runtime can use it.
+
+## Installing and `rune.lock`
+
+`install` makes sure the store holds every mod `rune.toml` declares by version, then writes
+`rune.lock` (see [`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest)), which pins each one by version, source
+and content hash. For each mod:
+
+Only versions that work with the project are picked: those whose `compat.rune` contains
+every Rune version the project's `[project] rune` allows (a project without one allows every
+version, so only mods without `compat.rune` fit it). Mods without `compat.rune` always fit.
+
+1. If `rune.lock` pins a version that still matches `rune.toml` and works with the project,
+   exactly that mod is used. One that no longer works, after the project's `rune` changed,
+   is picked again as below.
+   If it is not stored, it is downloaded from the registry the lockfile names, and must
+   have the locked content hash (its archive may differ, such as after the registry
+   rebuilt it). Locked versions are kept even after a newer one is published
+   or the locked one is yanked.
+2. Otherwise the newest matching version in the store that works with the project is used. With a registry, only copies
+   from that registry or local builds count.
+3. Failing that, the newest matching version that is not yanked and works with the project
+   (by the `rune` the registry's index lists for it) is taken from the registry
+   given by `--registry` or `RUNE_REGISTRY`. If the store already holds the same files (same
+   content hash, from elsewhere), that copy is used; otherwise the archive is downloaded,
+   checked against the checksum the index lists before it is unpacked, and its files
+   against the content hash.
+
+When no matching version works with the project, `install` says which versions match and
+which Rune versions each works with. `path` mods are not picked, so `install` checks them
+afterwards, with every other mod: it fails, naming the mods that do not fit
+(`incompatible_mods`), after writing `rune.lock`. Resolving without `rune.lock` (as the
+runtime does) prefers a stored version that works with the project too, and falls back to
+the newest matching one.
+
+Commit `rune.lock` with the project, so that every machine gets the same mods. To move to a
+newer version, change the requirement in `rune.toml` (or remove the mod from `rune.lock`).
+
+## Commands
+
+```sh
+scribe install [--project DIR] [--registry URL]
+                                  # install missing mods and write rune.lock
+scribe login --registry URL       # save an API token (created at URL/account), checked first
+scribe logout --registry URL      # forget it
+scribe store path                 # print the store location
+scribe store list                 # list stored mods
+scribe store add DIR [--force]    # copy a built mod directory into the store
+scribe store remove NAME VERSION  # remove every stored copy of a version
+```
+
+The same commands are available as `rune scribe ...`.
+
+## Role
+
+- Reads `rune.toml` through [`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest) and `rmod.toml` through
+  [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod).
+- Picks mod versions with [`scribe_resolver`](https://github.com/runeengine/rune/tree/main/crates/scribe_resolver) (not used yet).
+- Fetches mods from the rmod registry with [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/rmod_client).
+- Defines the command line shared by the standalone `scribe` binary
+  ([`scribe_cli`](https://github.com/runeengine/rune/tree/main/crates/scribe_cli)) and `rune scribe` (behind the `cli` feature).
+
+## Status
+
+- Implemented: the mod store, keeping mods apart by source and checksum, offline
+  resolution, downloading missing mods from a registry (`install --registry`, or
+  `RUNE_REGISTRY`), `rune.lock`, and the `install` and `store` commands.
+- Not yet: `update` (moving locked mods to newer versions), `--locked` (failing instead of
+  changing `rune.lock`), version selection across mods' own dependencies (they must be
+  declared by the project), `add`.

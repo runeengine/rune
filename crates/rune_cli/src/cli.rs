@@ -1,0 +1,113 @@
+mod styles;
+
+use clap::{Args, Parser, Subcommand};
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+#[derive(Args)]
+pub struct GlobalOptions {
+    /// Sets a custom config file
+    #[arg(short, long, value_name = "FILE", global = true)]
+    pub config: Option<PathBuf>,
+
+    /// Turn debugging information on
+    #[arg(short, long, action = clap::ArgAction::Count, global = true)]
+    pub debug: u8,
+
+    /// Turn off debugging information
+    #[arg(short, long, global = true)]
+    pub quiet: bool,
+}
+
+#[derive(Parser)]
+#[command(version, about, long_about = None)]
+#[command(styles = styles::STYLES)]
+#[command(override_usage = "rune [+TOOLCHAIN] [OPTIONS] <COMMAND>")]
+#[command(
+    after_help = "+TOOLCHAIN runs `rune run` with an installed version (such as +0.4) or a linked \
+                  toolchain (such as +dev)."
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
+    #[clap(flatten)]
+    pub global: GlobalOptions,
+}
+
+#[derive(Subcommand)]
+pub enum Commands {
+    /// Run a Rune project
+    Run(RunArgs),
+    /// Manage mods declared in rune.toml
+    Scribe(scribe::cli::ScribeArgs),
+    /// Manage the Rune runtimes installed or linked side by side
+    Toolchain(ToolchainArgs),
+}
+
+#[derive(Args)]
+pub struct RunArgs {
+    /// Path of the project directory to run (relative or absolute).
+    /// Defaults to the current directory.
+    pub path: Option<PathBuf>,
+
+    /// Run without window/rendering (headless)
+    #[arg(long)]
+    pub minimal: bool,
+
+    /// Do not look for a newer runtime release nor download missing mods (also
+    /// RUNE_OFFLINE=1)
+    #[arg(long)]
+    pub offline: bool,
+
+    /// Arguments to pass to the project, after `--`
+    #[arg(last = true)]
+    pub args: Vec<OsString>,
+}
+
+#[derive(Args)]
+pub struct ToolchainArgs {
+    #[command(subcommand)]
+    pub command: ToolchainCommand,
+}
+
+#[derive(Subcommand)]
+pub enum ToolchainCommand {
+    /// List installed and linked toolchains, and the one this project would use
+    List,
+    /// Download and install the newest runtime matching a version requirement, or install
+    /// one from a local archive
+    Install {
+        /// Versions to pick from, such as `0.3` (the newest 0.3.x) or `=0.3.2`
+        #[arg(required_unless_present = "from", conflicts_with = "from")]
+        requirement: Option<semver::VersionReq>,
+        /// Install this runtime archive instead of downloading one, checked by its signature
+        #[arg(long, value_name = "ARCHIVE")]
+        from: Option<PathBuf>,
+        /// The archive's signature; <ARCHIVE>.minisig by default
+        #[arg(long, value_name = "SIGNATURE", requires = "from")]
+        sig: Option<PathBuf>,
+    },
+    /// Use a local build of rune-rt as a toolchain, under a name (`rune +NAME run`)
+    Link {
+        /// Name of the toolchain, such as `dev`
+        name: String,
+        /// Directory holding the rune-rt executable, such as `target/debug`
+        dir: PathBuf,
+    },
+    /// Forget a linked toolchain; the build itself is kept
+    Unlink {
+        /// Name of the toolchain
+        name: String,
+    },
+    /// Remove an installed toolchain
+    Remove {
+        /// Version to remove, such as `0.3.2`
+        version: semver::Version,
+    },
+    /// Remove installed toolchains that no project run so far would pick
+    Gc {
+        /// Only say what would be removed
+        #[arg(long)]
+        dry_run: bool,
+    },
+}

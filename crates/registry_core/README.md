@@ -1,0 +1,101 @@
+# registry_core (`runeengine_registry_core`)
+
+Shared building blocks for the [rpak](https://github.com/runeengine/rune/tree/main/crates/rpak_registry) and [rmod](https://github.com/runeengine/rune/tree/main/crates/rmod_registry) registry
+servers.
+
+Each registry is self-contained, with its own database and storage, so that it can be hosted
+on its own. This crate holds what every registry needs, so that each server only adds what is
+specific to its package format.
+
+- **Accounts** (`accounts`): registries do not manage passwords. People sign in with an
+  identity provider and an account is tied to an `Identity`: the provider and its subject
+  for the person. `AccountStore` keeps accounts, tokens, browser sessions and short-lived
+  sign-in tickets; `authenticate` checks a token sent by a client.
+- **Signing in** (`signin`, features `signin` and `workos`): the `IdentityProvider` trait and
+  three providers, all authorization code flows with PKCE where supported:
+  `WorkOsProvider` (WorkOS AuthKit, through the official `workos` SDK), `GitHubProvider`
+  (a GitHub OAuth app) and `OidcProvider` (any OpenID Connect provider, from its issuer URL).
+- **Pages** (`web`, feature `web`): an axum router for signing in, choosing a login the first
+  time, and creating and revoking API tokens. A registry implements `WebState` and merges it.
+- **API tokens** (`auth`): random tokens prefixed with `rune_`, shown once and stored only as
+  their SHA-256. A token's `Grant` limits it to some scopes (publish new packages, publish
+  updates, yank, change owners) and optionally to some packages.
+- **Archive storage** (`storage`): `BlobStore` keeps archives by key outside the database.
+  `FsBlobStore` uses a directory, enough for a small self-hosted registry.
+
+Stores are traits with in-memory implementations (`MemoryAccountStore`, `MemoryBlobStore`)
+for tests.
+
+## Identities
+
+So that the rmod and rpak registries (and any others) recognize the same person, the provider
+part of an identity names the provider itself, never a name from a registry's configuration:
+
+| Provider | `provider` | `subject` |
+|---|---|---|
+| GitHub | `github` (`github:<URL>` for GitHub Enterprise Server) | the numeric user id |
+| OpenID Connect | the issuer URL, without a trailing `/` | the ID token's `sub` |
+| WorkOS | `workos:<client id>`, one per WorkOS environment | the user id (`user_01…`) |
+| Made with `token create` | `local:<instance id>`, unique to the registry | the login |
+
+A subject is unique only within its provider, which is why both are kept. Registries using
+the same WorkOS environment, GitHub or issuer share people; staging and production WorkOS
+environments do not.
+
+A login is chosen in the registry the first time someone signs in (a provider's user name or
+email is only suggested) and does not follow later changes at the provider.
+
+Self-hosted registries choose their providers, or none: GitHub is never required. Accounts
+made on the server (`token create`) need no provider at all.
+
+## Sign-in pages
+
+| Route | |
+|---|---|
+| `GET /login` | lists the providers (or goes straight to the only one) |
+| `GET /auth/{provider}/login`, `/callback` | the authorization code flow |
+| `GET`, `POST /signup` | choosing a login on the first sign-in |
+| `GET /account` | the account and its tokens |
+| `POST /account/tokens`, `/account/tokens/{id}/revoke` | creating (shown once) and revoking tokens |
+| `POST /logout` | signing out |
+
+- Providers send the browser back to `<public URL>/auth/<provider>/callback`; register that
+  URL with the provider.
+- The sign-in state (PKCE verifier, nonce) is kept in a ticket in the database, used once and
+  valid for 15 minutes; the browser only sees a random `state`.
+- A session is a random cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on `https`), stored as
+  its SHA-256 and valid for 30 days. Forms carry a token derived from the cookie against
+  cross-site request forgery.
+- OpenID Connect ID tokens come straight from the provider's token endpoint over TLS, so
+  their signature is not checked (OpenID Connect Core 3.1.3.7); issuer, audience, expiry and
+  nonce are.
+
+## SurrealDB
+
+With the `surrealdb` feature, the `surreal` module provides `SurrealAccountStore` and schema
+migrations.
+
+- Registries connect through `Surreal<Any>`, so the endpoint picks the engine at run time:
+  `mem://` for tests, `surrealkv://<dir>` to embed the database (a self-hosted registry then
+  needs nothing else running), or `ws://<host>` for a SurrealDB server. The registry binary
+  enables the engines it supports with the `surrealdb` features `kv-mem`, `kv-surrealkv` and
+  `protocol-ws`.
+- `migrate(db, component, migrations)` applies each migration not yet recorded in the
+  `_migration` table, in its own transaction with its record. A registry runs this crate's
+  `MIGRATIONS` under `registry_core`, then its own under its own component name. A database
+  migrated further than the running registry knows is refused. Migrations live in
+  `src/surreal/*.surql`; never edit one that was released, add a new one.
+- Records are identified by a random `uid` field rather than by SurrealDB record ids, so ids
+  stay plain strings outside the database.
+
+SurrealDB is licensed under the Business Source License 1.1, which forbids offering it as a
+database service to third parties; using it as a registry's storage is allowed.
+
+## Status
+
+- Implemented: tokens and grants, accounts, sessions and tickets in memory and in SurrealDB,
+  migrations, sign-in with WorkOS, GitHub and OpenID Connect, the sign-in and token pages,
+  blob storage in a directory or in memory.
+- Not yet: object storage, more than one OpenID Connect provider from the command line,
+  limiting a token to some packages from the pages, removing expired sessions in the
+  background (they are refused, and tickets are removed as they are used).

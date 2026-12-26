@@ -1,0 +1,34 @@
+# Installing Rune
+
+Rune comes in two parts: the `rune` command, and the runtimes it runs projects with. Several
+versions of the runtime can be installed side by side.
+
+## The `rune` command
+
+It is built from source for now, with [Rust](https://rustup.rs/) 1.100 or newer:
+
+```sh
+cargo install --locked --git https://github.com/runeengine/rune runeengine_cli
+```
+
+## A runtime
+
+Runtimes are downloaded ready to run, and their signature is checked:
+
+```sh
+rune toolchain install 0.0
+```
+
+This installs the newest version that matches `0.0`. To see what is installed:
+
+```sh
+rune toolchain list
+```
+
+Runtimes are built for:
+
+| Platform | Architecture | Oldest supported |
+|---|---|---|
+| Windows | x64, Arm | Windows 11 26H2 |
+| macOS | Apple silicon | macOS 27 |
+| Linux | x64, Arm | glibc 2.43 (Fedora 44, Ubuntu 26.04) |

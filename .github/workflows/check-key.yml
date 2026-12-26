@@ -1,0 +1,55 @@
+# Checks that the signing key in the `release` environment opens with its password and is one
+# of the official keys built into fronts. Signs and publishes nothing. Run it before the first
+# release and after changing the secrets: a release only finds a wrong key once every target is
+# built. Design: docs/design/releasing.md#checking-the-key.
+
+name: Check key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check-key:
+    name: Check key
+    # What runs beside the key is what main holds, as for yank.yml.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          bash .github/scripts/install-rust.sh
+
+      - name: Build xtask
+        run: cargo build --locked -p xtask
+
+      # Decoded as release.yml and yank.yml do, so that this finds a key stored wrongly too.
+      - name: Check the key
+        run: |
+          umask 077
+          printf '%s' "$RUNE_DIST_KEY" | base64 -d > "$RUNNER_TEMP/index.key"
+          cargo xtask check-key --key "$RUNNER_TEMP/index.key"
+        env:
+          RUNE_DIST_KEY: ${{ secrets.RUNE_DIST_KEY }}
+          RUNE_DIST_KEY_PASSWORD: ${{ secrets.RUNE_DIST_KEY_PASSWORD }}
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/index.key"

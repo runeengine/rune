@@ -1,0 +1,9 @@
+# zizmor's settings (it checks the workflows, see ci.yml).
+
+rules:
+  # Refuses caches in workflows that publish. It takes ci.yml for one because it runs on
+  # pushes to `release/*`, but ci.yml publishes nothing: releases are built by release.yml,
+  # which uses no cache and stays checked.
+  cache-poisoning:
+    ignore:
+      - ci.yml

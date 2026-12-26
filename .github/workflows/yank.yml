@@ -1,0 +1,114 @@
+# Marks a published runtime version yanked in the index on gh-pages (or no longer, with undo),
+# and signs the index again. The release and its archives are untouched: a yanked version stays
+# downloadable for projects that pin it. The runtime's crates are then yanked on crates.io by
+# hand: the run's summary has the commands. Design: docs/design/releasing.md#yanking.
+
+name: Yank
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to yank, such as 0.3.2
+        type: string
+        required: true
+      undo:
+        description: Unyank it instead
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dist-index
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  yank:
+    name: ${{ inputs.undo && 'Unyank' || 'Yank' }} ${{ inputs.version }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write # gh-pages
+    env:
+      VERSION: ${{ inputs.version }}
+      UNDO: ${{ inputs.undo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: site
+          # The token is given to the push alone, as in release.yml.
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          bash .github/scripts/install-rust.sh
+
+      - name: Build xtask
+        run: cargo build --locked -p xtask
+
+      - name: Sign the index
+        run: |
+          umask 077
+          printf '%s' "$RUNE_DIST_KEY" | base64 -d > "$RUNNER_TEMP/index.key"
+          undo=()
+          if [ "$UNDO" = true ]; then undo=(--undo); fi
+          cargo xtask yank --version "$VERSION" "${undo[@]}" --current site --key "$RUNNER_TEMP/index.key" --official
+        env:
+          RUNE_DIST_KEY: ${{ secrets.RUNE_DIST_KEY }}
+          RUNE_DIST_KEY_PASSWORD: ${{ secrets.RUNE_DIST_KEY_PASSWORD }}
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/index.key"
+
+      - name: Publish the index
+        working-directory: site
+        run: |
+          what=$([ "$UNDO" = true ] && echo Unyank || echo Yank)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add runtime/index.json runtime/index.json.sig
+          git commit -m "$what the Rune $VERSION runtime"
+          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # By hand: crates.io takes a token from trusted publishing to publish only.
+      - name: Say how to yank the crates
+        run: |
+          # So that runeengine is never offered with a bevy_rune that is yanked.
+          if [ "$UNDO" = true ]; then
+            what=Unyank
+            commands=$(printf 'cargo yank --undo %s\n' "bevy_rune@$VERSION" "runeengine@$VERSION")
+          else
+            what=Yank
+            commands=$(printf 'cargo yank %s\n' "runeengine@$VERSION" "bevy_rune@$VERSION")
+          fi
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## $what the crates too
+
+          The index is done. If $VERSION of the runtime's crates is on crates.io, ${what,} it there as
+          well, with a crates.io token of the \`yank\` scope, limited to these two crates, in
+          \`CARGO_REGISTRY_TOKEN\`. Revoke the token afterwards.
+
+          \`\`\`sh
+          $commands
+          \`\`\`
+          EOF

@@ -1,0 +1,24 @@
+[package]
+name = "runeengine_manifest"
+description = "Parsing and data model for rune.toml project manifests"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rune_manifest"
+
+[dependencies]
+# `std` is needed to deserialize paths.
+serde = { workspace = true, features = ["derive", "std"] }
+semver = { workspace = true, features = ["serde"] }
+toml.workspace = true
+rmod.workspace = true
+
+[lints]
+workspace = true

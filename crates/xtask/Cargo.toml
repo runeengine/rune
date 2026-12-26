@@ -1,0 +1,29 @@
+[package]
+name = "xtask"
+description = "Release tasks: packaging runtimes and publishing their signed index (`cargo xtask`)"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+clap.workspace = true
+flate2.workspace = true
+minisign.workspace = true
+rune_toolchain = { workspace = true, features = ["index"] }
+semver = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json.workspace = true
+tar.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+# The round-trip test installs what it publishes, as a front does.
+rune_toolchain = { workspace = true, features = ["install"] }
+tempfile.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

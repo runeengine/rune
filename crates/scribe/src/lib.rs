@@ -1,0 +1,130 @@
+//! Scribe: package manager for Rune mods.
+//!
+//! Mods installed from registries are kept once, in a store in the Rune home directory
+//! (`~/.rune/mods`, see [`RuneHome`] and [`ModStore`]), and shared by every project. A
+//! project only declares the mods it needs in `rune.toml`; [`install`] downloads those
+//! missing from the store and pins what it picked in `rune.lock`, and [`resolve_project`]
+//! finds the directory of each one, in the store or, for `path` dependencies, in the project
+//! itself, without the network. `scribe login` keeps registry tokens in [`Credentials`].
+
+#[cfg(feature = "cli")]
+pub mod cli;
+mod compat;
+mod credentials;
+mod fetch;
+mod home;
+mod resolve;
+mod store;
+
+pub use compat::{Incompatible, fits, incompatible_mods};
+pub use credentials::Credentials;
+pub use fetch::{Installed, ModSource, install, select};
+pub use home::{RUNE_HOME_ENV, RuneHome};
+pub use resolve::{ModOrigin, ResolvedMod, Unresolved, resolve, resolve_project};
+pub use store::{ModStore, StoredMod};
+
+use semver::{Version, VersionReq};
+use std::fmt;
+use std::path::PathBuf;
+
+/// Error returned by scribe.
+#[derive(Debug)]
+pub enum Error {
+    /// The user's home directory could not be determined; set `RUNE_HOME`.
+    NoHomeDir,
+    /// A file or directory could not be accessed.
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// A project's `rune.toml` could not be read.
+    ProjectManifest(rune_manifest::Error),
+    /// `rune.lock` could not be read, parsed or written.
+    Lockfile(rune_manifest::LockError),
+    /// A mod's `rmod.toml` could not be read.
+    ModManifest(rmod::ManifestError),
+    /// A mod name that cannot be used, such as one with path separators.
+    InvalidName(String),
+    /// A mod directory does not contain the entry its `rmod.toml` names.
+    MissingEntry { path: PathBuf },
+    /// A mod package could not be read or written.
+    Package(rmod::Error),
+    /// A registry refused a request or could not be reached.
+    Registry(rmod_client::Error),
+    /// The store already holds this version of the mod.
+    AlreadyStored { name: String, version: Version },
+    /// The store does not hold this version of the mod.
+    NotStored { name: String, version: Version },
+    /// Some of a project's mods could not be resolved.
+    Unresolved(Vec<Unresolved>),
+    /// The project's `[project] rune` allows Rune versions some of its mods do not work
+    /// with (their `compat.rune`). `None` allows any version.
+    Incompatible {
+        requirement: Option<VersionReq>,
+        mods: Vec<Incompatible>,
+    },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoHomeDir => write!(
+                f,
+                "could not determine the home directory; set {RUNE_HOME_ENV}"
+            ),
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::ProjectManifest(source) => source.fmt(f),
+            Self::ModManifest(source) => source.fmt(f),
+            Self::Lockfile(source) => source.fmt(f),
+            Self::Package(source) => source.fmt(f),
+            Self::Registry(source) => source.fmt(f),
+            Self::InvalidName(name) => write!(f, "invalid mod name `{name}`"),
+            Self::MissingEntry { path } => write!(f, "mod entry {} does not exist", path.display()),
+            Self::AlreadyStored { name, version } => {
+                write!(f, "`{name}` {version} is already in the store")
+            }
+            Self::NotStored { name, version } => {
+                write!(f, "`{name}` {version} is not in the store")
+            }
+            Self::Unresolved(mods) => {
+                write!(f, "could not resolve mods:")?;
+                for module in mods {
+                    write!(f, "\n  {module}")?;
+                }
+                Ok(())
+            }
+            Self::Incompatible { requirement, mods } => {
+                match requirement {
+                    Some(requirement) => write!(
+                        f,
+                        "rune.toml allows Rune {requirement}, but not every such version works \
+                         with these mods:"
+                    )?,
+                    None => write!(
+                        f,
+                        "rune.toml allows any Rune version (it has no `rune` in [project]), but \
+                         these mods work only with some:"
+                    )?,
+                }
+                for module in mods {
+                    write!(f, "\n  {module}")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::ProjectManifest(source) => Some(source),
+            Self::ModManifest(source) => Some(source),
+            Self::Lockfile(source) => Some(source),
+            Self::Package(source) => Some(source),
+            Self::Registry(source) => Some(source),
+            _ => None,
+        }
+    }
+}

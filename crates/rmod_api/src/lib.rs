@@ -1,0 +1,271 @@
+//! Request and response types of the rmod registry HTTP API, shared by the registry server
+//! (`rmod_registry`) and its client (`rmod_client`) so that both agree on the wire format.
+//!
+//! All bodies are JSON except archives, which are sent and received as raw bytes
+//! (`application/octet-stream`). Paths are built with the functions in [`paths`].
+//!
+//! | Method   | Path                                         | Body / response                      |
+//! |----------|----------------------------------------------|--------------------------------------|
+//! | `GET`    | `/index/{name}`                              | → [`ModIndex`]                       |
+//! | `GET`    | `/api/v1/mods?q=&page=`                      | → [`SearchResults`]                  |
+//! | `GET`    | `/api/v1/mods/{name}`                        | → [`ModDetails`]                     |
+//! | `PUT`    | `/api/v1/mods`                               | archive → [`Published`]              |
+//! | `GET`    | `/api/v1/mods/{name}/{version}/download`     | → archive                            |
+//! | `PUT`    | `/api/v1/mods/{name}/{version}/yank`         | → [`Success`]                           |
+//! | `PUT`    | `/api/v1/mods/{name}/{version}/unyank`       | → [`Success`]                           |
+//! | `GET`    | `/api/v1/mods/{name}/owners`                 | → [`Owners`]                         |
+//! | `PUT`    | `/api/v1/mods/{name}/owners`                 | [`OwnersChange`] → [`Success`]          |
+//! | `DELETE` | `/api/v1/mods/{name}/owners`                 | [`OwnersChange`] → [`Success`]          |
+//!
+//! Reading needs no authentication. Changes need an API token, sent as
+//! `Authorization: Bearer <token>`. Failures answer with an [`ErrorBody`].
+
+pub mod paths;
+
+use jiff::Timestamp;
+use rmod::{Checksum, ContentHash};
+use semver::{Version, VersionReq};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// Every published version of a mod, with what a resolver needs to pick one.
+///
+/// Served at [`paths::index`], outside `/api/v1`, so that it can also be served as static
+/// files from a CDN. Versions are listed oldest first; yanked ones stay listed so that
+/// lockfiles naming them still resolve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModIndex {
+    pub name: String,
+    pub versions: Vec<IndexVersion>,
+}
+
+/// One version in a [`ModIndex`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexVersion {
+    pub version: Version,
+    /// The mod's own dependencies, from its `rmod.toml`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, VersionReq>,
+    /// Rune versions the mod works with (`compat.rune`), if declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rune: Option<VersionReq>,
+    /// Checksum of the archive served by [`paths::download`], to check a download before
+    /// unpacking it.
+    pub checksum: Checksum,
+    /// Content hash of the mod's files, which identifies the mod in lockfiles.
+    pub content_hash: ContentHash,
+    /// Yanked versions are not picked for new resolutions, but can still be downloaded.
+    #[serde(default)]
+    pub yanked: bool,
+}
+
+/// A mod's page: its description, owners and versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModDetails {
+    pub name: String,
+    /// Description of the newest version that is not yanked.
+    pub description: Option<String>,
+    pub owners: Vec<User>,
+    /// Newest first.
+    pub versions: Vec<VersionDetails>,
+}
+
+/// One version in [`ModDetails`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionDetails {
+    pub version: Version,
+    /// Checksum of the archive.
+    pub checksum: Checksum,
+    /// Content hash of the mod's files.
+    pub content_hash: ContentHash,
+    /// Size of the archive, in bytes.
+    pub size: u64,
+    pub yanked: bool,
+    pub published_at: Timestamp,
+    pub published_by: User,
+}
+
+/// A registry account, as shown publicly.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct User {
+    /// Name of the account, unique within the registry.
+    pub login: String,
+}
+
+/// Results of a search, one page at a time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchResults {
+    pub mods: Vec<SearchHit>,
+    /// Number of matching mods across all pages.
+    pub total: u64,
+}
+
+/// One mod in [`SearchResults`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub name: String,
+    pub description: Option<String>,
+    /// Newest version that is not yanked.
+    pub newest_version: Version,
+}
+
+/// Query of a search.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchQuery {
+    /// Words to look for in names and descriptions. Lists every mod when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q: Option<String>,
+    /// Page to return, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+/// Answer to a successful publish.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
+    pub name: String,
+    pub version: Version,
+    /// Checksum of the archive, as received.
+    pub checksum: Checksum,
+    /// Content hash of the mod's files.
+    pub content_hash: ContentHash,
+}
+
+/// The owners of a mod, who may publish new versions, yank them and change owners.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owners {
+    pub users: Vec<User>,
+}
+
+/// Owners to add or remove, by login.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnersChange {
+    pub logins: Vec<String>,
+}
+
+/// Body of a successful change that has nothing else to report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Success {
+    pub ok: bool,
+}
+
+impl Success {
+    pub const fn new() -> Self {
+        Self { ok: true }
+    }
+}
+
+/// Body of every failed request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorBody {
+    pub code: ErrorCode,
+    /// Explanation for people, which may change; act on `code` instead.
+    pub message: String,
+}
+
+/// What went wrong, for clients to act on.
+///
+/// Codes unknown to a client (from a newer registry) deserialize as [`ErrorCode::Other`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ErrorCode {
+    /// The request is malformed.
+    BadRequest,
+    /// No valid API token was sent.
+    Unauthorized,
+    /// The token does not allow this, or its user does not own the mod.
+    Forbidden,
+    /// The mod or version does not exist.
+    NotFound,
+    /// The archive or its `rmod.toml` is invalid.
+    InvalidPackage,
+    /// The archive is larger than the registry accepts.
+    TooLarge,
+    /// This version is already published; versions are never replaced.
+    VersionExists,
+    /// The name is taken by another mod, or too close to one.
+    NameTaken,
+    /// The registry failed; retrying may help.
+    Internal,
+    #[serde(other)]
+    Other,
+}
+
+impl fmt::Display for ErrorBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ErrorBody {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn index_wire_format() {
+        let checksum = Checksum::of(b"physics");
+        let content_hash = ContentHash::of_files([("rmod.toml", &b"physics"[..])]);
+        let index = ModIndex {
+            name: "physics".into(),
+            versions: vec![
+                IndexVersion {
+                    version: Version::new(1, 0, 0),
+                    dependencies: BTreeMap::new(),
+                    rune: None,
+                    checksum,
+                    content_hash,
+                    yanked: true,
+                },
+                IndexVersion {
+                    version: Version::new(1, 2, 0),
+                    dependencies: [("math".to_owned(), VersionReq::parse("^0.3").unwrap())].into(),
+                    rune: Some(VersionReq::parse("0.0.1").unwrap()),
+                    checksum,
+                    content_hash,
+                    yanked: false,
+                },
+            ],
+        };
+        let value = serde_json::to_value(&index).unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "name": "physics",
+                "versions": [
+                    {
+                        "version": "1.0.0",
+                        "checksum": checksum.to_string(),
+                        "content_hash": content_hash.to_string(),
+                        "yanked": true,
+                    },
+                    {
+                        "version": "1.2.0",
+                        "dependencies": { "math": "^0.3" },
+                        "rune": "^0.0.1",
+                        "checksum": checksum.to_string(),
+                        "content_hash": content_hash.to_string(),
+                        "yanked": false,
+                    },
+                ],
+            })
+        );
+        assert_eq!(serde_json::from_value::<ModIndex>(value).unwrap(), index);
+    }
+
+    #[test]
+    fn unknown_error_codes_are_other() {
+        let body: ErrorBody =
+            serde_json::from_value(json!({ "code": "rate_limited", "message": "slow down" }))
+                .unwrap();
+        assert_eq!(body.code, ErrorCode::Other);
+        let body: ErrorBody =
+            serde_json::from_value(json!({ "code": "version_exists", "message": "taken" }))
+                .unwrap();
+        assert_eq!(body.code, ErrorCode::VersionExists);
+    }
+}

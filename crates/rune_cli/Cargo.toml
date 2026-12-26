@@ -1,0 +1,30 @@
+[package]
+name = "runeengine_cli"
+description = "The rune command: runs Rune projects with an installed runtime and manages their mods and runtimes"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "front"
+
+[lib]
+name = "rune_cli"
+
+[[bin]]
+name = "rune"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+rune_manifest.workspace = true
+rmod_client.workspace = true
+rune_toolchain = { workspace = true, features = ["install"] }
+scribe = { workspace = true, features = ["cli"] }
+semver.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

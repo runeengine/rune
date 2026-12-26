@@ -1,0 +1,22 @@
+[package]
+name = "runeengine_rpak_app"
+description = "Application that downloads and runs rpak packages"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# Only an executable: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "rpak_app"
+
+[[bin]]
+name = "rpak_app"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

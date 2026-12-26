@@ -1,0 +1,111 @@
+# Builds the book (book/), and publishes it from main to https://docs.runeengine.org.
+#
+# The site is served by GitHub Pages of runeengine/docs, which holds nothing but the built
+# book: Pages of this repository serve the index of runtimes (gh-pages, see release.yml), and
+# a repository has only one site. Design: docs/design/releasing.md#the-book.
+
+name: Book
+
+on:
+  pull_request:
+    paths:
+      - "book/**"
+      - .github/workflows/book.yml
+      - .github/scripts/install-mdbook.sh
+  push:
+    branches: [main]
+    paths:
+      - "book/**"
+      - .github/workflows/book.yml
+      - .github/scripts/install-mdbook.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: book-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build the book
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mdBook
+        run: bash .github/scripts/install-mdbook.sh
+
+      - name: Build
+        run: mdbook build book
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: book
+          path: target/book/
+          # .nojekyll, without which Pages would run the site through Jekyll.
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # A job of its own, so that nothing but Git runs where the key is.
+  publish:
+    name: Publish the book
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: docs
+      url: https://docs.runeengine.org
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: book
+          path: site
+
+      # One commit, replaced every time: the history is that of book/ in this repository.
+      - name: Commit the site
+        working-directory: site
+        run: |
+          test -f index.html && test -f CNAME && test -f .nojekyll
+          {
+            echo "# docs"
+            echo
+            echo "The built site of <https://docs.runeengine.org>. Every publish replaces it: change"
+            echo "[its source](https://github.com/$GITHUB_REPOSITORY/tree/main/book) instead."
+          } > README.md
+          git init -q -b main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit -q -m "Publish the book of $GITHUB_REPOSITORY@$GITHUB_SHA"
+
+      - name: Push it to runeengine/docs
+        working-directory: site
+        run: |
+          if [ -z "$DOCS_DEPLOY_KEY" ]; then
+            echo "::error::the environment docs has no secret DOCS_DEPLOY_KEY (see docs/design/releasing.md)"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$DOCS_DEPLOY_KEY" > "$RUNNER_TEMP/docs.key"
+          # GitHub's host key, as https://api.github.com/meta lists it.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" \
+            > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/docs.key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          git push --force git@github.com:runeengine/docs.git HEAD:main
+        env:
+          DOCS_DEPLOY_KEY: ${{ secrets.DOCS_DEPLOY_KEY }}
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/docs.key"

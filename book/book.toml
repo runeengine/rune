@@ -1,0 +1,19 @@
+# The user guide, published to https://docs.runeengine.org by .github/workflows/book.yml.
+# Preview it with `mdbook serve book --open` (see CONTRIBUTING.md).
+
+[book]
+title = "The Rune Book"
+description = "Guide to Rune, a moddable engine for games and interactive apps"
+language = "en"
+
+[build]
+# In `target`, which Git ignores already. Relative to this file.
+build-dir = "../target/book"
+# A chapter in SUMMARY.md without a file is a mistake, not a file to create.
+create-missing = false
+
+[output.html]
+# Written to `CNAME`, where GitHub Pages reads the domain of the site.
+cname = "docs.runeengine.org"
+git-repository-url = "https://github.com/runeengine/rune"
+edit-url-template = "https://github.com/runeengine/rune/edit/main/book/{path}"

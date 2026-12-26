@@ -1,0 +1,43 @@
+# Running a project
+
+`rune run` runs the project in a directory, by default the current one:
+
+```sh
+rune run path/to/project
+```
+
+It downloads the mods that are missing, picks the newest installed runtime the project works
+with, and starts it. With `--offline`, nothing is downloaded.
+
+## `rune.toml`
+
+Every project has a `rune.toml` at its root:
+
+```toml
+[project]
+name = "hello_world"
+version = "0.1.0"
+rune = "0.0.2"                              # Rune versions it runs with
+
+[mods]
+minimal_mod = { path = "mods/minimal_mod" } # a local mod
+```
+
+A mod is given either by `path`, relative to `rune.toml`, or by a version requirement, such as
+`physics = "1.2"`, to get it from a registry.
+
+## `rune.lock`
+
+`rune run` writes the exact version of every mod from a registry to `rune.lock`. Commit it with
+the project, so that every machine gets the same mods.
+
+## An example
+
+The Rune repository has a small project, `hello_world`, whose mod logs a message and spawns an
+entity. In a clone
+[set up](https://github.com/runeengine/rune/blob/main/CONTRIBUTING.md#setting-up-a-clone) with
+`cargo xtask setup`, which also builds the mod:
+
+```sh
+rune run crates/rune/examples/minimal_run/projects/hello_world
+```

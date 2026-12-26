@@ -1,0 +1,4 @@
+#!/bin/sh
+# Checks the message against CONTRIBUTING.md. Turned on, once per clone, with
+# `git config core.hooksPath .githooks`; `git commit --no-verify` skips it.
+exec cargo --quiet xtask commit-msg "$1"

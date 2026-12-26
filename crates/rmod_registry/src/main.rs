@@ -1,0 +1,323 @@
+//! The rmod registry server.
+//!
+//! ```sh
+//! # Create an account and an API token (before starting the server when the database is
+//! # embedded, since only one process can open it).
+//! rmod_registry token create --login alice
+//! # Serve the registry.
+//! rmod_registry serve --listen 127.0.0.1:8080
+//! ```
+//!
+//! Every option can also be set by environment variable (`RMOD_REGISTRY_*`).
+
+use clap::{Args, Parser, Subcommand};
+use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider, is_valid_login};
+use registry_core::surreal::{SurrealAccountStore, connect};
+use registry_core::web::WebConfig;
+use registry_core::{AccountStore, FsBlobStore, Grant, Identity, issue_token};
+use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+#[derive(Debug, Parser)]
+#[command(
+    version,
+    about = "Server of the rmod registry, where Rune mods are published"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Serve the registry
+    Serve {
+        #[command(flatten)]
+        db: DbArgs,
+        /// Address to listen on
+        #[arg(long, env = "RMOD_REGISTRY_LISTEN", default_value = "127.0.0.1:8080")]
+        listen: SocketAddr,
+        /// Directory where archives are stored
+        #[arg(
+            long,
+            env = "RMOD_REGISTRY_STORAGE",
+            default_value = "rmod-registry/archives"
+        )]
+        storage: PathBuf,
+        /// Largest archive accepted, in bytes
+        #[arg(long, env = "RMOD_REGISTRY_MAX_UPLOAD", default_value_t = 64 * 1024 * 1024)]
+        max_upload: usize,
+        #[command(flatten)]
+        signin: Box<SignInArgs>,
+    },
+    /// Manage accounts' API tokens
+    Token {
+        #[command(subcommand)]
+        command: TokenCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum TokenCommand {
+    /// Create a token with every permission for a local account, creating the account if
+    /// needed, and print it
+    Create {
+        #[command(flatten)]
+        db: DbArgs,
+        /// Login of the account
+        #[arg(long)]
+        login: String,
+        /// Label of the token, such as the machine using it
+        #[arg(long, default_value = "cli")]
+        name: String,
+    },
+}
+
+/// How people sign in from a browser. Every provider is optional; without any, accounts
+/// are only made with `token create`. Pass secrets through the environment rather than as
+/// options, which other users of the machine can see.
+#[derive(Debug, Args)]
+struct SignInArgs {
+    /// The registry's address as browsers reach it, such as `https://mods.example.com`.
+    /// Providers send the browser back to `<URL>/auth/<provider>/callback`. Defaults to
+    /// `http://<listen address>`.
+    #[arg(long, env = "RMOD_REGISTRY_PUBLIC_URL", value_name = "URL")]
+    public_url: Option<String>,
+    /// Client id of a WorkOS environment, to sign in with WorkOS AuthKit
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_WORKOS_CLIENT_ID",
+        requires = "workos_api_key"
+    )]
+    workos_client_id: Option<String>,
+    /// API key of the WorkOS environment
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_WORKOS_API_KEY",
+        hide_env_values = true,
+        requires = "workos_client_id"
+    )]
+    workos_api_key: Option<String>,
+    /// Text of the WorkOS sign-in button
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_WORKOS_DISPLAY_NAME",
+        default_value = "Rune account"
+    )]
+    workos_display_name: String,
+    /// Client id of a GitHub OAuth app, to sign in with GitHub
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_GITHUB_CLIENT_ID",
+        requires = "github_client_secret"
+    )]
+    github_client_id: Option<String>,
+    /// Client secret of the GitHub OAuth app
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_GITHUB_CLIENT_SECRET",
+        hide_env_values = true,
+        requires = "github_client_id"
+    )]
+    github_client_secret: Option<String>,
+    /// Issuer URL of an OpenID Connect provider (Keycloak, Authentik, Entra ID, Google, …)
+    #[arg(long, env = "RMOD_REGISTRY_OIDC_ISSUER", requires_all = ["oidc_client_id", "oidc_client_secret"])]
+    oidc_issuer: Option<String>,
+    /// Client id at the OpenID Connect provider
+    #[arg(long, env = "RMOD_REGISTRY_OIDC_CLIENT_ID", requires = "oidc_issuer")]
+    oidc_client_id: Option<String>,
+    /// Client secret at the OpenID Connect provider
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_OIDC_CLIENT_SECRET",
+        hide_env_values = true,
+        requires = "oidc_issuer"
+    )]
+    oidc_client_secret: Option<String>,
+    /// Text of the OpenID Connect sign-in button
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_OIDC_DISPLAY_NAME",
+        default_value = "single sign-on"
+    )]
+    oidc_display_name: String,
+}
+
+impl SignInArgs {
+    /// The pages' configuration, for a registry listening on `listen`.
+    async fn web_config(self, listen: SocketAddr) -> Result<WebConfig, BoxError> {
+        let public_url = self
+            .public_url
+            .unwrap_or_else(|| format!("http://{listen}"));
+        let mut config = WebConfig::new(public_url, "rmod registry")
+            .with_search(rmod_registry::web::SEARCH_PATH);
+        if let (Some(client_id), Some(api_key)) = (self.workos_client_id, self.workos_api_key) {
+            config = config.with_provider(
+                WorkOsProvider::from_credentials(api_key, client_id)
+                    .with_display_name(self.workos_display_name),
+            );
+        }
+        if let (Some(client_id), Some(secret)) = (self.github_client_id, self.github_client_secret)
+        {
+            config = config.with_provider(GitHubProvider::new(client_id, secret));
+        }
+        if let (Some(issuer), Some(client_id), Some(secret)) = (
+            self.oidc_issuer,
+            self.oidc_client_id,
+            self.oidc_client_secret,
+        ) {
+            let provider =
+                OidcProvider::discover("oidc", self.oidc_display_name, &issuer, client_id, secret)
+                    .await
+                    .map_err(|e| format!("cannot use the OpenID Connect provider {issuer}: {e}"))?;
+            config = config.with_provider(provider);
+        }
+        Ok(config)
+    }
+}
+
+#[derive(Debug, Args)]
+struct DbArgs {
+    /// Database endpoint: `surrealkv://<dir>` (embedded), `ws://<host>` (SurrealDB server)
+    /// or `mem://` (in memory, lost on exit)
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_DB",
+        default_value = "surrealkv://rmod-registry/db"
+    )]
+    db: String,
+    /// Database namespace
+    #[arg(long, env = "RMOD_REGISTRY_DB_NAMESPACE", default_value = "rune")]
+    namespace: String,
+    /// Database name
+    #[arg(long, env = "RMOD_REGISTRY_DB_DATABASE", default_value = "rmod")]
+    database: String,
+}
+
+/// Stack size of the threads that run the server.
+///
+/// SurrealDB's query engine recurses deeply, more so when built without optimizations, and
+/// overflows the default stacks (1 MiB for the main thread on Windows, 2 MiB for others), so
+/// everything runs on threads with this much instead.
+const STACK_SIZE: usize = 16 * 1024 * 1024;
+
+fn main() -> ExitCode {
+    // Logs go to stderr, so that stdout only carries output such as a created token.
+    // SurrealDB's own information messages are left out unless `RUST_LOG` asks for them.
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,surrealdb=warn".into()),
+        )
+        .init();
+    let cli = Cli::parse();
+    let main = std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(STACK_SIZE)
+        .spawn(move || {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(STACK_SIZE)
+                .build()
+                .map_err(BoxError::from)?
+                .block_on(run(cli))
+        })
+        .expect("the main thread starts");
+    match main
+        .join()
+        .unwrap_or_else(|_| Err("the server panicked".into()))
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+type Db =
+    registry_core::surreal::surrealdb::Surreal<registry_core::surreal::surrealdb::engine::any::Any>;
+
+/// Connects to the database and brings its schema up to date.
+async fn open(args: &DbArgs) -> Result<Db, BoxError> {
+    let db = connect(&args.db, &args.namespace, &args.database).await?;
+    surreal::migrate(&db).await?;
+    Ok(db)
+}
+
+async fn run(cli: Cli) -> Result<(), BoxError> {
+    match cli.command {
+        Command::Serve {
+            db,
+            listen,
+            storage,
+            max_upload,
+            signin,
+        } => {
+            let web = signin.web_config(listen).await?;
+            let db = open(&db).await?;
+            let blobs = FsBlobStore::new(storage);
+            let filled = surreal::backfill_content_hashes(&db, &blobs).await?;
+            if filled > 0 {
+                tracing::info!("computed the content hash of {filled} published versions");
+            }
+            let mut registry = Registry::new(
+                SurrealAccountStore::new(db.clone()),
+                SurrealPackageStore::new(db),
+                blobs,
+            );
+            registry.max_upload = max_upload;
+            let listener = tokio::net::TcpListener::bind(listen).await?;
+            tracing::info!("serving the rmod registry on http://{listen}");
+            if web.providers.is_empty() {
+                tracing::info!("no identity provider: accounts are made with `token create`");
+            } else {
+                let names: Vec<&str> = web.providers.iter().map(|p| p.name()).collect();
+                tracing::info!(
+                    "signing in at {}/login with {}",
+                    web.public_url,
+                    names.join(", ")
+                );
+            }
+            registry.web = web;
+            axum::serve(listener, router(Arc::new(registry)))
+                .with_graceful_shutdown(async {
+                    let _ = tokio::signal::ctrl_c().await;
+                })
+                .await?;
+            Ok(())
+        }
+        Command::Token {
+            command: TokenCommand::Create { db, login, name },
+        } => {
+            if !is_valid_login(&login) {
+                return Err(format!(
+                    "login `{login}` must be 1 to 39 lowercase letters, digits and `-`"
+                )
+                .into());
+            }
+            let accounts = SurrealAccountStore::new(open(&db).await?);
+            let now = jiff::Timestamp::now();
+            // An account of this registry alone, which no identity provider vouches for.
+            let identity = Identity {
+                provider: Identity::local_provider(&accounts.instance_id().await?),
+                subject: login.clone(),
+            };
+            let user = accounts.sign_in(identity, login, now).await?;
+            let (_, secret) =
+                issue_token(&accounts, &user.id, name, Grant::full(), now, None).await?;
+            eprintln!(
+                "Created a token for `{}`. It is shown only once:",
+                user.login
+            );
+            println!("{}", secret.as_str());
+            Ok(())
+        }
+    }
+}

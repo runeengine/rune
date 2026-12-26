@@ -1,0 +1,388 @@
+//! The pages people browse mods with, next to the sign-in and account pages of
+//! [`registry_core::web`].
+//!
+//! | Route | |
+//! |---|---|
+//! | `GET /` | every mod, a page at a time |
+//! | `GET /mods?q=&page=` | mods whose name contains the words |
+//! | `GET /mods/{name}` | a mod at its newest version that is not yanked |
+//! | `GET /mods/{name}/{version}` | a mod at a given version |
+
+use crate::api::Registry;
+use crate::store::{PackageStore, VersionRecord};
+use axum::Router;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use jiff::Timestamp;
+use maud::{Html, display, html};
+use registry_core::web::{WebResult, page, signed_in_login};
+use registry_core::{AccountStore, UserId};
+use rmod_api::paths;
+use semver::Version;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Page the header's search box sends its words to.
+pub const SEARCH_PATH: &str = "/mods";
+
+/// Mods listed on a page.
+const PAGE_SIZE: u64 = 20;
+
+type Shared<A, P, B> = State<Arc<Registry<A, P, B>>>;
+
+/// The routes of the pages.
+pub fn router<A, P, B>(registry: Arc<Registry<A, P, B>>) -> Router
+where
+    A: AccountStore + 'static,
+    P: PackageStore + 'static,
+    B: Send + Sync + 'static,
+{
+    Router::new()
+        .route("/", get(search::<A, P, B>))
+        .route(SEARCH_PATH, get(search::<A, P, B>))
+        .route("/mods/{name}", get(newest::<A, P, B>))
+        .route("/mods/{name}/{version}", get(version::<A, P, B>))
+        .with_state(registry)
+}
+
+#[derive(Deserialize)]
+struct SearchParams {
+    #[serde(default)]
+    q: String,
+    page: Option<u64>,
+}
+
+/// A mod in a list: its newest version that is not yanked, or its newest if all are.
+struct Listed {
+    record: VersionRecord,
+    /// Whether every version is yanked.
+    yanked: bool,
+}
+
+fn listed(mut versions: Vec<VersionRecord>) -> Option<Listed> {
+    let yanked = versions.iter().all(|v| v.yanked);
+    let index = versions
+        .iter()
+        .rposition(|v| !v.yanked)
+        .or(versions.len().checked_sub(1))?;
+    Some(Listed {
+        record: versions.swap_remove(index),
+        yanked,
+    })
+}
+
+async fn search<A, P, B>(
+    State(registry): Shared<A, P, B>,
+    Query(params): Query<SearchParams>,
+    headers: HeaderMap,
+) -> WebResult
+where
+    A: AccountStore + 'static,
+    P: PackageStore + 'static,
+    B: Send + Sync + 'static,
+{
+    let login = signed_in_login(&*registry, &headers).await?;
+    let query = params.q.trim().to_lowercase();
+    let page_number = params.page.unwrap_or(1).max(1);
+    let found = registry
+        .packages
+        .search(
+            &query,
+            (page_number - 1).saturating_mul(PAGE_SIZE),
+            PAGE_SIZE,
+        )
+        .await?;
+    let mut mods = Vec::with_capacity(found.names.len());
+    for name in &found.names {
+        if let Some(listed) = listed(registry.packages.versions(name).await?) {
+            mods.push(listed);
+        }
+    }
+    let pages = found.total.div_ceil(PAGE_SIZE).max(1);
+    let page_link = |n: u64| {
+        let mut url = form_query(SEARCH_PATH, &[("q", &query)]);
+        if n > 1 {
+            url.push(if query.is_empty() { '?' } else { '&' });
+            url.push_str(&format!("page={n}"));
+        }
+        url
+    };
+
+    let content = html! {
+        @if query.is_empty() {
+            h1 { "Mods" }
+            p.muted { "Mods for Rune, published to the " (registry.web.site_name) "." }
+        } @else {
+            h1 { "Mods matching \u{201c}" (query) "\u{201d}" }
+        }
+        form method="get" action=(SEARCH_PATH) role="search" {
+            p { input type="search" name="q" value=(query) placeholder="Search by name" aria-label="Search by name" autofocus[query.is_empty()]; }
+        }
+        @if mods.is_empty() {
+            p.muted {
+                @if query.is_empty() { "No mods are published yet." }
+                @else { "No mod names contain \u{201c}" (query) "\u{201d}." }
+            }
+        } @else {
+            p.muted {
+                (found.total) @if found.total == 1 { " mod" } @else { " mods" }
+            }
+            table {
+                @for m in &mods {
+                    tr {
+                        td {
+                            a href=(mod_path(m.record.name())) { strong { (m.record.name()) } }
+                            " " span.tag { (display(m.record.version())) }
+                            @if m.yanked { " " span.tag { "yanked" } }
+                        }
+                        td.muted { (m.record.manifest.module.description.as_deref().unwrap_or("")) }
+                    }
+                }
+            }
+            @if pages > 1 {
+                p {
+                    @if page_number > 1 { a href=(page_link(page_number - 1)) { "\u{2190} Previous" } " " }
+                    span.muted { "Page " (page_number) " of " (pages) }
+                    @if page_number < pages { " " a href=(page_link(page_number + 1)) { "Next \u{2192}" } }
+                }
+            }
+        }
+    };
+    let title = if query.is_empty() {
+        String::new()
+    } else {
+        format!("\u{201c}{query}\u{201d}")
+    };
+    Ok(page(&registry.web, login.as_deref(), &title, content).into_response())
+}
+
+/// `path` with `params` as a query string, leaving out empty values.
+fn form_query(path: &str, params: &[(&str, &str)]) -> String {
+    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in params.iter().filter(|(_, v)| !v.is_empty()) {
+        serializer.append_pair(key, value);
+    }
+    let query = serializer.finish();
+    if query.is_empty() {
+        path.to_owned()
+    } else {
+        format!("{path}?{query}")
+    }
+}
+
+fn mod_path(name: &str) -> String {
+    format!("/mods/{name}")
+}
+
+fn version_path(name: &str, version: &Version) -> String {
+    format!("/mods/{name}/{version}")
+}
+
+async fn newest<A, P, B>(
+    state: Shared<A, P, B>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> WebResult
+where
+    A: AccountStore + 'static,
+    P: PackageStore + 'static,
+    B: Send + Sync + 'static,
+{
+    mod_page(state, headers, name, None).await
+}
+
+async fn version<A, P, B>(
+    state: Shared<A, P, B>,
+    Path((name, version)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> WebResult
+where
+    A: AccountStore + 'static,
+    P: PackageStore + 'static,
+    B: Send + Sync + 'static,
+{
+    mod_page(state, headers, name, Some(version)).await
+}
+
+/// A page answering that what was asked for does not exist, with the header.
+fn not_found(
+    registry_web: &registry_core::web::WebConfig,
+    login: Option<&str>,
+    message: Html,
+) -> Response {
+    let content = html! {
+        h1 { "Not found" }
+        p { (message) }
+        p { a href="/" { "All mods" } }
+    };
+    (
+        StatusCode::NOT_FOUND,
+        page(registry_web, login, "Not found", content),
+    )
+        .into_response()
+}
+
+async fn mod_page<A, P, B>(
+    State(registry): Shared<A, P, B>,
+    headers: HeaderMap,
+    name: String,
+    version: Option<String>,
+) -> WebResult
+where
+    A: AccountStore + 'static,
+    P: PackageStore + 'static,
+    B: Send + Sync + 'static,
+{
+    let login = signed_in_login(&*registry, &headers).await?;
+    let missing = |message: Html| Ok(not_found(&registry.web, login.as_deref(), message));
+    // Names are checked before any lookup, like the API does.
+    let mut versions = if rmod::is_valid_name(&name) {
+        registry.packages.versions(&name).await?
+    } else {
+        Vec::new()
+    };
+    if versions.is_empty() {
+        return missing(html! { "There is no mod named " code { (name) } "." });
+    }
+    versions.reverse(); // Newest first.
+
+    let shown = match &version {
+        None => versions.iter().find(|v| !v.yanked).unwrap_or(&versions[0]),
+        Some(asked) => match asked
+            .parse::<Version>()
+            .ok()
+            .and_then(|asked| versions.iter().find(|v| *v.version() == asked))
+        {
+            Some(record) => record,
+            None => {
+                return missing(html! {
+                    a href=(mod_path(&name)) { (name) } " has no version " code { (asked) } "."
+                });
+            }
+        },
+    };
+
+    let owners = registry.packages.owners(&name).await?;
+    let mut logins: HashMap<&UserId, String> = HashMap::new();
+    for id in owners.iter().chain([&shown.published_by]) {
+        if !logins.contains_key(id) {
+            let login = match registry.accounts.user(id).await? {
+                Some(user) => user.login,
+                None => "(deleted account)".to_owned(),
+            };
+            logins.insert(id, login);
+        }
+    }
+
+    let module = &shown.manifest.module;
+    let shown_version = shown.version();
+    let date = |t: Timestamp| t.strftime("%Y-%m-%d").to_string();
+    let content = html! {
+        h1 { (name) " " span.tag { (display(shown_version)) } }
+        @if shown.yanked {
+            p.notice {
+                "This version is yanked: projects already using it keep it, but no new project gets it."
+            }
+        }
+        @if let Some(description) = &module.description {
+            p { (description) }
+        }
+
+        h2 { "Use it" }
+        p { "Add it to the " code { "[mods]" } " of your project's " code { "rune.toml" } ":" }
+        pre { code { "[mods]\n" (name) " = \"" (display(shown_version)) "\"" } }
+
+        h2 { "About this version" }
+        table {
+            tr { th { "Published" } td { (date(shown.published_at)) " by " (logins[&shown.published_by]) } }
+            tr {
+                th { "Rune" }
+                td {
+                    @if let Some(rune) = &shown.manifest.compat.rune { code { (display(rune)) } }
+                    @else { span.muted { "any version" } }
+                }
+            }
+            tr { th { "Size" } td { (size(shown.size)) } }
+            tr { th { "Content hash" } td { code { (display(&shown.content_hash)) } } }
+            tr { th { "Archive" } td { a href=(paths::download(&name, shown_version)) { "Download" } } }
+        }
+
+        h2 { "Dependencies" }
+        @if shown.manifest.dependencies.is_empty() {
+            p.muted { "None." }
+        } @else {
+            table {
+                @for (dependency, requirement) in &shown.manifest.dependencies {
+                    tr {
+                        td { a href=(mod_path(dependency)) { (dependency) } }
+                        td { code { (display(requirement)) } }
+                    }
+                }
+            }
+        }
+
+        h2 { "Versions" }
+        table {
+            @for record in &versions {
+                tr {
+                    td {
+                        @if record.version() == shown_version {
+                            strong { (display(record.version())) }
+                        } @else {
+                            a href=(version_path(&name, record.version())) { (display(record.version())) }
+                        }
+                        @if record.yanked { " " span.tag { "yanked" } }
+                    }
+                    td.muted { (date(record.published_at)) }
+                }
+            }
+        }
+
+        h2 { "Owners" }
+        p {
+            @for (i, owner) in owners.iter().enumerate() {
+                @if i > 0 { ", " }
+                (logins[owner])
+            }
+        }
+    };
+    let title = format!("{name} {shown_version}");
+    Ok(page(&registry.web, login.as_deref(), &title, content).into_response())
+}
+
+/// `bytes` for people, such as `12.3 KiB`.
+fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["bytes", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} bytes")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(size(42), "42 bytes");
+        assert_eq!(size(1536), "1.5 KiB");
+        assert_eq!(size(5 * 1024 * 1024), "5.0 MiB");
+    }
+
+    #[test]
+    fn query_strings() {
+        assert_eq!(form_query("/mods", &[("q", "")]), "/mods");
+        assert_eq!(form_query("/mods", &[("q", "a b&c")]), "/mods?q=a+b%26c");
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "minimal_mod"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+# A wasm component, built for the `wasm32-wasip2` target.
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64.1"
+
+# A mod is a standalone crate, not a member of the Rune workspace.
+[workspace]

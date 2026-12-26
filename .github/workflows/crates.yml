@@ -1,0 +1,99 @@
+# Publishes one of the front and shared crates on crates.io. The runtime's crates are published
+# by release.yml, with their runtime. Design: docs/design/releasing.md, "Publishing the front
+# and shared crates".
+#
+# Started by hand ("Run workflow") on main, with the name of the crate: the version is the one in
+# its manifest. The crates it depends on are published before it, one run each.
+#
+# The first version of a crate is published by hand: crates.io only trusts this workflow for a
+# crate that exists.
+
+name: Publish a crate
+
+on:
+  workflow_dispatch:
+    inputs:
+      crate:
+        description: Package to publish, such as runeengine_rmod
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Per crate: in one group for all, a third run would cancel the second while it waits.
+concurrency:
+  group: crates-${{ inputs.crate }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check ${{ inputs.crate }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # CI's runs on the commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that CI passed
+        run: bash .github/scripts/check-ci.sh main "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      - name: Check that the crate can be published
+        run: bash .github/scripts/check-crate.sh "$CRATE"
+        env:
+          CRATE: ${{ inputs.crate }}
+
+  publish:
+    name: Publish ${{ inputs.crate }}
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Deploys from main and release branches only, after a reviewer approves. Holds no secrets:
+    # crates.io trusts this workflow in this environment.
+    environment: crates
+    # Building the crate runs the build scripts of its dependencies: nothing here can write to
+    # the repository.
+    permissions:
+      contents: read
+      id-token: write # crates.io's trusted publishing
+    steps:
+      # The commit that was checked: a push to main in between changes nothing.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          bash .github/scripts/install-rust.sh
+
+      # Lasts 30 minutes, and is revoked when the job ends.
+      - name: Get a token from crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      # Builds the package against crates.io before the upload: never with --no-verify.
+      - name: Publish
+        run: cargo publish --locked -p "$CRATE"
+        env:
+          CRATE: ${{ inputs.crate }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

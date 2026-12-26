@@ -1,0 +1,4 @@
+#!/bin/sh
+# Checks the names of new branches against CONTRIBUTING.md. Turned on by `cargo xtask setup`;
+# `git push --no-verify` skips it. Git writes what is pushed to standard input.
+exec cargo --quiet xtask pre-push

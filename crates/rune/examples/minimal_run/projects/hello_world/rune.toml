@@ -1,0 +1,14 @@
+# Rune project manifest, parsed by the `rune_manifest` crate.
+
+[project]
+name = "hello_world"
+version = "0.1.0"
+description = "Hello world Rune project run by the `minimal_run` example"
+# Rune versions the project runs with; every mod's `compat.rune` must contain them.
+rune = "0.0.2"
+
+[mods]
+# Mods the project depends on, keyed by name, loaded when the project starts.
+#
+# physics = "1.2"                                   # from the mod store (~/.rune/mods)
+minimal_mod = { path = "mods/minimal_mod" }         # local mod directory, relative to this file

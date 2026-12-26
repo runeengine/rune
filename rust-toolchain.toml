@@ -1,0 +1,4 @@
+# The Rust version every build uses, locally and in release CI (see docs/design/releasing.md).
+# Raised in a commit of its own, like any other change.
+[toolchain]
+channel = "1.100.0"

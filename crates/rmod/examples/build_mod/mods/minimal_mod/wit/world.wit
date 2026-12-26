@@ -1,0 +1,12 @@
+package rune:minimal-mod;
+
+/// World targeted by the `minimal_mod` example.
+world minimal-mod {
+    use wasvy:ecs/app@0.0.11.{commands};
+
+    /// Runs once when the mod is loaded.
+    export hello: func(commands: commands);
+
+    /// Required by the wasvy host: exports `setup`, where systems are registered.
+    include wasvy:ecs/guest@0.0.11;
+}

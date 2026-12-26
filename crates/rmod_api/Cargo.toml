@@ -1,0 +1,26 @@
+[package]
+name = "runeengine_rmod_api"
+description = "Request and response types of the rmod registry HTTP API"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rmod_api"
+
+[dependencies]
+jiff = { workspace = true, features = ["serde"] }
+rmod.workspace = true
+semver = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["std", "derive"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

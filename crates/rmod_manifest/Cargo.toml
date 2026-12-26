@@ -1,0 +1,23 @@
+[package]
+name = "runeengine_rmod_manifest"
+description = "Parsing and data model for rmod.toml mod manifests"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rmod_manifest"
+
+[dependencies]
+# `std` is needed to deserialize paths.
+serde = { workspace = true, features = ["std"] }
+semver = { workspace = true, features = ["serde"] }
+toml.workspace = true
+
+[lints]
+workspace = true

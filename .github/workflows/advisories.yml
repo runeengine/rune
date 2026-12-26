@@ -1,0 +1,45 @@
+# Checks the dependencies against the RustSec advisory database (cargo deny, configured in
+# deny.toml). Advisories are published whatever this repository does, so this runs daily,
+# and on the changes that can bring one in: the lockfile and deny.toml. The rest of
+# cargo-deny's checks run in ci.yml. Design: docs/design/releasing.md.
+
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [Cargo.lock, deny.toml, .github/workflows/advisories.yml]
+  push:
+    branches: [main]
+    paths: [Cargo.lock, deny.toml, .github/workflows/advisories.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust and cargo-deny
+        run: |
+          bash .github/scripts/install-rust.sh
+          bash .github/scripts/install-cargo-deny.sh
+
+      - name: cargo deny
+        run: cargo deny --locked check advisories

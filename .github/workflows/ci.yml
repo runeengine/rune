@@ -1,0 +1,248 @@
+# Lints and tests every pull request and every push to main or a release branch. Those
+# pushes, and pull requests into them, are tested on every platform releases are built for;
+# pull requests into other branches skip the two Arm runners, which are slower and scarcer.
+# A release (release.yml) only starts on a commit of a release branch this workflow passed
+# on, so every released target has been tested.
+# Design: docs/design/releasing.md.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # By branch too: a release branch starts on a commit of main, and each has a run of its own.
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The same list as in release.yml.
+  FEDORA_PACKAGES: >-
+    git jq gcc gcc-c++ clang mold pkgconf-pkg-config
+    libX11-devel libxkbcommon-devel wayland-devel alsa-lib-devel systemd-devel
+  # The same as in release.yml.
+  DNF_OPTIONS: >-
+    --setopt=minrate=200k --setopt=timeout=15 --setopt=install_weak_deps=False
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    # Clippy builds Bevy, which needs the same system libraries as a test build.
+    container: fedora:44
+    timeout-minutes: 30
+    steps:
+      - name: Install system packages
+        run: |
+          # shellcheck disable=SC2086 # split into options and packages on purpose
+          dnf install -y $DNF_OPTIONS $FEDORA_PACKAGES
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      # A step of its own: the PATH install-rust.sh sets only applies from the next step on.
+      - name: Install rustfmt and Clippy
+        run: rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # It asks git for the files, which refuses a checkout that belongs to another user, as
+      # it does in a container.
+      - name: Check that comments and documentation are in English
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cargo xtask language
+
+      # The rules are in docs/design/toolchains.md, "Keeping releases in lockstep".
+      - name: Check that the crates of each release share a version
+        run: cargo xtask check-versions
+
+  # The dependency graph against deny.toml: licenses, sources, and banned or duplicated
+  # crates. Security advisories are checked by advisories.yml instead, since a new one can
+  # fail any pull request, whatever it changes.
+  deny:
+    name: Check dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust and cargo-deny
+        run: |
+          bash .github/scripts/install-rust.sh
+          bash .github/scripts/install-cargo-deny.sh
+
+      - name: cargo deny
+        run: cargo deny --locked check bans licenses sources
+
+      # License texts in every crate, and rust-version against rust-toolchain.toml.
+      - name: Check crates
+        run: bash .github/scripts/check-crates.sh
+
+  # What only publishing to crates.io would find: a dependency without a version, a file outside
+  # the crate, a feature the workspace turns on for it. Packages every crate that is published,
+  # and builds each from its package, up to the upload. Two jobs, since the runtime's crates
+  # build Bevy; they are packaged without the others, as they are released. A crate not named
+  # here is in the second.
+  package:
+    name: Package (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: runtime
+            crates: -p bevy_rune -p runeengine
+          - name: front and shared
+            crates: --workspace --exclude bevy_rune --exclude runeengine
+    steps:
+      - name: Install system packages
+        run: |
+          # shellcheck disable=SC2086 # split into options and packages on purpose
+          dnf install -y $DNF_OPTIONS $FEDORA_PACKAGES diffutils
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.name }}
+
+      # Not `cargo package`, which stops at the crates that are not published instead of
+      # leaving them out.
+      - name: Package and build
+        run: |
+          # Packages of earlier versions, from the cache.
+          rm -rf target/package
+          # shellcheck disable=SC2086 # split into arguments on purpose
+          cargo publish --dry-run --locked $CRATES
+        env:
+          CRATES: ${{ matrix.crates }}
+
+      - name: Compare with crates.io
+        run: bash .github/scripts/check-published.sh target/package/tmp-crate/*.crate
+
+  # The workflows themselves, release.yml above all: it holds the signing key and runs
+  # rarely, so its mistakes would otherwise first show up on a release.
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Syntax, expressions, and the shell in `run:` (the image includes shellcheck).
+      # Dependabot does not update Docker images named here: raise it by hand.
+      - name: actionlint
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color
+
+      # Security: permissions, template injection, credentials, unpinned actions.
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          # Pinned, and raised by hand like the actionlint image.
+          version: 1.33.1
+          # Findings fail the job and show as annotations, rather than going to code
+          # scanning, which would need `security-events: write`.
+          advanced-security: false
+          annotations: true
+
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    # A cold build on Windows takes about 25 minutes.
+    timeout-minutes: &test-timeout 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-24.04
+            container: fedora:44
+          - name: Windows
+            runner: windows-2025
+          - name: macOS
+            runner: xcode-27
+    env: &test-env
+      MACOSX_DEPLOYMENT_TARGET: "27.0"
+    steps: &test-steps
+      - name: Install system packages
+        if: matrix.container
+        run: |
+          # shellcheck disable=SC2086 # split into options and packages on purpose
+          dnf install -y $DNF_OPTIONS $FEDORA_PACKAGES
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      # Unlike releases, which are built from nothing, tests use a cache.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The runtime's minimal-mode test loads this mod. Components are not committed
+      # (.gitignore has *.wasm), so it is built from source here, as it would be locally.
+      - name: Build the test mod
+        run: |
+          rustup target add wasm32-wasip2
+          cargo run -p runeengine_rmod --example build_mod --locked -- minimal_mod \
+            --out crates/rune/examples/minimal_run/projects/hello_world/mods/minimal_mod
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+  # The Arm targets, for main and release branches only: on pushes to them and pull requests
+  # into them. Same steps as `test`.
+  test-arm:
+    name: Test (${{ matrix.name }})
+    if: github.event_name == 'push' || github.base_ref == 'main' || startsWith(github.base_ref, 'release/')
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: *test-timeout
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux Arm
+            runner: ubuntu-24.04-arm
+            container: fedora:44
+          - name: Windows Arm
+            runner: windows-11-arm
+    env: *test-env
+    steps: *test-steps

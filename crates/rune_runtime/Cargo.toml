@@ -1,0 +1,35 @@
+[package]
+name = "runeengine_runtime"
+description = "The Rune runtime executable that the rune command starts, one per installed version"
+version = "0.0.2"
+edition.workspace = true
+rust-version.workspace = true
+# Only an executable: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "runtime"
+
+[[bin]]
+name = "rune-rt"
+path = "src/main.rs"
+
+[dependencies]
+# A runtime is what players run: it always renders and reads the usual image formats.
+rune = { workspace = true, features = ["render", "image_formats"] }
+rune_toolchain.workspace = true
+
+[features]
+# Bevy's debugging aids (`bevy/debug`, `track_location`, `bevy_dev_tools`), for local builds:
+# `cargo build -p runeengine_runtime --features dev`. Off by default, so that distributed
+# runtimes, built without features, never have it.
+dev = ["rune/dev"]
+
+[dev-dependencies]
+tempfile.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

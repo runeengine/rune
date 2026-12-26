@@ -1,0 +1,35 @@
+# rmod_api (`runeengine_rmod_api`)
+
+Request and response types of the [rmod registry](https://github.com/runeengine/rune/tree/main/crates/rmod_registry) HTTP API, shared by the
+server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/rmod_client) so that both agree on the wire format.
+
+| Method   | Path                                     | Body / response                 |
+|----------|------------------------------------------|---------------------------------|
+| `GET`    | `/index/{name}`                          | → `ModIndex`                    |
+| `GET`    | `/api/v1/mods?q=&page=`                  | → `SearchResults`               |
+| `GET`    | `/api/v1/mods/{name}`                    | → `ModDetails`                  |
+| `PUT`    | `/api/v1/mods`                           | archive → `Published`           |
+| `GET`    | `/api/v1/mods/{name}/{version}/download` | → archive                       |
+| `PUT`    | `/api/v1/mods/{name}/{version}/yank`     | → `Success`                     |
+| `PUT`    | `/api/v1/mods/{name}/{version}/unyank`   | → `Success`                     |
+| `GET`    | `/api/v1/mods/{name}/owners`             | → `Owners`                      |
+| `PUT`    | `/api/v1/mods/{name}/owners`             | `OwnersChange` → `Success`      |
+| `DELETE` | `/api/v1/mods/{name}/owners`             | `OwnersChange` → `Success`      |
+
+- Bodies are JSON, except archives, sent and received as raw bytes.
+- The index lists every version of a mod with its dependencies, supported Rune versions,
+  archive checksum, content hash and yanked flag: what scribe needs to resolve. The archive
+  checksum checks a download before it is unpacked; the content hash (of `rmod.toml` and the
+  entry) identifies the mod and is what lockfiles record. It is outside `/api/v1` so
+  that it can also be served as static files.
+- Publishing sends only the archive: the registry reads the name, version and dependencies
+  from the `rmod.toml` inside it. Versions are never replaced, only yanked.
+- Reading needs no authentication; changes need an API token (`Authorization: Bearer ...`).
+- Failures answer with `ErrorBody { code, message }`; clients act on `code`.
+
+The `paths` module builds request paths for clients and holds the same paths as route
+patterns for the server.
+
+## Status
+
+Draft: the types exist, but no server or client uses them yet.

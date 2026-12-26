@@ -1,0 +1,39 @@
+# bevy_rune
+
+The Bevy plugin behind the Rune runtime. [`rune`](https://github.com/runeengine/rune/tree/main/crates/rune) builds a `RunePlugin` from its run
+options and adds it to a Bevy `App`.
+
+## What `RunePlugin` sets up
+
+- **Normal mode**: Bevy's `DefaultPlugins`, loading assets from the absolute directory given to
+  `RunePluginBuilder::asset_dir`.
+- **Minimal mode**: no Bevy plugins; the app that adds `RunePlugin` provides what it needs.
+- **Mod loading**: wasvy's `ModLoaderPlugin`.
+- `debug` is accepted but does nothing yet.
+
+```rust
+let plugin = RunePlugin::builder()
+    .minimal(false)
+    .debug(false)
+    .asset_dir(project_dir.join("assets"))
+    .build();
+```
+
+## Features
+
+None are on by default; `bevy_asset` is always on.
+
+- `dev`: Bevy's debugging aids (`debug`, `track_location`, `bevy_dev_tools`).
+- `render`: a window and 2D rendering (window, winit with X11 and Wayland, render, core
+  pipeline, camera, sprites, text).
+- `image_formats`: PNG, BMP, GIF, JPEG and WebP.
+
+Dynamic linking of Bevy, for faster rebuilds, is not a feature: turn it on per command for a
+package that depends on `bevy` directly, such as this one or `runeengine`:
+
+```sh
+cargo run -p runeengine --example minimal_run --features bevy/dynamic_linking
+```
+
+It does not work on Windows, where `bevy_dylib` exports more symbols than a DLL can hold
+(65535) and fails to link.

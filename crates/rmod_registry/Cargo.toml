@@ -1,0 +1,46 @@
+[package]
+name = "runeengine_rmod_registry"
+description = "Web server for the rmod registry, where rmod packages are published"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# A server, run from its own builds: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "registries"
+
+[lib]
+name = "rmod_registry"
+
+[[bin]]
+name = "rmod_registry"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+clap = { workspace = true, features = ["derive", "env"] }
+jiff.workspace = true
+maud.workspace = true
+registry_core = { workspace = true, features = ["surrealdb", "web", "workos"] }
+rmod.workspace = true
+rmod_api.workspace = true
+semver.workspace = true
+serde.workspace = true
+surrealdb = { workspace = true, features = ["kv-mem", "kv-surrealkv", "protocol-ws", "rustls"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+url.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

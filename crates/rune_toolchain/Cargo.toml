@@ -1,0 +1,53 @@
+[package]
+name = "runeengine_toolchain"
+description = "Versions of the Rune runtime installed side by side, and picking one for a project"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rune_toolchain"
+
+[dependencies]
+# `std` is needed to deserialize paths.
+serde = { workspace = true, features = ["derive", "std"] }
+semver = { workspace = true, features = ["serde"] }
+toml.workspace = true
+
+# `index` and `install`
+flate2 = { workspace = true, optional = true }
+minisign-verify = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+
+[dev-dependencies]
+flate2.workspace = true
+minisign.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+url.workspace = true
+
+[features]
+# The signed index of a distribution server: reading, checking and selecting from it, and
+# checking archives against it. No network, for tools that write or check an index.
+index = ["dep:minisign-verify", "dep:serde_json", "dep:sha2"]
+# Installing toolchains from a distribution server: downloads and unpacking. The front needs
+# it; a runtime, which only reads the contract, does not.
+install = ["index", "dep:flate2", "dep:tar", "dep:ureq", "dep:url"]
+
+[[test]]
+name = "install"
+required-features = ["install"]
+
+[lints]
+workspace = true

@@ -1,0 +1,181 @@
+//! The pages for browsing mods, over the in-memory stores.
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use jiff::Timestamp;
+use registry_core::{AccountStore, Identity, MemoryAccountStore, MemoryBlobStore, UserId};
+use rmod::{Checksum, ContentHash};
+use rmod_registry::{MemoryPackageStore, PackageStore, Registry, VersionRecord, router};
+use semver::Version;
+use std::sync::Arc;
+
+type TestRegistry = Registry<MemoryAccountStore, MemoryPackageStore, MemoryBlobStore>;
+
+async fn registry() -> (Router, Arc<TestRegistry>) {
+    let registry = Arc::new(Registry::new(
+        MemoryAccountStore::new(),
+        MemoryPackageStore::new(),
+        MemoryBlobStore::new(),
+    ));
+    let identity = Identity {
+        provider: "test".into(),
+        subject: "alice".into(),
+    };
+    registry
+        .accounts
+        .sign_in(identity, "alice".into(), Timestamp::now())
+        .await
+        .unwrap();
+    (router(registry.clone()), registry)
+}
+
+/// Publishes `name` at `version` as alice, straight to the store.
+async fn publish(registry: &TestRegistry, name: &str, version: &str, extra: &str) {
+    let alice = registry
+        .accounts
+        .user_by_identity(&Identity {
+            provider: "test".into(),
+            subject: "alice".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let manifest_toml = format!(
+        "[mod]\nname = \"{name}\"\nversion = \"{version}\"\n\
+         description = \"The {name} <mod>\"\nentry = \"{name}.wasm\"\n{extra}"
+    );
+    registry
+        .packages
+        .publish(VersionRecord {
+            manifest: manifest_toml.parse().unwrap(),
+            manifest_toml,
+            checksum: Checksum::of(version.as_bytes()),
+            content_hash: ContentHash::of_files([("rmod.toml", version.as_bytes())]),
+            size: 2048,
+            yanked: false,
+            published_at: Timestamp::from_second(1_800_000_000).unwrap(),
+            published_by: UserId(alice.id.0),
+        })
+        .await
+        .unwrap();
+}
+
+async fn get(app: &Router, path: &str) -> (StatusCode, String) {
+    let request = Request::get(path).body(Body::empty()).unwrap();
+    let response = tower::ServiceExt::oneshot(app.clone(), request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn lists_and_searches_mods() {
+    let (app, registry) = registry().await;
+    let (status, html) = get(&app, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("No mods are published yet."), "{html}");
+
+    publish(&registry, "physics", "1.0.0", "").await;
+    publish(&registry, "physics", "1.1.0", "").await;
+    publish(&registry, "ui_kit", "0.1.0", "").await;
+
+    let (status, html) = get(&app, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("2 mods"), "{html}");
+    assert!(html.contains(r#"<a href="/mods/physics">"#), "{html}");
+    assert!(html.contains("1.1.0"), "{html}");
+    // Descriptions are escaped.
+    assert!(html.contains("The physics &lt;mod&gt;"), "{html}");
+    // The header has the search box and a way to sign in.
+    assert!(html.contains(r#"action="/mods""#), "{html}");
+    assert!(html.contains(r#"href="/login""#), "{html}");
+
+    let (_, html) = get(&app, "/mods?q=UI-k").await;
+    assert!(html.contains("ui_kit"), "{html}");
+    assert!(!html.contains("/mods/physics"), "{html}");
+
+    let (_, html) = get(&app, "/mods?q=nothing").await;
+    assert!(html.contains("No mod names contain"), "{html}");
+}
+
+#[tokio::test]
+async fn pages_through_many_mods() {
+    let (app, registry) = registry().await;
+    for i in 0..25 {
+        publish(&registry, &format!("mod{i:02}"), "1.0.0", "").await;
+    }
+    let (_, html) = get(&app, "/").await;
+    assert!(html.contains("Page 1 of 2"), "{html}");
+    assert!(html.contains("/mods/mod19"), "{html}");
+    assert!(!html.contains("/mods/mod20"), "{html}");
+    assert!(html.contains(r#"href="/mods?page=2""#), "{html}");
+
+    let (_, html) = get(&app, "/mods?page=2").await;
+    assert!(html.contains("/mods/mod24"), "{html}");
+    assert!(!html.contains("/mods/mod19\""), "{html}");
+}
+
+#[tokio::test]
+async fn shows_a_mod() {
+    let (app, registry) = registry().await;
+    publish(&registry, "math", "0.3.0", "").await;
+    publish(
+        &registry,
+        "physics",
+        "1.0.0",
+        "\n[compat]\nrune = \"0.0.1\"\n\n[dependencies]\nmath = \"0.3\"\n",
+    )
+    .await;
+    publish(&registry, "physics", "1.1.0", "").await;
+    registry
+        .packages
+        .set_yanked("physics", &Version::new(1, 1, 0), true)
+        .await
+        .unwrap();
+
+    // The newest version that is not yanked.
+    let (status, html) = get(&app, "/mods/physics").await;
+    assert_eq!(status, StatusCode::OK, "{html}");
+    assert!(
+        html.contains("<title>physics 1.0.0 \u{b7} rmod registry</title>"),
+        "{html}"
+    );
+    assert!(html.contains("physics = &quot;1.0.0&quot;"), "{html}");
+    assert!(html.contains(r#"<a href="/mods/math">math</a>"#), "{html}");
+    assert!(html.contains("^0.3"), "{html}");
+    assert!(html.contains("^0.0.1"), "{html}");
+    assert!(html.contains("2.0 KiB"), "{html}");
+    assert!(html.contains("alice"), "{html}");
+    assert!(
+        html.contains("/api/v1/mods/physics/1.0.0/download"),
+        "{html}"
+    );
+    assert!(html.contains(r#"href="/mods/physics/1.1.0""#), "{html}");
+    assert!(!html.contains("This version is yanked"), "{html}");
+
+    let (status, html) = get(&app, "/mods/physics/1.1.0").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("This version is yanked"), "{html}");
+    assert!(html.contains("<p class=\"muted\">None.</p>"), "{html}");
+}
+
+#[tokio::test]
+async fn missing_mods_and_versions() {
+    let (app, registry) = registry().await;
+    publish(&registry, "math", "0.3.0", "").await;
+    for path in [
+        "/mods/nothing",
+        "/mods/Not%20A%20Name",
+        "/mods/math/9.9.9",
+        "/mods/math/latest",
+    ] {
+        let (status, html) = get(&app, path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert!(html.contains("<h1>Not found</h1>"), "{path}: {html}");
+        assert!(html.contains(r#"action="/mods""#), "{path}: {html}");
+    }
+}

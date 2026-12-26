@@ -1,0 +1,57 @@
+# Checks the title and description of every pull request by the rules of CONTRIBUTING.md:
+# squashed, they become the message of its commit. Apart from ci.yml since it also runs when
+# they are edited, which is no reason to test the code again.
+# Design: docs/design/releasing.md.
+
+name: Pull request
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  message:
+    name: Check title and description
+    # Dependabot writes its own. A skipped job counts as passed where it is required.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The pull request merged into its base, and both parents: the first is the base, so
+      # the difference to it is what the pull request changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          bash .github/scripts/install-rust.sh
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build xtask
+        run: cargo build --locked -p xtask
+
+      # Through the environment, never written into the script: anyone can choose the text.
+      - name: Check the title and description
+        run: cargo xtask pr-message --base 'HEAD^1'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}

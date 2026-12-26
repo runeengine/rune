@@ -1,0 +1,89 @@
+# Rune
+
+A moddable engine for games and interactive apps, built on [Bevy](https://bevy.org) with
+WebAssembly mods.
+
+A Rune project is a directory with a `rune.toml`, which names the mods it is made of. Mods are
+WebAssembly components, so they can be shared, versioned and combined without rebuilding the
+engine. The `rune` command downloads the mods a project needs, picks a runtime it works with,
+and starts it.
+
+> **Early development.** Rune is at 0.0.x: anything can change from one version to the next.
+> See [what works](#what-works) before building on it.
+
+## Installing
+
+The `rune` command is built from source for now, with [Rust](https://rustup.rs/) 1.100 or
+newer:
+
+```sh
+cargo install --locked --git https://github.com/runeengine/rune runeengine_cli
+```
+
+Then install a runtime, the part that runs projects. It is downloaded ready to run, and its
+signature is checked:
+
+```sh
+rune toolchain install 0.0
+```
+
+Runtimes are built for:
+
+| Platform | Architecture | Oldest supported |
+|---|---|---|
+| Windows | x64, Arm | Windows 11 26H2 |
+| macOS | Apple silicon | macOS 27 |
+| Linux | x64, Arm | glibc 2.43 (Fedora 44, Ubuntu 26.04) |
+
+## Running a project
+
+This repository has a small project, `hello_world`, whose mod logs a message and spawns an
+entity. In a clone [set up](CONTRIBUTING.md#setting-up-a-clone) with `cargo xtask setup`, which
+also builds the mod:
+
+```sh
+rune run crates/rune/examples/minimal_run/projects/hello_world
+```
+
+A project's `rune.toml` looks like this:
+
+```toml
+[project]
+name = "hello_world"
+version = "0.1.0"
+rune = "0.0.2"                              # Rune versions it runs with
+
+[mods]
+minimal_mod = { path = "mods/minimal_mod" } # a local mod
+```
+
+- [`rune_cli`](crates/rune_cli): every command of `rune`.
+- [`rune_manifest`](crates/rune_manifest): the format of `rune.toml` and `rune.lock`.
+- [`rmod`](crates/rmod): what a mod is made of, and an example that builds one.
+
+## What works
+
+- Running projects, in a window or headless (`--minimal`), with mods from a directory or from
+  a registry.
+- Several versions of the runtime side by side, picked for each project.
+- [scribe](crates/scribe), the package manager for mods, as `rune scribe`.
+- [A registry for mods](crates/rmod_registry) that you can host yourself.
+
+Not yet: packaging whole projects as an [rpak](crates/rpak), the
+[registry](crates/rpak_registry) and the [app](crates/rpak_app) that share and run them, and
+installers for `rune`.
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to set up a clone, and how branches and commits are
+named. The design is in [`docs/design`](docs/design): [toolchains](docs/design/toolchains.md)
+and [releasing](docs/design/releasing.md).
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT), at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
+in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
+without any additional terms or conditions.

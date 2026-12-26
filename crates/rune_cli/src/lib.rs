@@ -1,0 +1,85 @@
+mod cli;
+mod mods;
+mod pick;
+mod toolchain;
+
+use clap::Parser;
+use cli::{Cli, Commands, GlobalOptions, RunArgs};
+use rune_toolchain::{Launch, Override};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+/// The project directory `rune run` was given: `path`, relative to the current directory, or
+/// the current directory itself.
+fn project_dir(path: Option<&PathBuf>) -> Result<PathBuf, String> {
+    let project_dir = match path {
+        Some(path) => std::path::absolute(path)
+            .map_err(|e| format!("invalid path {}: {e}", path.display()))?,
+        None => {
+            std::env::current_dir().map_err(|e| format!("failed to get current directory: {e}"))?
+        }
+    };
+    if !project_dir.is_dir() {
+        return Err(format!("{} is not a directory", project_dir.display()));
+    }
+    Ok(project_dir)
+}
+
+fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Override>) -> ExitCode {
+    let project_dir = match project_dir(args.path.as_ref()) {
+        Ok(project_dir) => project_dir,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    if !global.quiet {
+        println!("Running: {}", project_dir.display());
+    }
+
+    let launch = Launch {
+        project_dir,
+        minimal: args.minimal,
+        debug: global.debug > 0,
+        args: args.args.clone(),
+        mods: None,
+    };
+    toolchain::run(toolchain, &launch, args.offline)
+}
+
+/// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.
+fn take_toolchain(args: &mut Vec<OsString>) -> Result<Option<Override>, String> {
+    let Some(arg) = args.get(1) else {
+        return Ok(None);
+    };
+    let Some(toolchain) = arg.to_str().and_then(|arg| arg.strip_prefix('+')) else {
+        return Ok(None);
+    };
+    let toolchain = toolchain.parse::<Override>().map_err(|e| e.to_string())?;
+    args.remove(1);
+    Ok(Some(toolchain))
+}
+
+pub fn main() -> ExitCode {
+    let mut args: Vec<OsString> = std::env::args_os().collect();
+    let toolchain = match take_toolchain(&mut args) {
+        Ok(toolchain) => toolchain,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let cli = Cli::parse_from(args);
+
+    match &cli.command {
+        Commands::Run(args) => run_command(&cli.global, args, toolchain.as_ref()),
+        _ if toolchain.is_some() => {
+            eprintln!("error: +TOOLCHAIN only applies to `rune run`");
+            ExitCode::FAILURE
+        }
+        Commands::Scribe(args) => scribe::cli::run(args),
+        Commands::Toolchain(args) => toolchain::command(&args.command),
+    }
+}

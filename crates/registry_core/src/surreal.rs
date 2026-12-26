@@ -1,0 +1,781 @@
+//! SurrealDB backend: connecting, schema migrations and [`SurrealAccountStore`].
+//!
+//! Registries connect through [`Surreal<Any>`], so the engine is chosen at run time by the
+//! endpoint: `mem://` (tests), `surrealkv://<dir>` (embedded, for self-hosting with nothing
+//! else to run) or `ws://<host>` (a SurrealDB server). Each engine must be enabled with the
+//! matching `surrealdb` feature (`kv-mem`, `kv-surrealkv`, `protocol-ws`) by the binary.
+//!
+//! Records are identified by a `uid` field generated here rather than by SurrealDB record
+//! ids, so that ids stay plain strings outside the database.
+
+use crate::StoreError;
+use crate::accounts::{
+    AccountStore, ApiToken, Identity, NewToken, Session, Ticket, TokenId, User, UserId,
+};
+use crate::auth::{Grant, Scope, TokenHash};
+use jiff::Timestamp;
+use surrealdb::Surreal;
+use surrealdb::engine::any::Any;
+use surrealdb::types::{Datetime, SurrealValue};
+
+pub use surrealdb;
+
+/// Connects to `endpoint` and selects `namespace` and `database`.
+pub async fn connect(
+    endpoint: &str,
+    namespace: &str,
+    database: &str,
+) -> Result<Surreal<Any>, StoreError> {
+    let db = surrealdb::engine::any::connect(endpoint)
+        .await
+        .map_err(backend)?;
+    db.use_ns(namespace)
+        .use_db(database)
+        .await
+        .map_err(backend)?;
+    Ok(db)
+}
+
+/// A schema change, applied once and recorded in the `_migration` table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migration {
+    /// Position in its component's list, from 1. Never change or reuse a released one.
+    pub version: u32,
+    pub name: &'static str,
+    /// SurrealQL to run, in the same transaction as recording the migration.
+    pub sql: &'static str,
+}
+
+/// Migrations of the tables defined by this crate (accounts and tokens).
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "accounts and api tokens",
+        sql: include_str!("surreal/0001_accounts.surql"),
+    },
+    Migration {
+        version: 2,
+        name: "instance id, sessions and tickets",
+        sql: include_str!("surreal/0002_signin.surql"),
+    },
+];
+
+/// Component name under which [`MIGRATIONS`] are recorded.
+pub const COMPONENT: &str = "registry_core";
+
+const MIGRATION_TABLE: &str = "
+    DEFINE TABLE IF NOT EXISTS _migration SCHEMAFULL;
+    DEFINE FIELD IF NOT EXISTS component ON _migration TYPE string;
+    DEFINE FIELD IF NOT EXISTS version ON _migration TYPE int;
+    DEFINE FIELD IF NOT EXISTS name ON _migration TYPE string;
+    DEFINE FIELD IF NOT EXISTS applied_at ON _migration TYPE datetime;
+    DEFINE INDEX IF NOT EXISTS _migration_version ON _migration FIELDS component, version UNIQUE;
+";
+
+/// Applies the migrations of `component` that the database does not have yet, in order.
+///
+/// Each registry runs this crate's [`MIGRATIONS`] under [`COMPONENT`], then its own under
+/// its own component name. Fails if the database has migrations newer than `migrations`,
+/// which means it was last used by a newer registry.
+pub async fn migrate(
+    db: &Surreal<Any>,
+    component: &str,
+    migrations: &[Migration],
+) -> Result<(), StoreError> {
+    let in_order = migrations
+        .iter()
+        .enumerate()
+        .all(|(i, m)| m.version as usize == i + 1);
+    assert!(
+        in_order,
+        "migrations of `{component}` must be numbered 1, 2, 3, ... in order"
+    );
+
+    db.query(MIGRATION_TABLE)
+        .await
+        .and_then(|r| r.check())
+        .map_err(backend)?;
+    // Taken as a list rather than with `math::max`, which gives a float (-inf) for none.
+    let applied: Vec<i64> = db
+        .query("SELECT VALUE version FROM _migration WHERE component = $component")
+        .bind(("component", component.to_owned()))
+        .await
+        .and_then(|r| r.check())
+        .map_err(backend)?
+        .take(0)
+        .map_err(backend)?;
+    let applied = applied.into_iter().max().unwrap_or(0);
+    if applied > migrations.len() as i64 {
+        return Err(StoreError::Backend(
+            format!(
+                "the database has migration {applied} of `{component}`, but this registry only \
+                 knows {}; it was last used by a newer registry",
+                migrations.len()
+            )
+            .into(),
+        ));
+    }
+
+    for migration in &migrations[applied as usize..] {
+        let sql = format!(
+            "BEGIN TRANSACTION;
+             {}
+             CREATE _migration SET component = $component, version = $version, name = $name,
+                 applied_at = time::now() RETURN NONE;
+             COMMIT TRANSACTION;",
+            migration.sql
+        );
+        db.query(sql)
+            .bind(("component", component.to_owned()))
+            .bind(("version", i64::from(migration.version)))
+            .bind(("name", migration.name.to_owned()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(|e| {
+                StoreError::Backend(
+                    format!(
+                        "migration {} ({}) of `{component}` failed: {e}",
+                        migration.version, migration.name
+                    )
+                    .into(),
+                )
+            })?;
+    }
+    Ok(())
+}
+
+/// [`AccountStore`] in SurrealDB. Run [`migrate`] with [`MIGRATIONS`] first.
+#[derive(Debug, Clone)]
+pub struct SurrealAccountStore {
+    db: Surreal<Any>,
+}
+
+impl SurrealAccountStore {
+    pub fn new(db: Surreal<Any>) -> Self {
+        Self { db }
+    }
+}
+
+const ACCOUNT_FIELDS: &str = "uid, provider, subject, login, created_at";
+const TOKEN_FIELDS: &str =
+    "uid, user, name, hash, scopes, packages, created_at, expires_at, last_used_at";
+
+#[derive(Debug, Clone, SurrealValue)]
+struct AccountRow {
+    uid: String,
+    provider: String,
+    subject: String,
+    login: String,
+    created_at: Datetime,
+}
+
+impl From<AccountRow> for User {
+    fn from(row: AccountRow) -> Self {
+        User {
+            id: UserId(row.uid),
+            identity: Identity {
+                provider: row.provider,
+                subject: row.subject,
+            },
+            login: row.login,
+            created_at: from_datetime(&row.created_at),
+        }
+    }
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct TokenRow {
+    uid: String,
+    user: String,
+    name: String,
+    hash: String,
+    scopes: Vec<String>,
+    packages: Option<Vec<String>>,
+    created_at: Datetime,
+    expires_at: Option<Datetime>,
+    last_used_at: Option<Datetime>,
+}
+
+impl TryFrom<TokenRow> for ApiToken {
+    type Error = StoreError;
+
+    fn try_from(row: TokenRow) -> Result<Self, StoreError> {
+        let corrupt =
+            |what: String| StoreError::Backend(format!("token `{}`: {what}", row.uid).into());
+        let scopes = row
+            .scopes
+            .iter()
+            .map(|s| parse_scope(s).ok_or_else(|| corrupt(format!("unknown scope `{s}`"))))
+            .collect::<Result<_, _>>()?;
+        let hash = row.hash.parse().map_err(corrupt)?;
+        Ok(ApiToken {
+            id: TokenId(row.uid),
+            user: UserId(row.user),
+            name: row.name,
+            hash,
+            grant: Grant {
+                scopes,
+                packages: row.packages.map(|p| p.into_iter().collect()),
+            },
+            created_at: from_datetime(&row.created_at),
+            expires_at: row.expires_at.as_ref().map(from_datetime),
+            last_used_at: row.last_used_at.as_ref().map(from_datetime),
+        })
+    }
+}
+
+impl AccountStore for SurrealAccountStore {
+    async fn instance_id(&self) -> Result<String, StoreError> {
+        let id: Option<String> = self
+            .db
+            .query("SELECT VALUE instance_id FROM ONLY registry_instance:this")
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        id.ok_or_else(|| StoreError::Backend("the registry instance is missing".into()))
+    }
+
+    async fn sign_in(
+        &self,
+        identity: Identity,
+        login: String,
+        now: Timestamp,
+    ) -> Result<User, StoreError> {
+        if let Some(user) = self.user_by_identity(&identity).await? {
+            return Ok(user);
+        }
+        if self.user_by_login(&login).await?.is_some() {
+            return Err(StoreError::Conflict(format!("login `{login}` is taken")));
+        }
+        let row = AccountRow {
+            uid: new_uid(),
+            provider: identity.provider,
+            subject: identity.subject,
+            login,
+            created_at: to_datetime(now),
+        };
+        // The unique indexes catch a concurrent sign-in of the same identity or login.
+        self.db
+            .query("CREATE account CONTENT $row RETURN NONE")
+            .bind(("row", row.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(write_error)?;
+        Ok(row.into())
+    }
+
+    async fn user(&self, id: &UserId) -> Result<Option<User>, StoreError> {
+        self.find_account("uid", id.0.clone()).await
+    }
+
+    async fn user_by_identity(&self, identity: &Identity) -> Result<Option<User>, StoreError> {
+        let row: Option<AccountRow> = self
+            .db
+            .query(format!(
+                "SELECT {ACCOUNT_FIELDS} FROM account WHERE provider = $provider AND subject = $subject"
+            ))
+            .bind(("provider", identity.provider.clone()))
+            .bind(("subject", identity.subject.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(row.map(Into::into))
+    }
+
+    async fn user_by_login(&self, login: &str) -> Result<Option<User>, StoreError> {
+        self.find_account("login", login.to_owned()).await
+    }
+
+    async fn insert_token(&self, token: NewToken) -> Result<ApiToken, StoreError> {
+        if self.user(&token.user).await?.is_none() {
+            return Err(StoreError::Conflict(format!(
+                "no user with id `{}`",
+                token.user.0
+            )));
+        }
+        let row = TokenRow {
+            uid: new_uid(),
+            user: token.user.0,
+            name: token.name,
+            hash: token.hash.to_string(),
+            scopes: token
+                .grant
+                .scopes
+                .iter()
+                .map(|s| scope_name(*s).to_owned())
+                .collect(),
+            packages: token.grant.packages.map(|p| p.into_iter().collect()),
+            created_at: to_datetime(token.created_at),
+            expires_at: token.expires_at.map(to_datetime),
+            last_used_at: None,
+        };
+        self.db
+            .query("CREATE api_token CONTENT $row RETURN NONE")
+            .bind(("row", row.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(write_error)?;
+        row.try_into()
+    }
+
+    async fn token_by_hash(&self, hash: &TokenHash) -> Result<Option<ApiToken>, StoreError> {
+        let row: Option<TokenRow> = self
+            .db
+            .query(format!(
+                "SELECT {TOKEN_FIELDS} FROM api_token WHERE hash = $hash"
+            ))
+            .bind(("hash", hash.to_string()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        row.map(TryInto::try_into).transpose()
+    }
+
+    async fn tokens(&self, user: &UserId) -> Result<Vec<ApiToken>, StoreError> {
+        let rows: Vec<TokenRow> = self
+            .db
+            .query(format!(
+                "SELECT {TOKEN_FIELDS} FROM api_token WHERE user = $user ORDER BY created_at, uid"
+            ))
+            .bind(("user", user.0.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        rows.into_iter().map(TryInto::try_into).collect()
+    }
+
+    async fn revoke_token(&self, user: &UserId, id: &TokenId) -> Result<bool, StoreError> {
+        let deleted: Vec<String> = self
+            .db
+            .query("DELETE api_token WHERE user = $user AND uid = $uid RETURN BEFORE")
+            .bind(("user", user.0.clone()))
+            .bind(("uid", id.0.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take("uid")
+            .map_err(backend)?;
+        Ok(!deleted.is_empty())
+    }
+
+    async fn mark_token_used(&self, id: &TokenId, at: Timestamp) -> Result<(), StoreError> {
+        self.db
+            .query("UPDATE api_token SET last_used_at = $at WHERE uid = $uid RETURN NONE")
+            .bind(("at", to_datetime(at)))
+            .bind(("uid", id.0.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?;
+        Ok(())
+    }
+
+    async fn insert_session(&self, session: Session) -> Result<(), StoreError> {
+        let row = SessionRow {
+            hash: session.hash.to_string(),
+            user: session.user.0,
+            created_at: to_datetime(session.created_at),
+            expires_at: to_datetime(session.expires_at),
+        };
+        self.db
+            .query("CREATE web_session CONTENT $row RETURN NONE")
+            .bind(("row", row))
+            .await
+            .and_then(|r| r.check())
+            .map_err(write_error)?;
+        Ok(())
+    }
+
+    async fn session(
+        &self,
+        hash: &TokenHash,
+        now: Timestamp,
+    ) -> Result<Option<Session>, StoreError> {
+        let row: Option<SessionRow> = self
+            .db
+            .query(
+                "SELECT hash, user, created_at, expires_at FROM web_session
+                 WHERE hash = $hash AND expires_at > $now",
+            )
+            .bind(("hash", hash.to_string()))
+            .bind(("now", to_datetime(now)))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        row.map(TryInto::try_into).transpose()
+    }
+
+    async fn delete_session(&self, hash: &TokenHash) -> Result<(), StoreError> {
+        self.db
+            .query("DELETE web_session WHERE hash = $hash")
+            .bind(("hash", hash.to_string()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?;
+        Ok(())
+    }
+
+    async fn insert_ticket(&self, ticket: Ticket) -> Result<(), StoreError> {
+        let row = TicketRow {
+            hash: ticket.hash.to_string(),
+            kind: ticket.kind,
+            payload: ticket.payload,
+            expires_at: to_datetime(ticket.expires_at),
+        };
+        self.db
+            .query("CREATE ticket CONTENT $row RETURN NONE")
+            .bind(("row", row))
+            .await
+            .and_then(|r| r.check())
+            .map_err(write_error)?;
+        Ok(())
+    }
+
+    async fn ticket(
+        &self,
+        hash: &TokenHash,
+        kind: &str,
+        now: Timestamp,
+    ) -> Result<Option<Ticket>, StoreError> {
+        let row: Option<TicketRow> = self
+            .db
+            .query(
+                "SELECT hash, kind, payload, expires_at FROM ticket
+                 WHERE hash = $hash AND kind = $kind AND expires_at > $now",
+            )
+            .bind(("hash", hash.to_string()))
+            .bind(("kind", kind.to_owned()))
+            .bind(("now", to_datetime(now)))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        row.map(TryInto::try_into).transpose()
+    }
+
+    async fn take_ticket(
+        &self,
+        hash: &TokenHash,
+        kind: &str,
+        now: Timestamp,
+    ) -> Result<Option<Ticket>, StoreError> {
+        // Deleting returns the ticket, so that two requests cannot both use it.
+        let rows: Vec<TicketRow> = self
+            .db
+            .query(
+                "DELETE ticket WHERE hash = $hash AND kind = $kind RETURN BEFORE;
+                 DELETE ticket WHERE expires_at <= $now;",
+            )
+            .bind(("hash", hash.to_string()))
+            .bind(("kind", kind.to_owned()))
+            .bind(("now", to_datetime(now)))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        let ticket: Option<Ticket> = rows.into_iter().next().map(TryInto::try_into).transpose()?;
+        Ok(ticket.filter(|t| t.expires_at > now))
+    }
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct SessionRow {
+    hash: String,
+    user: String,
+    created_at: Datetime,
+    expires_at: Datetime,
+}
+
+impl TryFrom<SessionRow> for Session {
+    type Error = StoreError;
+
+    fn try_from(row: SessionRow) -> Result<Self, StoreError> {
+        Ok(Session {
+            hash: row
+                .hash
+                .parse()
+                .map_err(|e: String| StoreError::Backend(e.into()))?,
+            user: UserId(row.user),
+            created_at: from_datetime(&row.created_at),
+            expires_at: from_datetime(&row.expires_at),
+        })
+    }
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct TicketRow {
+    hash: String,
+    kind: String,
+    payload: String,
+    expires_at: Datetime,
+}
+
+impl TryFrom<TicketRow> for Ticket {
+    type Error = StoreError;
+
+    fn try_from(row: TicketRow) -> Result<Self, StoreError> {
+        Ok(Ticket {
+            hash: row
+                .hash
+                .parse()
+                .map_err(|e: String| StoreError::Backend(e.into()))?,
+            kind: row.kind,
+            payload: row.payload,
+            expires_at: from_datetime(&row.expires_at),
+        })
+    }
+}
+
+impl SurrealAccountStore {
+    async fn find_account(&self, field: &str, value: String) -> Result<Option<User>, StoreError> {
+        let row: Option<AccountRow> = self
+            .db
+            .query(format!(
+                "SELECT {ACCOUNT_FIELDS} FROM account WHERE {field} = $value"
+            ))
+            .bind(("value", value))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(row.map(Into::into))
+    }
+}
+
+/// A SurrealDB error as a store error.
+pub fn backend(error: surrealdb::Error) -> StoreError {
+    StoreError::Backend(Box::new(error))
+}
+
+/// Like [`backend`], but a unique index violation (such as a concurrent write of the same
+/// unique value) is a conflict.
+pub fn write_error(error: surrealdb::Error) -> StoreError {
+    if error.is_already_exists() {
+        StoreError::Conflict(error.message().to_owned())
+    } else {
+        backend(error)
+    }
+}
+
+/// A random identifier for a new record.
+pub fn new_uid() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the system random number generator is available");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn scope_name(scope: Scope) -> &'static str {
+    match scope {
+        Scope::PublishNew => "publish_new",
+        Scope::PublishUpdate => "publish_update",
+        Scope::Yank => "yank",
+        Scope::ChangeOwners => "change_owners",
+    }
+}
+
+fn parse_scope(name: &str) -> Option<Scope> {
+    [
+        Scope::PublishNew,
+        Scope::PublishUpdate,
+        Scope::Yank,
+        Scope::ChangeOwners,
+    ]
+    .into_iter()
+    .find(|scope| scope_name(*scope) == name)
+}
+
+/// A timestamp as a SurrealDB datetime.
+pub fn to_datetime(timestamp: Timestamp) -> Datetime {
+    let nanos = timestamp.as_nanosecond();
+    let seconds = nanos.div_euclid(1_000_000_000) as i64;
+    let subsec = nanos.rem_euclid(1_000_000_000) as u32;
+    Datetime::from_timestamp(seconds, subsec).expect("jiff timestamps fit in a SurrealDB datetime")
+}
+
+/// A SurrealDB datetime as a timestamp.
+pub fn from_datetime(datetime: &Datetime) -> Timestamp {
+    let nanos = i128::from(datetime.timestamp()) * 1_000_000_000
+        + i128::from(datetime.timestamp_subsec_nanos());
+    Timestamp::from_nanosecond(nanos).expect("SurrealDB datetimes fit in a jiff timestamp")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::{authenticate, issue_token};
+    use crate::auth::TokenSecret;
+    use jiff::ToSpan;
+
+    async fn store() -> SurrealAccountStore {
+        let db = connect("mem://", "test", "test").await.unwrap();
+        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
+        SurrealAccountStore::new(db)
+    }
+
+    fn github(subject: &str) -> Identity {
+        Identity {
+            provider: "github".into(),
+            subject: subject.into(),
+        }
+    }
+
+    /// A timestamp with microsecond precision, which survives a round trip unchanged.
+    fn now() -> Timestamp {
+        Timestamp::from_microsecond(Timestamp::now().as_microsecond()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn migrations_are_idempotent() {
+        let db = connect("mem://", "test", "test").await.unwrap();
+        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
+        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
+
+        // A database migrated further than this registry knows is refused.
+        let later: Vec<Migration> = MIGRATIONS
+            .iter()
+            .copied()
+            .chain([Migration {
+                version: MIGRATIONS.len() as u32 + 1,
+                name: "later",
+                sql: "DEFINE TABLE later SCHEMAFULL;",
+            }])
+            .collect();
+        migrate(&db, COMPONENT, &later).await.unwrap();
+        let err = migrate(&db, COMPONENT, MIGRATIONS).await.unwrap_err();
+        assert!(err.to_string().contains("newer registry"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn failed_migrations_are_not_recorded() {
+        let db = connect("mem://", "test", "test").await.unwrap();
+        const BROKEN: &[Migration] = &[Migration {
+            version: 1,
+            name: "broken",
+            sql: "DEFINE TABLE half_done SCHEMAFULL; THROW 'broken';",
+        }];
+        migrate(&db, "broken", BROKEN).await.unwrap_err();
+        // The whole migration was rolled back.
+        let tables: Vec<String> = db
+            .query("INFO FOR DB")
+            .await
+            .unwrap()
+            .take("tables")
+            .map(|tables: surrealdb::types::Value| match tables {
+                surrealdb::types::Value::Object(object) => object.keys().cloned().collect(),
+                _ => Vec::new(),
+            })
+            .unwrap();
+        assert!(tables.contains(&"_migration".to_owned()), "{tables:?}");
+        assert!(!tables.contains(&"half_done".to_owned()), "{tables:?}");
+        const FIXED: &[Migration] = &[Migration {
+            version: 1,
+            name: "fixed",
+            sql: "DEFINE TABLE fixed SCHEMAFULL;",
+        }];
+        migrate(&db, "broken", FIXED).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn accounts_sessions_and_tickets() {
+        let store = store().await;
+        crate::accounts::exercise(&store).await;
+        let alice = store.user_by_login("alice").await.unwrap().unwrap();
+        assert_eq!(store.user(&alice.id).await.unwrap(), Some(alice));
+    }
+
+    #[tokio::test]
+    async fn local_accounts_move_to_the_instance_provider() {
+        let db = connect("mem://", "test", "test").await.unwrap();
+        migrate(&db, COMPONENT, &MIGRATIONS[..1]).await.unwrap();
+        let store = SurrealAccountStore::new(db.clone());
+        let local = Identity {
+            provider: "local".into(),
+            subject: "alice".into(),
+        };
+        store.sign_in(local, "alice".into(), now()).await.unwrap();
+        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
+        let alice = store.user_by_login("alice").await.unwrap().unwrap();
+        let instance = store.instance_id().await.unwrap();
+        assert_eq!(alice.identity.provider, Identity::local_provider(&instance));
+    }
+
+    #[tokio::test]
+    async fn tokens_authenticate_until_revoked_or_expired() {
+        let store = store().await;
+        let now = now();
+        let user = store
+            .sign_in(github("1"), "alice".into(), now)
+            .await
+            .unwrap();
+
+        let grant = Grant {
+            scopes: [Scope::PublishUpdate, Scope::Yank].into(),
+            packages: Some(["ui".to_owned()].into()),
+        };
+        let (token, secret) = issue_token(&store, &user.id, "laptop".into(), grant, now, None)
+            .await
+            .unwrap();
+        let (found_user, found_token) = authenticate(&store, &secret, now).await.unwrap().unwrap();
+        assert_eq!(found_user, user);
+        assert_eq!(found_token, token);
+        assert_eq!(
+            store.tokens(&user.id).await.unwrap()[0].last_used_at,
+            Some(now)
+        );
+
+        let other = store.sign_in(github("2"), "bob".into(), now).await.unwrap();
+        assert!(!store.revoke_token(&other.id, &token.id).await.unwrap());
+        assert!(store.revoke_token(&user.id, &token.id).await.unwrap());
+        assert_eq!(authenticate(&store, &secret, now).await.unwrap(), None);
+        assert!(store.tokens(&user.id).await.unwrap().is_empty());
+
+        let expires_at = now + 1.hour();
+        let (_, secret) = issue_token(
+            &store,
+            &user.id,
+            "ci".into(),
+            Grant::full(),
+            now,
+            Some(expires_at),
+        )
+        .await
+        .unwrap();
+        assert!(authenticate(&store, &secret, now).await.unwrap().is_some());
+        assert_eq!(
+            authenticate(&store, &secret, expires_at).await.unwrap(),
+            None
+        );
+
+        let unknown = TokenSecret::generate();
+        assert_eq!(authenticate(&store, &unknown, now).await.unwrap(), None);
+
+        let missing_user = UserId("missing".into());
+        let err = issue_token(&store, &missing_user, "x".into(), Grant::full(), now, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Conflict(_)), "{err}");
+    }
+
+    #[test]
+    fn datetimes_round_trip() {
+        for ts in [
+            Timestamp::UNIX_EPOCH,
+            Timestamp::from_nanosecond(-500_000_000).unwrap(),
+            Timestamp::new(1_800_000_000, 123_456_789).unwrap(),
+        ] {
+            assert_eq!(from_datetime(&to_datetime(ts)), ts);
+        }
+    }
+}

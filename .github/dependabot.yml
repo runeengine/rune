@@ -1,0 +1,40 @@
+# Keeps the pinned actions and the Rust dependencies up to date, with weekly pull requests
+# that CI tests like any other. Actions are pinned by commit SHA (see the workflows), so
+# without this they would never move.
+
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # `ci(deps): ...`, as CONTRIBUTING.md has it.
+    commit-message:
+      prefix: ci
+      include: scope
+    # A new release is only taken once it has been out for a week, so that a compromised
+    # release is more likely to be caught and pulled before it reaches a workflow.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directories:
+      - /
+      # The test mod has its own lockfile (see crates/rmod/examples/build_mod).
+      - /crates/rmod/examples/build_mod/mods/minimal_mod
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    cooldown:
+      default-days: 7
+    # Compatible updates come as one pull request; each breaking one comes on its own, since
+    # it may need code changes.
+    groups:
+      cargo:
+        update-types: ["minor", "patch"]

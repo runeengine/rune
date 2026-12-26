@@ -1,0 +1,46 @@
+[package]
+name = "bevy_rune"
+description = "Bevy plugin for the Rune engine"
+version = "0.0.2"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "runtime"
+
+# docs.rs builds for one target rather than its default several: Bevy and wasmtime make
+# each build long, and this crate's API is the same on every target.
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+bevy = { workspace = true, features = ["bevy_asset"] }
+wasvy.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { workspace = true, features = ["bevy_asset"] }
+
+[features]
+default = []
+# wasvy's devtools serve Bevy's remote protocol over HTTP in debug builds, for the wasvy CLI.
+# wasvy 0.0.11 still enables them through its own dependency on wasvy_runtime, whatever this
+# says; this keeps them out once it does not.
+dev = ["bevy/debug", "bevy/track_location", "bevy/bevy_dev_tools", "wasvy/devtools"]
+render = [
+    "bevy/bevy_window",
+    "bevy/bevy_winit",
+    "bevy/x11",
+    "bevy/wayland",
+    "bevy/bevy_render",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_camera",
+    "bevy/bevy_sprite",
+    "bevy/bevy_sprite_render",
+    "bevy/bevy_text",
+]
+image_formats = ["bevy/png", "bevy/bmp", "bevy/gif", "bevy/jpeg", "bevy/webp"]
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "runeengine_scribe_cli"
+description = "Command-line interface for scribe, the Rune mod package manager"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# Only an executable: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[[bin]]
+name = "scribe"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+scribe = { workspace = true, features = ["cli"] }
+
+[lints]
+workspace = true

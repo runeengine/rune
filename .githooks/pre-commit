@@ -1,0 +1,5 @@
+#!/bin/sh
+# Checks that staged Rust files are formatted and that staged files are in English, and warns
+# about commits made on main. Turned on by `cargo xtask setup`; `git commit --no-verify` skips
+# it.
+exec cargo --quiet xtask pre-commit

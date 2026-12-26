@@ -1,0 +1,22 @@
+[package]
+name = "runeengine_rpak_registry"
+description = "Web server for the rpak registry, where rpak packages are published"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# Only an executable: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "registries"
+
+[[bin]]
+name = "rpak_registry"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

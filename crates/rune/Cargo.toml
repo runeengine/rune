@@ -1,0 +1,40 @@
+[package]
+name = "runeengine"
+description = "A moddable engine for games and interactive apps, built on Bevy with WebAssembly mods"
+version = "0.0.2"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "runtime"
+
+[lib]
+name = "rune"
+
+# docs.rs builds for one target rather than its default several: Bevy and wasmtime make
+# each build long, and this crate's API is the same on every target.
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+bevy.workspace = true
+bevy_rune.workspace = true
+log = { workspace = true, features = ["release_max_level_warn"] }
+
+[features]
+default = []
+# Bevy's debugging aids. Off by default: crates that want them turn them on.
+dev = ["bevy_rune/dev"]
+render = ["bevy_rune/render"]
+image_formats = ["bevy_rune/image_formats"]
+
+[dev-dependencies]
+# The `minimal_run` example resolves its project's mods, as a front does. By path alone, without
+# the version `workspace = true` would bring: it is then dropped when this crate is packaged, so
+# that a runtime release does not wait for a release of scribe.
+scribe = { package = "runeengine_scribe", path = "../scribe" }
+
+[lints]
+workspace = true

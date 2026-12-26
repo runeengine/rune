@@ -1,0 +1,32 @@
+[package]
+name = "runeengine_rmod_client"
+description = "Client for the rmod registry API"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rmod_client"
+
+[dependencies]
+rmod.workspace = true
+rmod_api.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+jiff.workspace = true
+registry_core.workspace = true
+rmod_registry.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+
+[lints]
+workspace = true

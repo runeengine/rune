@@ -1,0 +1,72 @@
+# rune_cli (`runeengine_cli`)
+
+The `rune` command-line tool. The package is named `runeengine_cli`; the library is `rune_cli`
+and the binary is `rune`.
+
+## Commands
+
+- `rune [+TOOLCHAIN] run [PATH] [--minimal] [--offline] [-- ARGS...]`: runs the Rune project
+  in `PATH` (default: the current directory), with a toolchain's runtime started as a
+  separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
+  passed on to the runtime as given; mods cannot read them yet.
+  - First it downloads the mods missing from the store, as `rune scribe install` does
+    (locked ones from the registry `rune.lock` names, new ones from `RUNE_REGISTRY`), and
+    updates `rune.lock`; nothing is fetched when the store has them all, nor with
+    `--offline`. Then it resolves the project's mods, from the project and the mod store as
+    `rune.lock` pins them, checks their `compat.rune`, and gives the runtime the list
+    (`--mods`), written
+    to `~/.rune/cache/runs/<hash of the project path>/mods.toml` and overwritten on every
+    run; the runtime resolves nothing. A mod that cannot be found or downloaded stops it
+    before any runtime starts.
+  - With `+TOOLCHAIN`, an installed version (`+0.4`, the newest matching one) or a linked
+    toolchain (`+dev`), as given.
+  - Without it, the newest installed version that matches the project's `rune` requirement
+    in `rune.toml` (any version when it has none), skipping yanked ones while another
+    matches. Linked toolchains are only used by name.
+  - Before that, it looks for a newer matching release in the distribution server's index,
+    downloaded at most once a day and cached in `toolchains/index/`, and offers to install
+    it, or one when nothing installed matches. Looking takes at most 5 seconds and never
+    stops the project from running; `--offline` (or `RUNE_OFFLINE=1`) skips it, still using
+    the cached index, if any, to skip yanked releases.
+  - `RUNE_TOOLCHAIN_INSTALL` says whether it installs: `ask` (the default: on a terminal it
+    asks, elsewhere it only says what is available), `always` or `never`.
+  - The project's directory and requirement are remembered in `toolchains/projects.toml`,
+    for `rune toolchain gc`.
+- `rune scribe <command>`: mod package management. The commands are defined in
+  [`scribe`](https://github.com/runeengine/rune/tree/main/crates/scribe) and shared with the standalone `scribe` binary.
+- `rune toolchain <command>`: runtimes kept side by side under `~/.rune/toolchains` (or
+  `$RUNE_HOME/toolchains`).
+  - `list`: installed and linked toolchains, marking the one the project in the current
+    directory would use and those the cached index marks yanked, or saying that none
+    matches.
+  - `install REQUIREMENT`: download and install the newest runtime matching `REQUIREMENT`
+    (`0.3`, `=0.3.2`) from the distribution server. The index is downloaded every time, and
+    cached for `rune run`. `RUNE_DIST_SERVER` names a mirror
+    (`https://...` or `file://...`), and `RUNE_DIST_TRUSTED_KEYS` adds public keys trusted to
+    sign its index, besides the official ones built into `rune`.
+  - `install --from ARCHIVE [--sig SIGNATURE]`: install a runtime archive from local files,
+    without network, checked by its own signature (`ARCHIVE.minisig` by default) against
+    the same trusted keys.
+  - `link NAME DIR`: use the local build of `rune-rt` in `DIR` as the toolchain `NAME`.
+  - `unlink NAME`: forget a link; the build is kept.
+  - `remove VERSION`: remove an installed toolchain.
+  - `gc [--dry-run]`: remove the installed toolchains that no project run so far would pick
+    (each project's requirement as its `rune.toml` says now), keeping the newest, and forget
+    projects whose `rune.toml` is gone. Linked toolchains are kept.
+
+Global options: `-c/--config`, `-d/--debug`, `-q/--quiet`.
+
+## Building
+
+`rune` does not depend on Bevy or the [`rune`](https://github.com/runeengine/rune/tree/main/crates/rune) runtime, so it builds in seconds and
+is distributed on its own. Projects run with a toolchain; to run them with a local build of
+the runtime, link it once and name it:
+
+```sh
+cargo build -p runeengine_runtime --features dev
+cargo run -p runeengine_cli -- toolchain link dev target/debug
+cargo run -p runeengine_cli -- +dev run path/to/project
+```
+
+The runtime's `dev` feature turns on Bevy's debugging aids; see
+[`rune_runtime`](https://github.com/runeengine/rune/tree/main/crates/rune_runtime).

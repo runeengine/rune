@@ -1,0 +1,21 @@
+[package]
+name = "runeengine_rpak_client"
+description = "Client for the rpak registry API"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# Not implemented yet: published once it has something to offer (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rpak_client"
+
+[dependencies]
+
+[lints]
+workspace = true

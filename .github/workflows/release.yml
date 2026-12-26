@@ -1,0 +1,553 @@
+# Builds the Rune runtime for every target, signs it, and publishes it: archives on the GitHub
+# release v<version>, its crates on crates.io, and the signed index on gh-pages. Design:
+# docs/design/releasing.md.
+#
+# Started by hand ("Run workflow"):
+# - release: from the release branch of its version's line only (0.1.2 from release/v0.1, and
+#   0.0.2 from release/v0.0.2, since each 0.0.x is a line of its own).
+#   Publishes the version of runeengine_runtime, the Rune version.
+# - bootstrap: once, for the first release: as release, but starts the index on gh-pages.
+# - dry-run: from any branch. Builds and packages everything, signs with a throwaway key into
+#   a mirror uploaded as an artifact, and publishes nothing.
+#
+# Once the builds have passed, sign and push the tag, then approve the release: the run's
+# summary has the commands. The release job refuses a tag that a maintainer did not sign. The
+# crates are approved after it, on their own.
+#
+# If a job after the builds fails, use "Re-run failed jobs", never "Re-run all jobs": a new build
+# would make archives that differ from those a published release may already hold.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to do
+        type: choice
+        options: [dry-run, release, bootstrap]
+        default: dry-run
+
+permissions:
+  contents: read
+
+# Releases and yanks (yank.yml) take turns on gh-pages; dry runs touch nothing.
+concurrency:
+  group: ${{ inputs.mode == 'dry-run' && format('release-dry-run-{0}', github.run_id) || 'dist-index' }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # System packages for Linux builds, in the fedora container: compilers, the linker that
+  # .cargo/config.toml names for Linux, and the libraries Bevy's Linux backends need.
+  FEDORA_PACKAGES: >-
+    git jq gcc gcc-c++ clang mold pkgconf-pkg-config
+    libX11-devel libxkbcommon-devel wayland-devel alsa-lib-devel systemd-devel
+  # Leaves a mirror slower than 200 kB/s for 15 seconds for another: by default dnf stays
+  # with one down to 1 kB/s, which has taken close to an hour.
+  DNF_OPTIONS: >-
+    --setopt=minrate=200k --setopt=timeout=15 --setopt=install_weak_deps=False
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # CI's runs on the commit
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(cargo pkgid -p runeengine_runtime | sed 's/.*[@#]//')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Rune $version, mode $MODE, commit $GITHUB_SHA"
+        env:
+          MODE: ${{ inputs.mode }}
+
+      - name: Check that the version can be published
+        if: inputs.mode != 'dry-run'
+        run: |
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+
+          # The line: 0.1 for 0.1.2 and 0.1.0-rc.1, but 0.0.2 for 0.0.2, which has no patches.
+          core=${VERSION%%[-+]*}
+          case $core in
+            0.0.*) line=$core ;;
+            *) line=${core%.*} ;;
+          esac
+          branch="release/v$line"
+          if [ "$GITHUB_REF" != "refs/heads/$branch" ]; then
+            echo "::error::$MODE of $VERSION runs from $branch only, not $GITHUB_REF; use dry-run on other branches"
+            exit 1
+          fi
+          tip=$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_SHA is no longer the tip of $branch ($tip)"
+            exit 1
+          fi
+
+          # Tests are CI's (ci.yml), on the push of this commit to the branch: only its result
+          # is read.
+          bash .github/scripts/check-ci.sh "$branch" "$GITHUB_SHA"
+
+          if [ -n "$(git ls-remote --tags "$remote" "refs/tags/v$VERSION")" ]; then
+            echo "::error::tag v$VERSION exists: bump the runtime release's version first"
+            exit 1
+          fi
+
+          if [ -n "$(git ls-remote --heads "$remote" gh-pages)" ]; then
+            git fetch --depth 1 "$remote" gh-pages
+            index=$(git show FETCH_HEAD:runtime/index.json 2>/dev/null || true)
+          else
+            index=
+          fi
+          if [ "$MODE" = bootstrap ]; then
+            if [ -n "$index" ]; then
+              echo "::error::gh-pages already has runtime/index.json: use release"
+              exit 1
+            fi
+          else
+            if [ -z "$index" ]; then
+              echo "::error::gh-pages has no runtime/index.json: run bootstrap for the first release"
+              exit 1
+            fi
+            if jq -e --arg v "$VERSION" '.versions[] | select(.version == $v)' <<<"$index" >/dev/null; then
+              echo "::error::the index already lists $VERSION"
+              exit 1
+            fi
+          fi
+
+          # Crates a failed run published are reached by re-running that run, on its commit.
+          for crate in bevy_rune runeengine; do
+            published=$(bash .github/scripts/crates-io-version.sh "$crate" "$VERSION")
+            case $published in
+              new | missing) ;;
+              *)
+                echo "::error::$crate $VERSION is already on crates.io: bump the runtime release's version first"
+                exit 1
+                ;;
+            esac
+          done
+        env:
+          MODE: ${{ inputs.mode }}
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+      - name: Say how to sign the tag
+        if: inputs.mode != 'dry-run'
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Before approving the release
+
+          Once every build has passed, sign the tag and push it. It cannot be moved or deleted
+          afterwards. The crates ask for an approval of their own after the release.
+
+          \`\`\`sh
+          git fetch origin
+          git tag -s v$VERSION $GITHUB_SHA -m "Rune $VERSION"
+          git push origin v$VERSION
+          \`\`\`
+          EOF
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+            exe: rune-rt.exe
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+            exe: rune-rt.exe
+          # The Xcode 27 image: macOS 27 and its SDK.
+          - target: aarch64-apple-darwin
+            runner: xcode-27
+            exe: rune-rt
+          # glibc 2.43 comes from the container, so the runner's does not matter. Moves to
+          # Ubuntu 26.04 runners, without a container, once GitHub offers them.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            container: fedora:44
+            exe: rune-rt
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            container: fedora:44
+            exe: rune-rt
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "27.0"
+      TARGET: ${{ matrix.target }}
+      EXE: target/${{ matrix.target }}/dist/${{ matrix.exe }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Install system packages
+        if: matrix.container
+        run: |
+          # shellcheck disable=SC2086 # split into options and packages on purpose
+          dnf install -y $DNF_OPTIONS $FEDORA_PACKAGES
+
+      # The commit check approved, not the branch: a push in between changes nothing.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      - name: Check the build machine
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          if [ "$host" != "$TARGET" ]; then
+            echo "::error::the runner is $host, not $TARGET: builds are native"
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            glibc=$(getconf GNU_LIBC_VERSION)
+            if [ "$glibc" != "glibc 2.43" ]; then
+              echo "::error::built against $glibc; runtimes are built against glibc 2.43, the oldest supported"
+              exit 1
+            fi
+          fi
+
+      # No cache: a release is built from nothing (see the design).
+      - name: Build
+        run: cargo build -p runeengine_runtime --profile dist --locked --target "$TARGET"
+
+      - name: Check the macOS deployment target
+        if: runner.os == 'macOS'
+        run: |
+          build=$(vtool -show-build "$EXE")
+          echo "$build"
+          grep -Eq "minos $MACOSX_DEPLOYMENT_TARGET( |$)" <<< "$build"
+
+      # OS code signing goes here, before packaging, once certificates exist: signing changes
+      # the executable, and the index lists the archive's hash.
+
+      - name: Package
+        run: cargo xtask package-runtime --exe "$EXE" --target "$TARGET" --version "$VERSION" --out dist --check
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: inputs.mode != 'dry-run'
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    # The only place the signing key exists. Deploys from release branches
+    # (and main, for yank.yml) only, after a reviewer approves.
+    environment: release
+    permissions:
+      contents: write # the release
+      id-token: write # build provenance
+      attestations: write
+    outputs:
+      index_base: ${{ steps.index.outputs.base }}
+      index_sha256: ${{ steps.index.outputs.sha256 }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SHA: ${{ needs.check.outputs.sha }}
+      MODE: ${{ inputs.mode }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+
+      # First, so that nothing is signed or published for a tag that is missing or wrong.
+      - name: Check the tag's signature
+        run: bash .github/scripts/check-release-tag.sh "v$VERSION" "$SHA"
+
+      - name: Check out gh-pages
+        if: inputs.mode == 'release'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: site
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          bash .github/scripts/install-rust.sh
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runtime-*
+          path: dist
+          merge-multiple: true
+
+      - name: Build xtask
+        run: cargo build --locked -p xtask
+
+      # --official: a key fronts do not trust stops here, before anything is public.
+      - name: Sign the index and the archives
+        run: |
+          umask 077
+          printf '%s' "$RUNE_DIST_KEY" | base64 -d > "$RUNNER_TEMP/index.key"
+          if [ "$MODE" = bootstrap ]; then
+            cargo xtask publish-index --fragments dist --new --out site --key "$RUNNER_TEMP/index.key" --official
+          else
+            cargo xtask publish-index --fragments dist --current site --key "$RUNNER_TEMP/index.key" --official
+          fi
+        env:
+          RUNE_DIST_KEY: ${{ secrets.RUNE_DIST_KEY }}
+          RUNE_DIST_KEY_PASSWORD: ${{ secrets.RUNE_DIST_KEY_PASSWORD }}
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/index.key"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+
+      # A draft is uploaded to, then published: with immutable releases, publishing locks it and
+      # its tag. --verify-tag: the signed tag is used, and never made here, unsigned.
+      - name: Publish the release
+        run: |
+          tag="v$VERSION"
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case $draft in
+            true)
+              echo "deleting the draft a failed run left"
+              gh release delete "$tag" --yes
+              ;;
+            false)
+              echo "$tag is already published: checking that it holds these archives"
+              mkdir "$RUNNER_TEMP/published"
+              gh release download "$tag" --pattern '*.tar.gz' --dir "$RUNNER_TEMP/published"
+              (cd dist && sha256sum -- *.tar.gz) > "$RUNNER_TEMP/built.sha256"
+              (cd "$RUNNER_TEMP/published" && sha256sum --strict -c "$RUNNER_TEMP/built.sha256")
+              exit 0
+              ;;
+          esac
+          gh release create "$tag" --draft --verify-tag --title "Rune $VERSION" \
+            --notes "The Rune $VERSION runtime. Install it with \`rune toolchain install =$VERSION\`." \
+            dist/*.tar.gz dist/*.tar.gz.minisig
+          gh release edit "$tag" --draft=false
+
+      # For the index job, which has no key: the signed index, with what tells that it is this
+      # one (build scripts run in other jobs, which can upload artifacts too), and which index
+      # it was made from.
+      - name: Describe the index
+        id: index
+        run: |
+          if [ "$MODE" = bootstrap ]; then
+            base=none
+          else
+            base=$(git -C site rev-parse HEAD:runtime/index.json)
+          fi
+          sha256=$(cat site/runtime/index.json site/runtime/index.json.sig | sha256sum | cut -d ' ' -f 1)
+          {
+            echo "base=$base"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-index
+          path: |
+            site/runtime/index.json
+            site/runtime/index.json.sig
+          if-no-files-found: error
+          # From an earlier attempt, when this job is run again.
+          overwrite: true
+
+  # After the release, so that nothing reaches crates.io from a run that could not publish its
+  # executables. Apart from it, since `cargo publish` runs the build scripts of every
+  # dependency: neither the signing key nor a token that can write to the repository is here.
+  crates:
+    name: Publish the crates
+    if: inputs.mode != 'dry-run'
+    needs: [check, release]
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 60
+    # Deploys from release branches (and main, for crates.yml) only, after a reviewer approves.
+    environment: crates
+    permissions:
+      contents: read
+      id-token: write # crates.io's trusted publishing
+    steps:
+      - name: Install system packages
+        run: |
+          # shellcheck disable=SC2086 # split into options and packages on purpose
+          dnf install -y $DNF_OPTIONS $FEDORA_PACKAGES
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      # In dependency order, each with a token of its own: one lasts 30 minutes, and each crate
+      # builds Bevy. A token is only asked for when there is something to publish, since
+      # crates.io gives none before the crates exist.
+      - name: Check bevy_rune
+        id: bevy_rune
+        run: bash .github/scripts/publish-needed.sh bevy_rune
+
+      - name: Get a token for bevy_rune
+        id: bevy_rune_auth
+        if: steps.bevy_rune.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish bevy_rune
+        if: steps.bevy_rune.outputs.publish == 'true'
+        run: cargo publish --locked -p bevy_rune
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.bevy_rune_auth.outputs.token }}
+
+      - name: Check runeengine
+        id: runeengine
+        run: bash .github/scripts/publish-needed.sh runeengine
+
+      - name: Get a token for runeengine
+        id: runeengine_auth
+        if: steps.runeengine.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish runeengine
+        if: steps.runeengine.outputs.publish == 'true'
+        run: cargo publish --locked -p runeengine
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.runeengine_auth.outputs.token }}
+
+  # Last, so that the index never lists something that cannot be downloaded.
+  index:
+    name: Publish the index
+    if: inputs.mode != 'dry-run'
+    needs: [check, release, crates]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # gh-pages
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - name: Check out gh-pages
+        if: inputs.mode == 'release'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: site
+          # The token is given to the one push that needs it.
+          persist-credentials: false
+
+      - name: Start gh-pages
+        if: inputs.mode == 'bootstrap'
+        run: git init -b gh-pages site
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-index
+          path: signed
+
+      # A yank or another release may have run between a failed attempt and this one: the index
+      # signed then would undo it.
+      - name: Check the signed index
+        run: |
+          sha256=$(cat signed/index.json signed/index.json.sig | sha256sum | cut -d ' ' -f 1)
+          if [ "$sha256" != "$SHA256" ]; then
+            echo "::error::the index is not the one the release job signed"
+            exit 1
+          fi
+          if [ "$MODE" = release ] && [ "$(git -C site rev-parse HEAD:runtime/index.json)" != "$BASE" ]; then
+            echo "::error::the index on gh-pages has changed since this one was signed: re-run the job Release, which signs it again, and approve the jobs after it"
+            exit 1
+          fi
+          mkdir -p site/runtime
+          cp signed/index.json signed/index.json.sig site/runtime/
+        env:
+          BASE: ${{ needs.release.outputs.index_base }}
+          SHA256: ${{ needs.release.outputs.index_sha256 }}
+
+      - name: Push it
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          touch .nojekyll
+          git add .nojekyll runtime/index.json runtime/index.json.sig
+          git commit -m "Publish the Rune $VERSION runtime"
+          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  dry-run:
+    name: Dry run
+    if: inputs.mode == 'dry-run'
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          bash .github/scripts/install-rust.sh
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runtime-*
+          path: dist
+          merge-multiple: true
+
+      - name: Sign with a throwaway key into a mirror
+        run: |
+          cargo xtask keygen --out "$RUNNER_TEMP/keys" --unencrypted
+          cargo xtask publish-index --fragments dist --new --key "$RUNNER_TEMP/keys/index.key" \
+            --out mirror --with-archives
+          cp "$RUNNER_TEMP/keys/index.pub" mirror/
+
+      - name: Install from the mirror as a front does
+        run: |
+          RUNE_DIST_TRUSTED_KEYS=$(cat mirror/index.pub) \
+            cargo run --locked -p runeengine_cli -- toolchain install "=$VERSION"
+        env:
+          RUNE_HOME: ${{ runner.temp }}/rune-home
+          RUNE_DIST_SERVER: file://${{ github.workspace }}/mirror
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-mirror
+          path: mirror/
+          if-no-files-found: error
