@@ -5,6 +5,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-26
+
 ### Changed
 
 - Runtimes are downloaded through `dist.runeengine.org`, which redirects to GitHub Releases, so
