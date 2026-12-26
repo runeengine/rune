@@ -1,0 +1,114 @@
+# Builds the image of the rmod registry server (crates/rmod_registry/Dockerfile), and
+# publishes it from main to ghcr.io/runeengine/rmod-registry.
+# Design: docs/design/releasing.md#the-registrys-image.
+#
+# Pull requests only build it when they change how it is built: it takes about 20 minutes,
+# and ci.yml already tests the server.
+
+name: Registry image
+
+on:
+  pull_request:
+    paths:
+      - crates/rmod_registry/Dockerfile
+      - crates/rmod_registry/Dockerfile.dockerignore
+      - rust-toolchain.toml
+      - .github/workflows/registry-image.yml
+      - .github/scripts/check-registry-image.sh
+  push:
+    branches: [main]
+    paths:
+      # The server, and the workspace crates it depends on.
+      - "crates/rmod_registry/**"
+      - "crates/registry_core/**"
+      - "crates/rmod/**"
+      - "crates/rmod_api/**"
+      - "crates/rmod_manifest/**"
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/registry-image.yml
+      - .github/scripts/check-registry-image.sh
+  # On main, to take fixes of the base image without a change here.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/runeengine/rmod-registry
+
+jobs:
+  build:
+    name: Build the registry image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The source label links the package to this repository.
+      - name: Build
+        run: |
+          docker build --pull --file crates/rmod_registry/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.description=Server of the rmod registry, where Rune mods are published" \
+            --label "org.opencontainers.image.licenses=MIT OR Apache-2.0" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" .
+
+      - name: Check that it runs
+        run: bash .github/scripts/check-registry-image.sh "$IMAGE:sha-$GITHUB_SHA"
+
+      - name: Save
+        run: docker save "$IMAGE:sha-$GITHUB_SHA" | gzip > "$RUNNER_TEMP/image.tar.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: registry-image
+          path: ${{ runner.temp }}/image.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # A job of its own, so that no build script runs where the package can be written.
+  publish:
+    name: Publish the registry image
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: registry-image
+          path: image
+
+      - name: Load
+        run: docker load --input image/image.tar.gz
+
+      - name: Sign in to ghcr.io
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+        env:
+          TOKEN: ${{ github.token }}
+
+      - name: Push
+        run: |
+          docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:edge"
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:edge"
+          echo "Published \`$IMAGE:sha-$GITHUB_SHA\`, also as \`edge\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign out
+        if: always()
+        run: docker logout ghcr.io

@@ -35,20 +35,30 @@ progress, then exits.
 
 ### In a container
 
-The [`Dockerfile`](https://github.com/runeengine/rune/blob/main/crates/rmod_registry/Dockerfile)
-builds an image of the server, from the root of the repository:
+Images of the server, for x86-64 Linux, are published to
+`ghcr.io/runeengine/rmod-registry` from `main`:
+
+- `sha-<commit>`: built from that commit. Use this one, so that upgrades happen when you
+  choose; back up `/data` before one, since the database is migrated on start.
+- `edge`: the newest.
 
 ```sh
-docker build -f crates/rmod_registry/Dockerfile -t rmod-registry .
+image=ghcr.io/runeengine/rmod-registry:edge
 
 # Create an account and an API token, while the server is stopped.
-docker run --rm -v rmod-registry:/data rmod-registry token create --login alice
+docker run --rm -v rmod-registry:/data $image token create --login alice
 
 # Serve the registry.
 docker run -d --name rmod-registry --restart unless-stopped --stop-timeout 60 \
     -v rmod-registry:/data -p 127.0.0.1:8080:8080 \
     -e RMOD_REGISTRY_PUBLIC_URL=https://mods.example.com \
-    rmod-registry
+    $image
+```
+
+To build it instead, from the root of the repository (needed on Arm):
+
+```sh
+docker build -f crates/rmod_registry/Dockerfile -t rmod-registry .
 ```
 
 - The database and the archives are in `/data`: keep it in a volume. A host directory mounted
