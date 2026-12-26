@@ -14,12 +14,10 @@ use std::time::Duration;
 /// `<base>/runtime/<version>/<file>`. `file://` URLs are read from disk.
 pub const DIST_SERVER_ENV: &str = "RUNE_DIST_SERVER";
 
-/// Where the official index is served: GitHub Pages, behind the project's own domain, so that
-/// the index can move without changing published fronts.
-const OFFICIAL_INDEX: &str = "https://dist.runeengine.org/runtime";
-
-/// Where official archives are served (GitHub Releases, one release per version).
-const OFFICIAL_RELEASES: &str = "https://github.com/runeengine/rune/releases/download";
+/// The official server, laid out as a mirror is: the project's own domain, so that the index and
+/// archives can move without changing published fronts. It redirects to where they are hosted
+/// (GitHub Pages and GitHub Releases).
+const OFFICIAL_SERVER: &str = "https://dist.runeengine.org";
 
 /// The largest index or signature read.
 const MAX_INDEX_SIZE: u64 = 16 * 1024 * 1024;
@@ -28,7 +26,7 @@ const MAX_SIGNATURE_SIZE: u64 = 64 * 1024;
 /// Where the index and archives are downloaded from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Server {
-    /// The index on `dist.runeengine.org` and archives in GitHub Releases.
+    /// `dist.runeengine.org`.
     Official,
     /// A mirror at this base URL (see [`DIST_SERVER_ENV`]).
     Mirror(String),
@@ -43,26 +41,25 @@ impl Server {
         }
     }
 
-    fn index_base(&self) -> String {
-        match self {
-            Self::Official => OFFICIAL_INDEX.to_owned(),
-            Self::Mirror(base) => format!("{}/runtime", base.trim_end_matches('/')),
-        }
+    /// The URL of the directory with the index, and one directory of archives per version.
+    fn runtime_url(&self) -> String {
+        let base = match self {
+            Self::Official => OFFICIAL_SERVER,
+            Self::Mirror(base) => base.trim_end_matches('/'),
+        };
+        format!("{base}/runtime")
     }
 
     pub fn index_url(&self) -> String {
-        format!("{}/index.json", self.index_base())
+        format!("{}/index.json", self.runtime_url())
     }
 
     pub fn signature_url(&self) -> String {
-        format!("{}/index.json.sig", self.index_base())
+        format!("{}/index.json.sig", self.runtime_url())
     }
 
     pub fn archive_url(&self, version: &Version, archive: &Archive) -> String {
-        match self {
-            Self::Official => format!("{OFFICIAL_RELEASES}/v{version}/{}", archive.file),
-            Self::Mirror(_) => format!("{}/{version}/{}", self.index_base(), archive.file),
-        }
+        format!("{}/{version}/{}", self.runtime_url(), archive.file)
     }
 }
 

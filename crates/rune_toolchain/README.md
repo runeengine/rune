@@ -143,8 +143,9 @@ if let Some((version, archive)) = index.select(&"0.3".parse()?, TARGET) {
   index, unpacks it under a temporary name (only regular files and directories at relative
   paths), checks its `toolchain.toml` against the index and renames it into place. An
   installed version is not downloaded again.
-- Servers: `Server::Official` (the index on `dist.runeengine.org`, archives in GitHub
-  Releases), or a mirror from `RUNE_DIST_SERVER`, over HTTP(S) or from a `file://` directory.
+- Servers: `Server::Official` (`dist.runeengine.org`, which redirects to GitHub Pages for
+  the index and GitHub Releases for archives), or a mirror from `RUNE_DIST_SERVER`, over HTTP(S)
+  or from a `file://` directory.
 - `Dist::index_cached(&toolchains, max_age)` keeps the last index downloaded, with its
   signature and when and where it came from, in `<toolchains>/index/`, and downloads it again
   only once it is older than `max_age`, or when the cached one came from another server or

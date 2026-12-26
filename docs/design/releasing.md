@@ -27,7 +27,7 @@ GitHub Releases, tag v<version>             immutable once published
 crates.io                                  a version can be yanked, never replaced
 └── bevy_rune, runeengine
 
-gh-pages branch → GitHub Pages, https://dist.runeengine.org
+gh-pages branch → GitHub Pages, which https://dist.runeengine.org redirects to
 └── runtime/index.json, runtime/index.json.sig       the version added, signed again
 ```
 
@@ -399,7 +399,7 @@ The first runtime released is 0.0.2. In the mode `release`, the workflow never s
 (`publish-index --new`): if checking out `gh-pages` ever failed silently, `--new` would publish
 an index without every earlier version. The first index is made once, by the mode `bootstrap`,
 which fails when `runtime/index.json` already exists on `gh-pages`, and is otherwise the same
-workflow. Pages is given its domain right after, since the branch does not exist before.
+workflow. Pages is turned on right after, since the branch does not exist before.
 
 0.0.1 has no tag, release or runtime: only `bevy_rune` and `runeengine` were published on
 crates.io in that version, by hand, so that trusted publishing could be set up for them (see
@@ -516,11 +516,10 @@ The workflows rely on settings made by hand, once:
   stopped at the push, or reported.
 - **Wiki and Projects** off, being unused: documentation lives in the repository, where it
   changes in the same pull request as the code.
-- **Pages**: deploy from the `gh-pages` branch, its root, with the domain
-  `dist.runeengine.org` and HTTPS enforced. GitHub keeps the domain in a `CNAME` file on the
-  branch, which must stay there.
-- **DNS** (Cloudflare): `dist` is a `CNAME` record to `runeengine.github.io`, not proxied, so
-  that GitHub can renew its certificate. The `TXT` record
+- **Pages**: deploy from the `gh-pages` branch, its root, with HTTPS enforced and no domain of
+  its own: with one, `runeengine.github.io/rune` would redirect to it, and
+  [the domain](#the-domain) back again.
+- **DNS** (Cloudflare): `dist` as described in [The domain](#the-domain). The `TXT` record
   `_github-pages-challenge-runeengine` stays, since it proves to GitHub that the organization
   owns `runeengine.org`.
 - **Actions**: workflow permissions read-only by default (the workflows ask for more per
@@ -534,6 +533,33 @@ The workflows rely on settings made by hand, once:
   Pages deployed from the root of `main`, once the first publish has created it, with the
   domain `docs.runeengine.org`, a `CNAME` record to `runeengine.github.io`. No ruleset may
   block force pushes to its `main`.
+
+## The domain
+
+Fronts ask `https://dist.runeengine.org` for everything (see [Locations are not trusted, hashes
+are](toolchains.md#locations-are-not-trusted-hashes-are)). It holds no files: Cloudflare answers
+with a redirect, set by two Redirect Rules (302, without the query string):
+
+| Request URL (wildcard pattern) | Target URL |
+|---|---|
+| `http*://dist.runeengine.org/runtime/index.json*` | `https://runeengine.github.io/rune/runtime/index.json${2}` |
+| `http*://dist.runeengine.org/runtime/*/*` | `https://github.com/runeengine/rune/releases/download/v${2}/${3}` |
+
+- **DNS**: `dist` is an `AAAA` record to `100::`, an address that discards what it is sent, and
+  is proxied, so that Cloudflare answers for it. Nothing ever connects to the address.
+- **302, not 301**: a permanent redirect may be remembered, and would hold back a move.
+- **Not a proxy in front of Pages**: GitHub renews the certificate of a domain only while the
+  domain leads to it directly, so a proxied one may expire. Here Cloudflare has the domain's
+  certificate and GitHub that of `runeengine.github.io`.
+- **Why the index too**: a name is either proxied or not, and archives can only be redirected
+  where it is.
+- **Nothing to do in a release**: the rules hold for every version, and `.minisig` files and
+  the index's signature follow the same two. The release is published before the index lists
+  it, so a redirect never leads to an archive that is not there yet.
+- **Not trusted**: a wrong rule can stop downloads, but not change what is installed, which is
+  checked against the signed index.
+- **Moving off GitHub**: the files are copied, then the rules changed, or the domain given to
+  what serves them. The front 0.1.0 asks GitHub for archives itself, so the releases stay.
 
 ## The book
 
