@@ -8,7 +8,9 @@ Status: in use from 0.0.2, the first runtime released; 0.0.1 is on crates.io alo
 [`check-key.yml`](../../.github/workflows/check-key.yml) and
 [`ci.yml`](../../.github/workflows/ci.yml); the repository settings they rely on (see
 [Setting up the repository](#setting-up-the-repository)) are made, and each crate on crates.io
-names its workflow. No crate has been published by a workflow yet, and `yank` has not run.
+names its workflow. Both ways of publishing crates have been used: `release.yml` for the
+runtime's, from 0.0.2, and `crates.yml` for the front and shared crates, from 0.1.1. `yank`
+has not run yet.
 They call `cargo xtask package-runtime`,
 `publish-index` and `yank`, with the official keys; see
 [toolchains](toolchains.md#building) for what those do and why.

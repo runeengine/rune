@@ -657,9 +657,10 @@ crates are published from CI.
 
 ### Tags
 
-Each release is tagged with a prefix of its own. The runtime's tag is
-[signed by the maintainer](releasing.md#signing-the-tag) and checked by the workflow that
-publishes it; the others are made by hand, and no workflow reads them yet:
+Each release is tagged with a prefix of its own. Every tag is annotated and signed by the
+maintainer. The runtime's is made [during its release](releasing.md#signing-the-tag) and
+checked by the workflow that publishes it. The others are made once the crate is on crates.io,
+on the commit it was published from, and no workflow reads them yet:
 
 | Release | Tag | GitHub release |
 |---|---|---|
