@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "versions": [
+    {
+      "version": "0.0.2",
+      "contracts": [
+        1
+      ],
+      "yanked": false,
+      "targets": {
+        "aarch64-apple-darwin": {
+          "file": "rune-runtime-0.0.2-aarch64-apple-darwin.tar.gz",
+          "sha256": "9d2801cc13f0dacff388107d1072c3f1bec16ee68a4394f98b8f5053cfb3a087",
+          "size": 21896606
+        },
+        "aarch64-pc-windows-msvc": {
+          "file": "rune-runtime-0.0.2-aarch64-pc-windows-msvc.tar.gz",
+          "sha256": "92c66402bd14d558d4fae1d9188ff6abc20cc7fbad4bef7849002ae3e2282962",
+          "size": 20293225
+        },
+        "aarch64-unknown-linux-gnu": {
+          "file": "rune-runtime-0.0.2-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "99c94a8167d129aa6393be48162af4de37d88f8a9afee7c52fe7edb86fcf221a",
+          "size": 24910493
+        },
+        "x86_64-pc-windows-msvc": {
+          "file": "rune-runtime-0.0.2-x86_64-pc-windows-msvc.tar.gz",
+          "sha256": "f2a965f5a58bb72eeab34bf2056447cde441277d1a5ac921035d88771e942759",
+          "size": 22396664
+        },
+        "x86_64-unknown-linux-gnu": {
+          "file": "rune-runtime-0.0.2-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "4628994d98b3c667fd721c68e0f3a6f27dcc4827a507c04dbd9520ac446de538",
+          "size": 26181512
+        }
+      }
+    }
+  ]
+}
