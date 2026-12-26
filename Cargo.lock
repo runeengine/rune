@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "bevy_rune"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "bevy",
  "wasvy",
@@ -7656,7 +7656,7 @@ dependencies = [
 
 [[package]]
 name = "runeengine"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "bevy",
  "bevy_rune",
@@ -7801,7 +7801,7 @@ version = "0.0.1"
 
 [[package]]
 name = "runeengine_runtime"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "runeengine",
  "runeengine_toolchain",
