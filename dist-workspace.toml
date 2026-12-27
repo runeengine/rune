@@ -1,0 +1,67 @@
+# How dist (https://github.com/axodotdev/cargo-dist, formerly cargo-dist) releases the front,
+# the `rune` command. .github/workflows/cli-release.yml is generated from this file: never edit
+# it, run `dist generate` after a change here. Design: docs/design/releasing.md#the-front.
+
+[workspace]
+members = ["cargo:."]
+
+[dist]
+# The version of dist that CI installs. To raise it, install that version and run `dist init`.
+cargo-dist-version = "0.34.0"
+ci = "github"
+# Tags are `cli/v<version>`, and the workflow is cli-release.yml: release.yml is the runtime's.
+tag-namespace = "cli"
+# Named, so that another crate with an executable is never distributed by accident.
+packages = ["runeengine_cli"]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+]
+# Without it the whole workspace is built, Bevy included.
+precise-builds = true
+# A release is built from nothing. dist would add a cache with `pr-run-mode = "upload"`.
+cache-builds = false
+# GitHub adds the source to every release by itself.
+source-tarball = false
+
+installers = ["shell", "powershell"]
+# Beside the toolchains and mods, not in Cargo's directory: most people have no Rust.
+install-path = ["$RUNE_HOME/bin", "~/.rune/bin"]
+# dist's own updater trusts whatever the release holds; the front's is to check signatures.
+install-updater = false
+github-attestations = true
+
+# Refuses a tag no maintainer signed. Not in `plan-jobs`: when one of those fails, the builds are
+# skipped, which the job that publishes takes for a success.
+local-artifacts-jobs = ["./cli-check"]
+github-build-setup = "../cli-build-setup.yml"
+
+[dist.github-custom-job-permissions]
+"cli-check" = { contents = "read", actions = "read" }
+
+# The same oldest systems as the runtime's builds (release.yml).
+[dist.github-custom-runners]
+global = "ubuntu-24.04"
+x86_64-pc-windows-msvc = "windows-2025"
+aarch64-pc-windows-msvc = "windows-11-arm"
+aarch64-apple-darwin = "xcode-27"
+
+# Ubuntu 26.04, for its glibc 2.43. Not fedora:44, as elsewhere: the generated workflow needs an
+# image that has git.
+[dist.github-custom-runners.x86_64-unknown-linux-gnu]
+runner = "ubuntu-24.04"
+container = { image = "buildpack-deps:26.04", host = "x86_64-unknown-linux-gnu" }
+
+[dist.github-custom-runners.aarch64-unknown-linux-gnu]
+runner = "ubuntu-24.04-arm"
+container = { image = "buildpack-deps:26.04", host = "aarch64-unknown-linux-gnu" }
+
+# Pinned like those of the other workflows.
+[dist.github-action-commits]
+"actions/checkout" = "3d3c42e5aac5ba805825da76410c181273ba90b1"          # v7.0.1
+"actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"   # v7.0.2
+"actions/download-artifact" = "9000827ccba6bdab643e8b6fd33ac0654aef8333" # v8.0.2
+"actions/attest" = "1e69f48acb82d1966a394da916b4c1698aa569d6"            # v4.2.2

@@ -1,0 +1,12 @@
+# Steps dist puts before each build of cli-release.yml (`github-build-setup` in
+# dist-workspace.toml). After a change here, run `dist generate`.
+- name: Install clang, the linker .cargo/config.toml names
+  if: ${{ matrix.container }}
+  shell: bash
+  run: apt-get update && apt-get install -y --no-install-recommends clang
+- name: Install Rust
+  shell: bash
+  run: bash .github/scripts/install-rust.sh
+- name: Prepare the build
+  shell: bash
+  run: bash .github/scripts/prepare-cli-build.sh
