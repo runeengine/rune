@@ -657,8 +657,8 @@ crates are published from CI.
 
 ### Tags
 
-Each release is tagged with a prefix of its own. Every tag is annotated and signed by the
-maintainer. The runtime's is made [during its release](releasing.md#signing-the-tag) and
+Each release is tagged with a prefix of its own; [shared crates](#shared-crates) are not
+tagged. Every tag is annotated and signed by the maintainer. The runtime's is made [during its release](releasing.md#signing-the-tag) and
 checked by the workflow that publishes it. The others are made once the crate is on crates.io,
 on the commit it was published from, and no workflow reads them yet:
 
@@ -668,16 +668,17 @@ on the commit it was published from, and no workflow reads them yet:
 | Front | `cli-v<version>` | Once the front is distributed (see [The front](releasing.md#the-front)) |
 | rpak app | `rpak-app-v<version>` | Once the app is distributed |
 | Registries | `registries-v<version>` | Yes: what self-hosters read to upgrade |
-| Shared crates | `<package>-v<version>`, such as `runeengine_rmod_api-v0.3.0` | No: the tag and the [changelog](#changelogs) |
 
 - **The runtime keeps `v`**: what people call Rune 0.3 is the Rune version, the runtime's,
   and it is the release the repository's releases page leads with.
 - **Not `rune-v` for the front**: beside the runtime's `v`, it would leave unclear which is
   the Rune version; `cli-v` names the command line.
-- **Shared crates**: `<package>-v<version>` is what `cargo-release` writes for crates
-  versioned apart, so they need no setting. There are many of them and they matter to
-  people depending on them from crates.io, so they get no GitHub release, which would bury
-  the others.
+- **None for shared crates**: they matter to people depending on them from crates.io, where a
+  package already names the commit it was published from, in its `.cargo_vcs_info.json`, and
+  the [changelog](#changelogs) says what changed. There are many of them: signing a tag for
+  each version by hand would tell nobody more, and bury the other tags. What is lost is the
+  maintainer's signature on that commit. `runeengine_toolchain-v0.1.1` was made before this
+  was settled, and stays, since no tag can be deleted.
 - **No prefix starts with `v`**, so the runtime's workflow, which looks for `v<version>`,
   never takes another release's tag for its own.
 - **Protected together**: one tag ruleset on every tag (see
@@ -708,7 +709,13 @@ release share a version, so a changelog for each of them would repeat itself.
   for the draft GitHub release, so it is read once more before the release is published.
 - **Not enforced in CI**: requiring an entry would get in the way of changes to CI or
   documentation. Before a release, `git log <last tag>..HEAD -- <the release's crates>`
-  serves as the list to check the changelog against.
+  serves as the list to check the changelog against. For a shared crate, which has no tag,
+  the commit of its last version is in its package:
+
+  ```sh
+  curl -fsSL https://static.crates.io/crates/<package>/<package>-<version>.crate |
+      tar -xzO <package>-<version>/.cargo_vcs_info.json
+  ```
 
 ### Before publishing
 
