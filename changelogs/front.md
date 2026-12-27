@@ -5,6 +5,11 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+### Added
+
+- Archives and installers for Windows, macOS and Linux on GitHub Releases, so that installing
+  `rune` no longer takes Rust. They install it in `~/.rune/bin`, or `$RUNE_HOME/bin`.
+
 ## 0.1.1 - 2026-12-26
 
 ### Changed

@@ -322,12 +322,12 @@ GitHub Releases, tag v0.3.2         never changes once published
 ├── rune-runtime-0.3.2-aarch64-apple-darwin.tar.gz
 └── ...
 
-GitHub Releases, tag cli-v0.5.0     the front's archives and installers, once it ships
+GitHub Releases, tag cli/v0.5.0     the front's archives and installers
 ```
 
 The index changes with every release and releases never change, so they are kept apart.
 The front and the runtime have versions of their own, so each has its own GitHub releases:
-`v<version>` for the runtime and `cli-v<version>` for the front (see [Tags](#tags)).
+`v<version>` for the runtime and `cli/v<version>` for the front (see [Tags](#tags)).
 
 ```jsonc
 {
@@ -558,12 +558,13 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
 
 ### The front
 
-The front is published and signed with the same machinery and keys as runtimes, so that its
-self-update shares them, but under a version of its own (see [Crate
-versions](#crate-versions)). It is first installed with an install script (like
-rustup-init), winget or Homebrew. `dist` (formerly cargo-dist) could generate the front's CI,
-installers and updater; the runtime index is Rune's own format, read by the front, and is
-defined here.
+The front is released under a version of its own (see [Crate versions](#crate-versions)), and
+installed with an install script, like rustup-init. `dist` (formerly cargo-dist) generates its
+CI, archives and installers; see [The front](releasing.md#the-front) in Releasing. winget and
+Homebrew may follow.
+
+Its self-update, once it exists, is to use the same signing machinery and keys as runtimes. The
+runtime index is Rune's own format, read by the front, and is defined here.
 
 ## Where this does not apply
 
@@ -708,20 +709,22 @@ crates are published from CI.
 
 Each release is tagged with a prefix of its own; [shared crates](#shared-crates) are not
 tagged. Every tag is annotated and signed by the maintainer. The runtime's is made [during its release](releasing.md#signing-the-tag) and
-checked by the workflow that publishes it. The others are made once the crate is on crates.io,
-on the commit it was published from, and no workflow reads them yet:
+checked by the workflow that publishes it. The front's [starts its
+release](releasing.md#releasing-the-front), once the crate is on crates.io, on the commit it was
+published from, and is checked too. No workflow reads the others yet:
 
 | Release | Tag | GitHub release |
 |---|---|---|
 | Runtime | `v<version>` | Yes: the archives and their signatures |
-| Front | `cli-v<version>` | Once the front is distributed (see [The front](releasing.md#the-front)) |
+| Front | `cli/v<version>` | Yes, after 0.1.1: archives and installers (see [The front](releasing.md#the-front)) |
 | rpak app | `rpak-app-v<version>` | Once the app is distributed |
 | Registries | `registries-v<version>` | Yes: what self-hosters read to upgrade |
 
 - **The runtime keeps `v`**: what people call Rune 0.3 is the Rune version, the runtime's,
   and it is the release the repository's releases page leads with.
-- **Not `rune-v` for the front**: beside the runtime's `v`, it would leave unclear which is
-  the Rune version; `cli-v` names the command line.
+- **Not `rune` for the front**: beside the runtime's `v`, it would leave unclear which is the
+  Rune version; `cli` names the command line. With `/` and not `-`, since that is what dist
+  reads. `cli-v0.1.1` was made before dist was used, and stays, since no tag can be deleted.
 - **None for shared crates**: they matter to people depending on them from crates.io, where a
   package already names the commit it was published from, in its `.cargo_vcs_info.json`, and
   the [changelog](#changelogs) says what changed. There are many of them: signing a tag for
@@ -825,7 +828,7 @@ take (the runtime's is the Rune version), so the
   crate that uses it: `runeengine` uses `scribe` in an example, and with a version, a runtime
   release would first need that version of `scribe` on crates.io.
 - **The front**: `runeengine_cli` (`rune`) has a library and is published, so the front can
-  be installed with `cargo install`, as it is today until it ships (see
+  be installed with `cargo install` too, besides its installers (see
   [The front](releasing.md#the-front)).
 
 Crates not implemented yet say `publish = false` too, until they have something to offer:
