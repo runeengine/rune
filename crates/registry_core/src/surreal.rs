@@ -290,6 +290,20 @@ impl AccountStore for SurrealAccountStore {
         self.find_account("login", login.to_owned()).await
     }
 
+    async fn users(&self) -> Result<Vec<User>, StoreError> {
+        let rows: Vec<AccountRow> = self
+            .db
+            .query(format!(
+                "SELECT {ACCOUNT_FIELDS} FROM account ORDER BY login"
+            ))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
     async fn insert_token(&self, token: NewToken) -> Result<ApiToken, StoreError> {
         if self.user(&token.user).await?.is_none() {
             return Err(StoreError::Conflict(format!(

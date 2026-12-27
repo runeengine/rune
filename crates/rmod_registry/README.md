@@ -33,6 +33,21 @@ Then `scribe login --registry http://127.0.0.1:8080` saves the token for the com
 On `SIGTERM` or Ctrl-C the server stops accepting connections, answers the requests in
 progress, then exits.
 
+### Tokens
+
+Besides `token create`, which makes tokens with every permission that do not expire:
+
+```sh
+# Tokens of every account, or of one with --login. Their secrets are not kept.
+cargo run -p runeengine_rmod_registry -- token list
+
+# Refuse a token from now on, such as one that leaked, by its id from the list.
+cargo run -p runeengine_rmod_registry -- token revoke --login alice <id>
+```
+
+Stop the server first here too, when the database is embedded. People who sign in from a
+browser can also revoke their own at `/account`.
+
 ### In a container
 
 Images of the server, for x86-64 Linux, are published to
@@ -67,6 +82,7 @@ docker build -f crates/rmod_registry/Dockerfile -t rmod-registry .
   `RMOD_REGISTRY_PUBLIC_URL` to the address browsers use.
 - `--stop-timeout` is how long requests in progress, such as uploads, have to finish before
   Docker kills the server: 10 seconds by default.
+- The other [commands for tokens](#tokens) run the same way as `token create`.
 - Run a single container: only one process can open the embedded database.
 
 [`compose`](https://github.com/runeengine/rune/tree/main/crates/rmod_registry/compose) has an

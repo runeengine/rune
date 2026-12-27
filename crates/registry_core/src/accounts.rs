@@ -140,6 +140,9 @@ pub trait AccountStore: Send + Sync {
         login: &str,
     ) -> impl Future<Output = Result<Option<User>, StoreError>> + Send;
 
+    /// Every account, by login.
+    fn users(&self) -> impl Future<Output = Result<Vec<User>, StoreError>> + Send;
+
     fn insert_token(
         &self,
         token: NewToken,
@@ -339,6 +342,12 @@ impl AccountStore for MemoryAccountStore {
             .cloned())
     }
 
+    async fn users(&self) -> Result<Vec<User>, StoreError> {
+        let mut users = self.state().users.clone();
+        users.sort_by(|a, b| a.login.cmp(&b.login));
+        Ok(users)
+    }
+
     async fn insert_token(&self, token: NewToken) -> Result<ApiToken, StoreError> {
         let mut state = self.state();
         if !state.users.iter().any(|u| u.id == token.user) {
@@ -506,6 +515,11 @@ pub(crate) async fn exercise<S: AccountStore>(store: &S) {
         .await
         .unwrap_err();
     assert!(matches!(err, StoreError::Conflict(_)), "{err}");
+    let aaron = store
+        .sign_in(github("3"), "aaron".into(), now)
+        .await
+        .unwrap();
+    assert_eq!(store.users().await.unwrap(), [aaron, alice.clone()]);
 
     // Sessions last until they expire or are deleted.
     let session = Session {
