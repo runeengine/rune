@@ -23,8 +23,14 @@ rune_manifest.workspace = true
 rmod_client.workspace = true
 rune_toolchain = { workspace = true, features = ["install"] }
 scribe = { workspace = true, features = ["cli"] }
+self-replace.workspace = true
 semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

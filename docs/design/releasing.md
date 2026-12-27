@@ -687,6 +687,21 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
   with the next runtime: dist has no setting for it. So links name a version, never
   `releases/latest`.
 
+### Uninstalling it
+
+`rune self uninstall` undoes what dist's installers do, as they have no command for it:
+
+- **The receipt decides**: the installers write `runeengine_cli-receipt.json`, with where they
+  installed, in `~/.config/runeengine_cli` (`%LOCALAPPDATA%\runeengine_cli` on Windows), also with
+  `install-updater = false`. Only an executable that is where a receipt says is removed. Any
+  other belongs to what installed it, which would still list it: the package manager is
+  guessed from its path, and only named.
+- **Profiles before the executable**: the installer makes shell profiles read its `env.sh`. A
+  line left there would fail in every new shell once that file is gone.
+- **It follows dist's templates**: the paths and lines above are dist's own, not a documented
+  format. When raising dist's version, compare `installer.sh.j2` and `installer.ps1.j2`, then
+  install and uninstall once.
+
 ### What is not there yet
 
 - **Self-update**: a front stays at its version until the installer of a newer one is run.
