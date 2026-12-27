@@ -16,8 +16,9 @@
 //! | `GET`    | `/api/v1/mods/{name}/owners`                 | → [`Owners`]                         |
 //! | `PUT`    | `/api/v1/mods/{name}/owners`                 | [`OwnersChange`] → [`Success`]          |
 //! | `DELETE` | `/api/v1/mods/{name}/owners`                 | [`OwnersChange`] → [`Success`]          |
+//! | `GET`    | `/api/v1/me`                                 | → [`User`]                           |
 //!
-//! Reading needs no authentication. Changes need an API token, sent as
+//! Reading needs no authentication. Changes and `/api/v1/me` need an API token, sent as
 //! `Authorization: Bearer <token>`. Failures answer with an [`ErrorBody`].
 
 pub mod paths;
@@ -106,17 +107,19 @@ pub struct SearchResults {
 pub struct SearchHit {
     pub name: String,
     pub description: Option<String>,
-    /// Newest version that is not yanked.
+    /// Newest version that is not yanked, or the newest if all are.
     pub newest_version: Version,
 }
 
 /// Query of a search.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchQuery {
-    /// Words to look for in names and descriptions. Lists every mod when absent.
+    /// Text to look for in names, whatever its case and reading `-` as `_`. Lists every mod
+    /// when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q: Option<String>,
-    /// Page to return, from 1.
+    /// Page to return, from 1. The registry chooses how many mods a page has; one past the
+    /// last is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
 }
@@ -138,7 +141,8 @@ pub struct Owners {
     pub users: Vec<User>,
 }
 
-/// Owners to add or remove, by login.
+/// Owners to add or remove, by login. Nothing changes if there is no account with one of
+/// them, or if the mod would be left without owners.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnersChange {
     pub logins: Vec<String>,

@@ -194,6 +194,30 @@ fn version_key(version: &Version) -> String {
     .to_string()
 }
 
+impl SurrealPackageStore {
+    /// Runs `query`, which changes the mod `$name` by `$users` and returns the names of the
+    /// mods it changed. Returns whether there was one.
+    async fn change_owners(
+        &self,
+        query: &str,
+        name: &str,
+        users: &[UserId],
+    ) -> Result<bool, StoreError> {
+        let users: Vec<String> = users.iter().map(|user| user.0.clone()).collect();
+        let changed: Vec<String> = self
+            .db
+            .query(query)
+            .bind(("name", name.to_owned()))
+            .bind(("users", users))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(!changed.is_empty())
+    }
+}
+
 impl PackageStore for SurrealPackageStore {
     async fn owners(&self, name: &str) -> Result<Vec<UserId>, StoreError> {
         let owners: Vec<Vec<String>> = self
@@ -308,6 +332,27 @@ impl PackageStore for SurrealPackageStore {
             names: rows.into_iter().map(|row| row.name).collect(),
             total: total.unwrap_or(0).try_into().unwrap_or(0),
         })
+    }
+
+    async fn add_owners(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
+        self.change_owners(
+            "UPDATE rmod SET owners = array::union(owners, $users)
+             WHERE name = $name RETURN VALUE name",
+            name,
+            users,
+        )
+        .await
+    }
+
+    async fn remove_owners(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
+        self.change_owners(
+            "UPDATE rmod SET owners = array::complement(owners, $users)
+             WHERE name = $name AND array::len(array::complement(owners, $users)) > 0
+             RETURN VALUE name",
+            name,
+            users,
+        )
+        .await
     }
 
     async fn set_yanked(

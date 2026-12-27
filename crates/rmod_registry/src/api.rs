@@ -4,7 +4,8 @@ use crate::store::{PackageStore, PublishError, VersionRecord};
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
@@ -16,11 +17,15 @@ use registry_core::{
 use rmod::{Checksum, Limits, Package};
 use rmod_api::paths;
 use rmod_api::{
-    ErrorBody, ErrorCode, IndexVersion, ModDetails, ModIndex, Published, Success, VersionDetails,
+    ErrorBody, ErrorCode, IndexVersion, ModDetails, ModIndex, Owners, OwnersChange, Published,
+    SearchHit, SearchQuery, SearchResults, Success, VersionDetails,
 };
 use semver::Version;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Largest body accepted for changing owners, in bytes: every login in it is looked up.
+const MAX_OWNERS_CHANGE: usize = 16 * 1024;
 
 /// Everything the registry needs to serve requests.
 #[derive(Debug)]
@@ -84,12 +89,21 @@ where
         .route(paths::INDEX_ROUTE, get(index::<A, P, B>))
         .route(
             paths::MODS_ROUTE,
-            put(publish::<A, P, B>).layer(DefaultBodyLimit::max(max_upload)),
+            put(publish::<A, P, B>)
+                .layer(DefaultBodyLimit::max(max_upload))
+                .get(search::<A, P, B>),
         )
         .route(paths::MOD_ROUTE, get(details::<A, P, B>))
         .route(paths::DOWNLOAD_ROUTE, get(download::<A, P, B>))
         .route(paths::YANK_ROUTE, put(yank::<A, P, B>))
         .route(paths::UNYANK_ROUTE, put(unyank::<A, P, B>))
+        .route(
+            paths::OWNERS_ROUTE,
+            get(owners::<A, P, B>)
+                .put(add_owners::<A, P, B>)
+                .delete(remove_owners::<A, P, B>)
+                .layer(DefaultBodyLimit::max(MAX_OWNERS_CHANGE)),
+        )
         .route(paths::ME_ROUTE, get(me::<A, P, B>))
         .with_state(registry.clone())
         .merge(crate::web::router(registry.clone()))
@@ -119,6 +133,10 @@ impl ApiError {
             code,
             message: message.into(),
         }
+    }
+
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message)
     }
 
     fn not_found(message: impl Into<String>) -> Self {
@@ -177,13 +195,9 @@ fn mod_name(name: &str) -> ApiResult<&str> {
 }
 
 fn parse_version(version: &str) -> ApiResult<Version> {
-    version.parse().map_err(|e| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            ErrorCode::BadRequest,
-            format!("invalid version `{version}`: {e}"),
-        )
-    })
+    version
+        .parse()
+        .map_err(|e| ApiError::bad_request(format!("invalid version `{version}`: {e}")))
 }
 
 /// Where the archive with `checksum` is stored.
@@ -275,6 +289,43 @@ async fn index<A, P: PackageStore, B>(
     }))
 }
 
+async fn search<A, P: PackageStore, B>(
+    State(registry): Shared<A, P, B>,
+    query: Result<Query<SearchQuery>, QueryRejection>,
+) -> ApiResult<Json<SearchResults>> {
+    let Query(query) = query.map_err(|e| ApiError::bad_request(e.body_text()))?;
+    let found = crate::web::find(
+        &registry.packages,
+        query.q.as_deref().unwrap_or_default(),
+        query.page.unwrap_or(1).into(),
+    )
+    .await?;
+    Ok(Json(SearchResults {
+        mods: found
+            .mods
+            .into_iter()
+            .map(|listed| {
+                let module = listed.record.manifest.module;
+                SearchHit {
+                    name: module.name,
+                    description: module.description,
+                    newest_version: module.version,
+                }
+            })
+            .collect(),
+        total: found.total,
+    }))
+}
+
+/// The account `id` as shown publicly.
+async fn public_user<A: AccountStore>(accounts: &A, id: &UserId) -> ApiResult<rmod_api::User> {
+    let login = match accounts.user(id).await? {
+        Some(user) => user.login,
+        None => "(deleted account)".to_owned(),
+    };
+    Ok(rmod_api::User { login })
+}
+
 async fn details<A: AccountStore, P: PackageStore, B>(
     State(registry): Shared<A, P, B>,
     Path(name): Path<String>,
@@ -290,11 +341,7 @@ async fn details<A: AccountStore, P: PackageStore, B>(
         .chain(versions.iter().map(|v| &v.published_by))
     {
         if !logins.contains_key(id) {
-            let login = match registry.accounts.user(id).await? {
-                Some(user) => user.login,
-                None => "(deleted account)".to_owned(),
-            };
-            logins.insert(id.clone(), rmod_api::User { login });
+            logins.insert(id.clone(), public_user(&registry.accounts, id).await?);
         }
     }
 
@@ -460,5 +507,80 @@ async fn set_yanked<A: AccountStore, P: PackageStore, B>(
             "`{name}` has no version {version}"
         )));
     }
+    Ok(Json(Success::new()))
+}
+
+async fn owners<A: AccountStore, P: PackageStore, B>(
+    State(registry): Shared<A, P, B>,
+    Path(name): Path<String>,
+) -> ApiResult<Json<Owners>> {
+    let name = mod_name(&name)?;
+    let owners = registry.packages.owners(name).await?;
+    if owners.is_empty() {
+        return Err(ApiError::not_found(format!("no mod named `{name}`")));
+    }
+    let mut users = Vec::with_capacity(owners.len());
+    for id in &owners {
+        users.push(public_user(&registry.accounts, id).await?);
+    }
+    Ok(Json(Owners { users }))
+}
+
+/// Checks that the request may change the owners of `name`, and finds the accounts its
+/// [`OwnersChange`] names. Also returns who makes the change.
+async fn owners_change<A: AccountStore, P: PackageStore, B>(
+    registry: &Registry<A, P, B>,
+    headers: &HeaderMap,
+    name: &str,
+    body: &[u8],
+) -> ApiResult<(User, Vec<UserId>)> {
+    let (user, token) = authenticate(&registry.accounts, headers).await?;
+    require_scope(&token, Scope::ChangeOwners, name)?;
+    require_owner(&registry.packages, &user, name).await?;
+    let change: OwnersChange = serde_json::from_slice(body)
+        .map_err(|e| ApiError::bad_request(format!("invalid change of owners: {e}")))?;
+    if change.logins.is_empty() {
+        return Err(ApiError::bad_request("the change of owners names no one"));
+    }
+    let mut ids = Vec::with_capacity(change.logins.len());
+    for login in &change.logins {
+        let account = registry.accounts.user_by_login(login).await?;
+        let account = account
+            .ok_or_else(|| ApiError::bad_request(format!("no account with the login `{login}`")))?;
+        ids.push(account.id);
+    }
+    Ok((user, ids))
+}
+
+async fn add_owners<A: AccountStore, P: PackageStore, B>(
+    State(registry): Shared<A, P, B>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<Success>> {
+    let name = mod_name(&name)?;
+    let (user, ids) = owners_change(&registry, &headers, name, &body).await?;
+    if !registry.packages.add_owners(name, &ids).await? {
+        return Err(ApiError::not_found(format!("no mod named `{name}`")));
+    }
+    tracing::info!(name, by = user.login, added = ?ids, "owners changed");
+    Ok(Json(Success::new()))
+}
+
+async fn remove_owners<A: AccountStore, P: PackageStore, B>(
+    State(registry): Shared<A, P, B>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<Success>> {
+    let name = mod_name(&name)?;
+    let (user, ids) = owners_change(&registry, &headers, name, &body).await?;
+    // The mod exists, since `user` owns it: mods are never deleted.
+    if !registry.packages.remove_owners(name, &ids).await? {
+        return Err(ApiError::bad_request(format!(
+            "`{name}` must keep an owner; add another before removing these"
+        )));
+    }
+    tracing::info!(name, by = user.login, removed = ?ids, "owners changed");
     Ok(Json(Success::new()))
 }

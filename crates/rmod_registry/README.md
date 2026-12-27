@@ -124,11 +124,14 @@ safely while it is open.
   Dependencies must already be published in this registry.
 - Versions are never replaced, even with other build metadata; they can only be yanked.
   Yanked versions stay in the index and can still be downloaded, so lockfiles keep working.
+- Owners add and remove owners, by login, with a token allowing `change_owners`. A mod always
+  keeps at least one.
 - Names that differ only in `-` and `_` cannot both exist.
 
 ## Status
 
-- Implemented: publish, download, index, mod details, yank and unyank, `GET /api/v1/me`;
+- Implemented: publish, download, index, mod details, search, yank and unyank, managing
+  owners, `GET /api/v1/me`;
   signing in with WorkOS, GitHub or OpenID Connect and managing tokens in the browser;
   tokens for local accounts from the command line; pages for searching and browsing mods.
-- Not yet: searching and managing owners over the API.
+- Not yet: searching in descriptions, and managing owners in the browser.

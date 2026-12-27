@@ -16,7 +16,10 @@
 //! ```
 
 use rmod::Checksum;
-use rmod_api::{ErrorBody, ErrorCode, ModDetails, ModIndex, Published, Success, User, paths};
+use rmod_api::{
+    ErrorBody, ErrorCode, ModDetails, ModIndex, Owners, OwnersChange, Published, SearchQuery,
+    SearchResults, Success, User, paths,
+};
 use semver::Version;
 use serde::de::DeserializeOwned;
 use std::fmt;
@@ -74,6 +77,26 @@ impl Client {
         not_found_as_none(self.get_json(&paths::mod_details(name)))
     }
 
+    /// One page of the mods `query` matches.
+    pub fn search(&self, query: &SearchQuery) -> Result<SearchResults, Error> {
+        let url = self.url(&paths::mods());
+        let mut request = self.agent.get(&url);
+        if let Some(q) = &query.q {
+            request = request.query("q", q);
+        }
+        if let Some(page) = query.page {
+            request = request.query("page", page.to_string());
+        }
+        let response = request.call().map_err(transport(&url))?;
+        parse_json(read_body(response, MAX_JSON_SIZE, &url)?, &url)
+    }
+
+    /// The owners of `name`, or `None` if the registry has no such mod.
+    pub fn owners(&self, name: &str) -> Result<Option<Owners>, Error> {
+        check_name(name)?;
+        not_found_as_none(self.get_json(&paths::owners(name)))
+    }
+
     /// Downloads the archive of `name` at `version` and checks that it has `checksum`, as
     /// listed in the index.
     pub fn download(
@@ -119,6 +142,21 @@ impl Client {
         self.put_empty(&paths::unyank(name, version))
     }
 
+    /// Makes the accounts with `logins` owners of `name`, besides those it has. Needs a token.
+    pub fn add_owners(&self, name: &str, logins: &[&str]) -> Result<(), Error> {
+        check_name(name)?;
+        let url = self.url(&paths::owners(name));
+        self.change_owners(self.agent.put(&url), &url, logins)
+    }
+
+    /// Removes the accounts with `logins` from the owners of `name`, ignoring those that are
+    /// not. The registry refuses to remove the last owners. Needs a token.
+    pub fn remove_owners(&self, name: &str, logins: &[&str]) -> Result<(), Error> {
+        check_name(name)?;
+        let url = self.url(&paths::owners(name));
+        self.change_owners(self.agent.delete(&url).force_send_body(), &url, logins)
+    }
+
     /// The account the client's token belongs to: a check that the token works. Needs a
     /// token.
     pub fn me(&self) -> Result<User, Error> {
@@ -146,6 +184,25 @@ impl Client {
         let url = self.url(path);
         let response = self.agent.get(&url).call().map_err(transport(&url))?;
         parse_json(read_body(response, MAX_JSON_SIZE, &url)?, &url)
+    }
+
+    fn change_owners(
+        &self,
+        request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+        url: &str,
+        logins: &[&str],
+    ) -> Result<(), Error> {
+        let change = OwnersChange {
+            logins: logins.iter().map(|&login| login.to_owned()).collect(),
+        };
+        let body = serde_json::to_vec(&change).expect("a list of strings serializes");
+        let response = self
+            .authorized(request)?
+            .header("content-type", "application/json")
+            .send(&body)
+            .map_err(transport(url))?;
+        let _: Success = parse_json(read_body(response, MAX_JSON_SIZE, url)?, url)?;
+        Ok(())
     }
 
     fn put_empty(&self, path: &str) -> Result<(), Error> {

@@ -4,14 +4,14 @@ use registry_core::{
     AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, issue_token,
 };
 use rmod::{Checksum, Package};
-use rmod_api::ErrorCode;
+use rmod_api::{ErrorCode, SearchQuery};
 use rmod_client::{Client, Error};
 use rmod_registry::{MemoryPackageStore, Registry, router};
 use semver::Version;
 use std::sync::Arc;
 
 /// Starts a registry with in-memory stores on its own thread. Returns its URL and a token
-/// with every permission.
+/// of `alice` with every permission. There is also an account `bob`.
 fn start_registry() -> (String, String) {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -23,15 +23,15 @@ fn start_registry() -> (String, String) {
                 MemoryBlobStore::new(),
             );
             let now = jiff::Timestamp::now();
-            let identity = Identity {
-                provider: "test".into(),
-                subject: "alice".into(),
+            let sign_in = |login: &str| {
+                let identity = Identity {
+                    provider: "test".into(),
+                    subject: login.into(),
+                };
+                registry.accounts.sign_in(identity, login.into(), now)
             };
-            let user = registry
-                .accounts
-                .sign_in(identity, "alice".into(), now)
-                .await
-                .unwrap();
+            let user = sign_in("alice").await.unwrap();
+            sign_in("bob").await.unwrap();
             let (_, secret) = issue_token(
                 &registry.accounts,
                 &user.id,
@@ -106,6 +106,52 @@ fn publish_then_fetch() {
 }
 
 #[test]
+fn search() {
+    let (url, token) = start_registry();
+    let client = Client::new(url).with_token(token);
+    client.publish(&archive("my_ui", "1.0.0")).unwrap();
+    client.publish(&archive("physics", "1.2.0")).unwrap();
+
+    let search = |q: Option<&str>, page| {
+        let found = client
+            .search(&SearchQuery {
+                q: q.map(str::to_owned),
+                page,
+            })
+            .unwrap();
+        let names: Vec<_> = found.mods.into_iter().map(|hit| hit.name).collect();
+        (names.join(" "), found.total)
+    };
+    assert_eq!(search(None, None), ("my_ui physics".into(), 2));
+    assert_eq!(search(Some("my-ui"), Some(1)), ("my_ui".into(), 1));
+    assert_eq!(search(Some("ui"), Some(2)), (String::new(), 1));
+    // Sent as one value, whatever is in it.
+    assert_eq!(search(Some("ui&q=physics #"), None), (String::new(), 0));
+}
+
+#[test]
+fn owners() {
+    let (url, token) = start_registry();
+    let client = Client::new(url).with_token(token);
+    assert_eq!(client.owners("ui").unwrap(), None);
+    client.publish(&archive("ui", "1.0.0")).unwrap();
+
+    let owners = || -> Vec<String> {
+        let owners = client.owners("ui").unwrap().unwrap();
+        owners.users.into_iter().map(|user| user.login).collect()
+    };
+    assert_eq!(owners(), ["alice"]);
+    client.add_owners("ui", &["bob"]).unwrap();
+    assert_eq!(owners(), ["alice", "bob"]);
+    let err = client.remove_owners("ui", &["alice", "bob"]).unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::BadRequest), "{err}");
+    client.remove_owners("ui", &["alice"]).unwrap();
+    assert_eq!(owners(), ["bob"]);
+    let err = client.add_owners("ui", &["alice"]).unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::Forbidden), "{err}");
+}
+
+#[test]
 fn changes_need_a_token() {
     let (url, _) = start_registry();
     let anonymous = Client::new(&url);
@@ -118,6 +164,8 @@ fn changes_need_a_token() {
     let err = wrong.me().unwrap_err();
     assert_eq!(err.code(), Some(ErrorCode::Unauthorized), "{err}");
     assert!(matches!(anonymous.me(), Err(Error::NoToken)));
+    let err = anonymous.add_owners("ui", &["bob"]).unwrap_err();
+    assert!(matches!(err, Error::NoToken), "{err}");
 
     let err = anonymous.index("Not A Name").unwrap_err();
     assert!(matches!(err, Error::InvalidName(_)), "{err}");
