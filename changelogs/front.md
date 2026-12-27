@@ -5,6 +5,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-27
+
 ### Added
 
 - Archives and installers for Windows, macOS and Linux on GitHub Releases, so that installing
