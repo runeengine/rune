@@ -5,7 +5,21 @@ versions of the runtime can be installed side by side.
 
 ## The `rune` command
 
-It is built from source for now, with [Rust](https://rustup.rs/) 1.100 or newer:
+On Linux and macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://dist.runeengine.org/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://dist.runeengine.org/install.ps1 | iex"
+```
+
+It is installed in `~/.rune/bin`, which is added to `PATH`: open a new terminal to use it.
+
+To build it from source instead, with [Rust](https://rustup.rs/) 1.100 or newer:
 
 ```sh
 cargo install --locked --git https://github.com/runeengine/rune runeengine_cli

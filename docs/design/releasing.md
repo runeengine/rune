@@ -543,12 +543,14 @@ The workflows rely on settings made by hand, once:
 
 Fronts ask `https://dist.runeengine.org` for everything (see [Locations are not trusted, hashes
 are](toolchains.md#locations-are-not-trusted-hashes-are)). It holds no files: Cloudflare answers
-with a redirect, set by two Redirect Rules (302, without the query string):
+with a redirect, set by four Redirect Rules (302, without the query string):
 
 | Request URL (wildcard pattern) | Target URL |
 |---|---|
 | `http*://dist.runeengine.org/runtime/index.json*` | `https://runeengine.github.io/rune/runtime/index.json${2}` |
 | `http*://dist.runeengine.org/runtime/*/*` | `https://github.com/runeengine/rune/releases/download/v${2}/${3}` |
+| `https://dist.runeengine.org/install.sh` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.sh` |
+| `https://dist.runeengine.org/install.ps1` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.ps1` |
 
 - **DNS**: `dist` is an `AAAA` record to `100::`, an address that discards what it is sent, and
   is proxied, so that Cloudflare answers for it. Nothing ever connects to the address.
@@ -558,11 +560,16 @@ with a redirect, set by two Redirect Rules (302, without the query string):
   certificate and GitHub that of `runeengine.github.io`.
 - **Why the index too**: a name is either proxied or not, and archives can only be redirected
   where it is.
-- **Nothing to do in a release**: the rules hold for every version, and `.minisig` files and
-  the index's signature follow the same two. The release is published before the index lists
+- **Nothing to do in a runtime's release**: its rules hold for every version, and `.minisig` files
+  and the index's signature follow the same two. The release is published before the index lists
   it, so a redirect never leads to an archive that is not there yet.
-- **Not trusted**: a wrong rule can stop downloads, but not change what is installed, which is
-  checked against the signed index.
+- **The installers' rules name a version**, the front's newest, so each [release of the
+  front](#releasing-the-front) changes both. They cannot use `releases/latest`, which may be the
+  runtime's.
+- **Not trusted, for runtimes**: a wrong rule can stop downloads, but not change what is
+  installed, which is checked against the signed index.
+- **Trusted, for the installers**: nothing checks the script that is run, so whoever can change
+  the rules in Cloudflare chooses what new users install.
 - **Moving off GitHub**: the files are copied, then the rules changed, or the domain given to
   what serves them. The front 0.1.0 asks GitHub for archives itself, so the releases stay.
 
@@ -648,9 +655,9 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
    git push origin cli/v0.1.2
    ```
 
-4. For the first release, give the installers in the README and the
-   [book](../../book/src/installing.md), which say to build from source; for later ones, raise
-   the version in their addresses.
+4. Once it is published, raise the version in the targets of the two Redirect Rules for
+   `install.sh` and `install.ps1` (see [The domain](#the-domain)). The README and the
+   [book](../../book/src/installing.md) give those addresses, which stay the same.
 
 - **The tag comes first**, unlike [the runtime's](#starting-a-release), since that is how dist
   works. A build that fails for a passing reason goes on with "Re-run failed jobs". When only a
@@ -684,8 +691,8 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
 - **Where it installs**: `$RUNE_HOME/bin`, or `~/.rune/bin`, added to `PATH`. A `rune` from
   `cargo install` stays in Cargo's directory, and `PATH` decides which of the two runs.
 - **GitHub's "latest" release** becomes the front's when it is released, and the runtime's again
-  with the next runtime: dist has no setting for it. So links name a version, never
-  `releases/latest`.
+  with the next runtime: dist has no setting for it. So links name a version, or go through
+  [the domain](#the-domain), never `releases/latest`.
 
 ### What is not there yet
 

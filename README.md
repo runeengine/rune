@@ -13,8 +13,21 @@ and starts it.
 
 ## Installing
 
-The `rune` command is built from source for now, with [Rust](https://rustup.rs/) 1.100 or
-newer:
+Install the `rune` command. On Linux and macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://dist.runeengine.org/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://dist.runeengine.org/install.ps1 | iex"
+```
+
+It is installed in `~/.rune/bin`, which is added to `PATH`: open a new terminal to use it.
+
+To build it from source instead, with [Rust](https://rustup.rs/) 1.100 or newer:
 
 ```sh
 cargo install --locked --git https://github.com/runeengine/rune runeengine_cli
@@ -69,9 +82,8 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 - [scribe](crates/scribe), the package manager for mods, as `rune scribe`.
 - [A registry for mods](crates/rmod_registry) that you can host yourself.
 
-Not yet: packaging whole projects as an [rpak](crates/rpak), the
-[registry](crates/rpak_registry) and the [app](crates/rpak_app) that share and run them, and
-installers for `rune`.
+Not yet: packaging whole projects as an [rpak](crates/rpak), and the
+[registry](crates/rpak_registry) and the [app](crates/rpak_app) that share and run them.
 
 ## Contributing
 
