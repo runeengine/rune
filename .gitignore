@@ -1,2 +1,5 @@
 /target
 *.wasm
+# Of crates/rmod_registry/compose, where it holds secrets.
+.env
+/crates/rmod_registry/compose/backups
