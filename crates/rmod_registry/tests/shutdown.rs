@@ -1,8 +1,8 @@
 //! Stopping the server with the signals service managers and container runtimes send.
 #![cfg(unix)]
 
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -32,21 +32,28 @@ fn wait_for<T>(what: &str, mut poll: impl FnMut() -> Option<T>) -> T {
 /// Stops the server with `signal` during a request, which must still be answered.
 fn stops_gracefully(signal: &str) {
     let storage = tempfile::tempdir().unwrap();
-    // A free port, given back for the server to take.
-    let address = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_rmod_registry"))
-            .args(["serve", "--db", "mem://", "--listen", &address.to_string()])
+            // Any free port: one chosen here could be taken by another test before the
+            // server listens on it.
+            .args(["serve", "--db", "mem://", "--listen", "127.0.0.1:0"])
             .arg("--storage")
             .arg(storage.path())
-            .stderr(Stdio::null())
+            .env("RUST_LOG", "info,surrealdb=warn")
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
-    let mut request = wait_for("the server to start", || TcpStream::connect(address).ok());
+    // Kept open until the server stops, since it goes on logging.
+    let mut log = BufReader::new(server.0.stderr.take().unwrap()).lines();
+    let address: SocketAddr = log
+        .find_map(|line| {
+            let line = line.unwrap();
+            let (_, address) = line.split_once("serving the rmod registry on http://")?;
+            Some(address.parse().unwrap())
+        })
+        .expect("the server starts");
+    let mut request = TcpStream::connect(address).unwrap();
     request.set_read_timeout(Some(TIMEOUT)).unwrap();
 
     // An upload whose body is only half sent. The server asks for the body once it is

@@ -300,7 +300,11 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             );
             registry.max_upload = max_upload;
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!("serving the rmod registry on http://{listen}");
+            // Not `listen`, whose port may be 0 for any free one.
+            tracing::info!(
+                "serving the rmod registry on http://{}",
+                listener.local_addr()?
+            );
             if web.providers.is_empty() {
                 tracing::info!("no identity provider: accounts are made with `token create`");
             } else {

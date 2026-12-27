@@ -575,6 +575,26 @@ the last one, so built files do not pile up. The key that can push there is only
 job that does, which runs no other tool. Only the book of `main` is published, not one per
 version.
 
+## The registry's image
+
+[`registry-image.yml`](../../.github/workflows/registry-image.yml) builds the image of the
+[rmod registry](../../crates/rmod_registry) server and publishes it to
+`ghcr.io/runeengine/rmod-registry`, when `main` changes the server or what it is built from.
+Started by hand on `main`, it takes fixes of the base image.
+
+- **Tags**: `sha-<commit>`, and `edge` for the newest. When several commits land during a
+  build, only the last of those waiting is built. There is no `latest` or version until the
+  registries have [releases](toolchains.md#tags).
+- **Checked before it is published**:
+  [`check-registry-image.sh`](../../.github/scripts/check-registry-image.sh) runs it. The
+  workflow does not wait for `ci.yml` on `main`, which tested the pull request.
+- **Two jobs**: building runs the build scripts of every dependency, so only the second,
+  which builds nothing, may write packages. No cache, as for releases.
+- **x86-64 only** for now.
+- **Set up once**: GitHub makes a new package private. After the first publish, an owner of
+  the organization makes it public (the package's settings, "Change visibility"), which takes
+  the organization allowing public packages.
+
 ## Reproducing a build
 
 - The Rust version is pinned, in a `rust-toolchain.toml` at the root, so that local builds
