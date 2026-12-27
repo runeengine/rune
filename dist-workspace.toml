@@ -9,6 +9,8 @@ members = ["cargo:."]
 # The version of dist that CI installs. To raise it, install that version and run `dist init`.
 cargo-dist-version = "0.34.0"
 ci = "github"
+# Temporary, to try every build in this pull request: removed before merging.
+pr-run-mode = "upload"
 # Tags are `cli/v<version>`, and the workflow is cli-release.yml: release.yml is the runtime's.
 tag-namespace = "cli"
 # Named, so that another crate with an executable is never distributed by accident.
