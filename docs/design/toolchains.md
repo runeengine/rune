@@ -173,6 +173,55 @@ installing the newest matching release if none does. The rpak
 registry lists each rpak's requirement, so that the app can show what will run before
 downloading.
 
+### Its screens are an rpak
+
+The app is split in two: a thin native host, `rpak_app`, and its screens, which are to be an
+rpak themselves (the UI rpak). None of this is implemented.
+
+| Host (native) | UI rpak |
+|---|---|
+| Installs and picks runtimes, checks signatures | Store, search, an rpak's page |
+| Resolves mods, downloads and starts rpaks | Library, settings, progress of downloads |
+| Updates the UI rpak, and recovers when it is broken | Themes, and mods that extend the app |
+
+- **Why an rpak**: the app needs lists, images, text input and waiting on the network, so it
+  tests whether Rune can make applications and not only games. Its screens change without
+  signing and notarizing a new executable, and mods can extend them.
+- **Why not all of it**: an rpak needs a runtime to run, and installing one is the app's job.
+  Installing runtimes and starting processes are also not things an rpak may do: a downloaded
+  game could then start any program.
+- **Host API**: the UI rpak asks the host for what it cannot do through a narrow API, such as
+  `search`, `install` and `launch(id)`, never a path or a command to run. The host gives it
+  only to the UI rpak it chose itself; no other rpak can ask for it in its `rune.toml`.
+- **Confirmations are the host's**: mods that extend the UI rpak run with its API, so the host
+  itself asks before installing, outside the UI rpak's window contents. This limits what a bad
+  mod can do.
+- **First start and recovery**: the host has minimal native screens of its own, for
+  downloading the first runtime and for when the UI rpak does not start. A UI rpak ships with
+  the app, and is what recovery goes back to. Starting offline also needs a runtime it runs
+  with, already installed or shipped with the app.
+- **Its runtime**: the UI rpak is run like any other, with the runtime its `rune.toml` asks
+  for, which need not be the one a game uses. Before 0.1 it pins an exact version, as any
+  0.0.x may break it. `gc` counts its requirement, and that of the UI rpak shipped with the
+  app, as known.
+- **With one runtime** ([iOS, consoles](#where-this-does-not-apply)): the UI rpak and the games
+  run in the runtime the app embeds, which needs a way to switch between them.
+
+Missing before the screens can be an rpak: UI for mods (`bevy_rune` does not turn on
+`bevy_ui` itself), a host API beyond the ECS, and a channel between the host and the runtime,
+which the [contract](#front-to-runtime-contract) does not have.
+
+So that the app does not wait for these, it is built in this order:
+
+1. The rpak format, and running a local rpak.
+2. Downloading, installing and starting rpaks, as a library without any UI.
+3. A minimal native UI over that library, to start distributing the app.
+4. The UI rpak, once mods can draw a UI and call the host. It replaces the native UI, except
+   the screens for first start and recovery.
+
+Still open: how the UI rpak's updates are signed and served, and what the channel between the
+host and the runtime is.
+
 ## Front to runtime contract
 
 The front and a runtime come from different releases: a new front starts old runtimes. What
