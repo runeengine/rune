@@ -1,0 +1,46 @@
+# Points https://dist.runeengine.org/install.sh and install.ps1 to the front just released. Called
+# by cli-release.yml, which dist generates (`post-announce-jobs` in dist-workspace.toml), once the
+# release is published: a failure here leaves them giving the version before, and "Re-run failed
+# jobs" tries again. Design: docs/design/releasing.md#the-domain.
+
+name: Update the installers' redirects
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: dist's plan, which it gives to every job
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    name: Update the redirects
+    # A prerelease is not for everyone.
+    if: ${{ !fromJson(inputs.plan).announcement_is_prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Deploys from tags cli/v* only. Holds the token that may edit the redirects.
+    environment: cloudflare
+    concurrency:
+      group: cli-redirects
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update the redirects
+        run: bash .github/scripts/update-install-redirects.sh "${GITHUB_REF_NAME#cli/v}"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: f0d718c349e8981d3353a49111a45eab # runeengine.org; not a secret

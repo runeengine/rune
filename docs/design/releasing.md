@@ -534,6 +534,12 @@ The workflows rely on settings made by hand, once:
   half of the deploy key below. Made before the first run of
   [`book.yml`](../../.github/workflows/book.yml), since GitHub creates a missing environment
   without restrictions.
+- **Environment `cloudflare`**: deployment tags `cli/v*` only; secret `CLOUDFLARE_API_TOKEN`, a
+  Cloudflare API token with the permission Zone, Single Redirect, Edit on the zone `runeengine.org`
+  and nothing else. Made before the first release that uses
+  [`cli-redirects.yml`](../../.github/workflows/cli-redirects.yml), since GitHub creates a missing
+  environment without restrictions. Whoever can push such a tag can use the token, since creating
+  tags is not restricted: with a second maintainer, add a required reviewer.
 - **Repository `runeengine/docs`**: a deploy key with write access, used by nothing else;
   Pages deployed from the root of `main`, once the first publish has created it, with the
   domain `docs.runeengine.org`, a `CNAME` record to `runeengine.github.io`. No ruleset may
@@ -563,9 +569,12 @@ with a redirect, set by four Redirect Rules (302, without the query string):
 - **Nothing to do in a runtime's release**: its rules hold for every version, and `.minisig` files
   and the index's signature follow the same two. The release is published before the index lists
   it, so a redirect never leads to an archive that is not there yet.
-- **The installers' rules name a version**, the front's newest, so each [release of the
-  front](#releasing-the-front) changes both. They cannot use `releases/latest`, which may be the
-  runtime's.
+- **The installers' rules name a version**, the front's newest. They cannot use
+  `releases/latest`, which may be the runtime's. Each [release of the
+  front](#releasing-the-front) changes both, in
+  [`cli-redirects.yml`](../../.github/workflows/cli-redirects.yml), which finds them by their
+  `ref`, `dist_install_sh` and `dist_install_ps1`. It then checks that both addresses give the
+  new installers. Prereleases, and versions older than the current one, change nothing.
 - **Not trusted, for runtimes**: a wrong rule can stop downloads, but not change what is
   installed, which is checked against the signed index.
 - **Trusted, for the installers**: nothing checks the script that is run, so whoever can change
@@ -655,9 +664,10 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
    git push origin cli/v0.1.2
    ```
 
-4. Once it is published, raise the version in the targets of the two Redirect Rules for
-   `install.sh` and `install.ps1` (see [The domain](#the-domain)). The README and the
-   [book](../../book/src/installing.md) give those addresses, which stay the same.
+4. Once it is published, `dist.runeengine.org/install.sh` and `install.ps1`, which the README and
+   the [book](../../book/src/installing.md) give, are changed to it (see [The
+   domain](#the-domain)). If only that job fails, use "Re-run failed jobs", or raise the version
+   in the targets of the two Redirect Rules by hand: until then they give the version before.
 
 - **The tag comes first**, unlike [the runtime's](#starting-a-release), since that is how dist
   works. A build that fails for a passing reason goes on with "Re-run failed jobs". When only a
