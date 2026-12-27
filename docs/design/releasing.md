@@ -656,10 +656,8 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
    ```
 
 4. Once it is published, raise the version in the targets of the two Redirect Rules for
-   `install.sh` and `install.ps1` (see [The domain](#the-domain)).
-5. For the first release, give the installers in the README and the
-   [book](../../book/src/installing.md), which say to build from source, by their
-   `dist.runeengine.org` addresses, which stay the same for later ones.
+   `install.sh` and `install.ps1` (see [The domain](#the-domain)). The README and the
+   [book](../../book/src/installing.md) give those addresses, which stay the same.
 
 - **The tag comes first**, unlike [the runtime's](#starting-a-release), since that is how dist
   works. A build that fails for a passing reason goes on with "Re-run failed jobs". When only a
