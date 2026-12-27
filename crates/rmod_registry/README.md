@@ -69,6 +69,9 @@ docker build -f crates/rmod_registry/Dockerfile -t rmod-registry .
   Docker kills the server: 10 seconds by default.
 - Run a single container: only one process can open the embedded database.
 
+[`compose`](https://github.com/runeengine/rune/tree/main/crates/rmod_registry/compose) has an
+example for Docker Compose, with HTTPS by Caddy, and how to back up, restore and upgrade.
+
 ### Signing in
 
 People sign in at `/login` and create tokens at `/account` (see
@@ -94,7 +97,8 @@ schema is migrated on start, and versions published before content hashes get th
 computed from their stored archives.
 
 Archives are stored in the `--storage` directory under their SHA-256, apart from the
-database. Back up both.
+database. Back up both, with the server stopped: the embedded database cannot be copied
+safely while it is open.
 
 ## Rules
 
