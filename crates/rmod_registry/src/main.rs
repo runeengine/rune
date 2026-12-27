@@ -14,7 +14,7 @@ use clap::{Args, Parser, Subcommand};
 use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider, is_valid_login};
 use registry_core::surreal::{SurrealAccountStore, connect};
 use registry_core::web::WebConfig;
-use registry_core::{AccountStore, FsBlobStore, Grant, Identity, issue_token};
+use registry_core::{AccountStore, FsBlobStore, Grant, Identity, TokenId, User, issue_token};
 use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -73,6 +73,24 @@ enum TokenCommand {
         /// Label of the token, such as the machine using it
         #[arg(long, default_value = "cli")]
         name: String,
+    },
+    /// List tokens, without their secrets, which are not kept
+    List {
+        #[command(flatten)]
+        db: DbArgs,
+        /// Only those of this account
+        #[arg(long)]
+        login: Option<String>,
+    },
+    /// Revoke a token, which is refused from then on
+    Revoke {
+        #[command(flatten)]
+        db: DbArgs,
+        /// Login of the account the token belongs to
+        #[arg(long)]
+        login: String,
+        /// Id of the token, as `token list` shows it
+        id: String,
     },
 }
 
@@ -275,6 +293,13 @@ fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
+async fn user_named(accounts: &impl AccountStore, login: &str) -> Result<User, BoxError> {
+    accounts
+        .user_by_login(login)
+        .await?
+        .ok_or_else(|| format!("no account has the login `{login}`").into())
+}
+
 async fn run(cli: Cli) -> Result<(), BoxError> {
     match cli.command {
         Command::Serve {
@@ -348,6 +373,48 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                 user.login
             );
             println!("{}", secret.as_str());
+            Ok(())
+        }
+        Command::Token {
+            command: TokenCommand::List { db, login },
+        } => {
+            let accounts = SurrealAccountStore::new(open(&db).await?);
+            let users = match login {
+                Some(login) => vec![user_named(&accounts, &login).await?],
+                None => accounts.users().await?,
+            };
+            let time = |t: jiff::Timestamp| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+            println!(
+                "{:<32}  {:<20}  {:<20}  {:<20}  NAME",
+                "ID", "LOGIN", "CREATED", "LAST USED"
+            );
+            for user in users {
+                for token in accounts.tokens(&user.id).await? {
+                    println!(
+                        "{:<32}  {:<20}  {:<20}  {:<20}  {}",
+                        token.id.0,
+                        user.login,
+                        time(token.created_at),
+                        token.last_used_at.map_or("never".to_owned(), time),
+                        // Names are chosen by users: nothing in them may act on the terminal.
+                        token.name.escape_debug()
+                    );
+                }
+            }
+            Ok(())
+        }
+        Command::Token {
+            command: TokenCommand::Revoke { db, login, id },
+        } => {
+            let accounts = SurrealAccountStore::new(open(&db).await?);
+            let user = user_named(&accounts, &login).await?;
+            if !accounts
+                .revoke_token(&user.id, &TokenId(id.clone()))
+                .await?
+            {
+                return Err(format!("`{login}` has no token with the id `{id}`").into());
+            }
+            eprintln!("Revoked the token `{id}` of `{login}`.");
             Ok(())
         }
     }

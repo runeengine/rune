@@ -22,8 +22,14 @@ docker compose up -d
 docker compose logs -f
 ```
 
-To create another token this way later, stop the registry first with
-`docker compose stop registry`, and start it again with `docker compose start registry`.
+To manage tokens later, stop the registry meanwhile. For one that leaked:
+
+```sh
+docker compose stop registry
+docker compose run --rm registry token list
+docker compose run --rm registry token revoke --login alice <id>
+docker compose start registry
+```
 
 With an identity provider set, anyone who can sign in to it can publish mods: there is no list
 of who may, nor a limit on how much.
