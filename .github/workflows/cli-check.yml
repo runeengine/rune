@@ -1,6 +1,7 @@
 # Checks the tag a release of the front was started with. Called by cli-release.yml, which dist
-# generates (`local-artifacts-jobs` in dist-workspace.toml), and only for a tag: nothing is
-# published when it fails. Design: docs/design/releasing.md#the-front.
+# generates (`local-artifacts-jobs` in dist-workspace.toml): nothing is published when it fails.
+# With `pr-run-mode = "upload"` pull requests call it too: they have no tag and publish nothing,
+# so every step is skipped. Not the job, or dist would skip the installers after it. Design: docs/design/releasing.md#the-front.
 
 name: Check the front's tag
 
@@ -29,13 +30,16 @@ jobs:
       actions: read # CI's runs on the commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'pull_request'
         with:
           persist-credentials: false
 
       - name: Check the tag's signature
+        if: github.event_name != 'pull_request'
         run: bash .github/scripts/check-release-tag.sh "$GITHUB_REF_NAME" "$GITHUB_SHA"
 
       - name: Check that CI passed on main
+        if: github.event_name != 'pull_request'
         run: bash .github/scripts/check-ci.sh main "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,6 +47,7 @@ jobs:
 
       # So that the crate, the tag and the executables are the same source.
       - name: Check that the crate was published from this commit
+        if: github.event_name != 'pull_request'
         run: |
           version=${GITHUB_REF_NAME#cli/v}
           case $(bash .github/scripts/crates-io-version.sh runeengine_cli "$version") in
