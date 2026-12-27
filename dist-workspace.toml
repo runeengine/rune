@@ -24,6 +24,8 @@ targets = [
 ]
 # Without it the whole workspace is built, Bevy included.
 precise-builds = true
+# A release is built from nothing. dist would add a cache with `pr-run-mode = "upload"`.
+cache-builds = false
 # GitHub adds the source to every release by itself.
 source-tarball = false
 
