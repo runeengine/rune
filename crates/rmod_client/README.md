@@ -22,9 +22,8 @@ if let Some(index) = client.index("physics")? {
 - Downloads are checked against the archive checksum the index lists. The content hash,
   which identifies the mod, is checked by the caller once it unpacks the archive.
 - Errors the registry answers carry its `ErrorBody`; `Error::code` gives the code to act on.
-  A missing mod is `Ok(None)` from `index` and `details`.
+  A missing mod is `Ok(None)` from `index`, `details` and `owners`.
 
 ## Status
 
-Implemented: index, details, download, publish, yank and unyank. Search and owners come with
-their endpoints.
+Implemented: every endpoint of `rmod_api`.

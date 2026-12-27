@@ -18,7 +18,7 @@ use axum::routing::get;
 use jiff::Timestamp;
 use maud::{Html, display, html};
 use registry_core::web::{WebResult, page, signed_in_login};
-use registry_core::{AccountStore, UserId};
+use registry_core::{AccountStore, StoreError, UserId};
 use rmod_api::paths;
 use semver::Version;
 use serde::Deserialize;
@@ -56,10 +56,39 @@ struct SearchParams {
 }
 
 /// A mod in a list: its newest version that is not yanked, or its newest if all are.
-struct Listed {
-    record: VersionRecord,
+pub(crate) struct Listed {
+    pub(crate) record: VersionRecord,
     /// Whether every version is yanked.
     yanked: bool,
+}
+
+/// One page of the mods whose name contains some words.
+pub(crate) struct Found {
+    pub(crate) mods: Vec<Listed>,
+    /// Number of matching mods across all pages.
+    pub(crate) total: u64,
+}
+
+/// The mods on `page`, from 1, of those whose name contains `query`, whatever its case.
+pub(crate) async fn find(
+    packages: &impl PackageStore,
+    query: &str,
+    page: u64,
+) -> Result<Found, StoreError> {
+    let offset = page.saturating_sub(1).saturating_mul(PAGE_SIZE);
+    let found = packages
+        .search(&query.trim().to_lowercase(), offset, PAGE_SIZE)
+        .await?;
+    let mut mods = Vec::with_capacity(found.names.len());
+    for name in &found.names {
+        if let Some(listed) = listed(packages.versions(name).await?) {
+            mods.push(listed);
+        }
+    }
+    Ok(Found {
+        mods,
+        total: found.total,
+    })
 }
 
 fn listed(mut versions: Vec<VersionRecord>) -> Option<Listed> {
@@ -87,20 +116,7 @@ where
     let login = signed_in_login(&*registry, &headers).await?;
     let query = params.q.trim().to_lowercase();
     let page_number = params.page.unwrap_or(1).max(1);
-    let found = registry
-        .packages
-        .search(
-            &query,
-            (page_number - 1).saturating_mul(PAGE_SIZE),
-            PAGE_SIZE,
-        )
-        .await?;
-    let mut mods = Vec::with_capacity(found.names.len());
-    for name in &found.names {
-        if let Some(listed) = listed(registry.packages.versions(name).await?) {
-            mods.push(listed);
-        }
-    }
+    let found = find(&registry.packages, &query, page_number).await?;
     let pages = found.total.div_ceil(PAGE_SIZE).max(1);
     let page_link = |n: u64| {
         let mut url = form_query(SEARCH_PATH, &[("q", &query)]);
@@ -121,7 +137,7 @@ where
         form method="get" action=(SEARCH_PATH) role="search" {
             p { input type="search" name="q" value=(query) placeholder="Search by name" aria-label="Search by name" autofocus[query.is_empty()]; }
         }
-        @if mods.is_empty() {
+        @if found.mods.is_empty() {
             p.muted {
                 @if query.is_empty() { "No mods are published yet." }
                 @else { "No mod names contain \u{201c}" (query) "\u{201d}." }
@@ -131,7 +147,7 @@ where
                 (found.total) @if found.total == 1 { " mod" } @else { " mods" }
             }
             table {
-                @for m in &mods {
+                @for m in &found.mods {
                     tr {
                         td {
                             a href=(mod_path(m.record.name())) { strong { (m.record.name()) } }

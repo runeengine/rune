@@ -29,6 +29,7 @@ rmod.workspace = true
 rmod_api.workspace = true
 semver.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 surrealdb = { workspace = true, features = ["kv-mem", "kv-surrealkv", "protocol-ws", "rustls"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
 tracing.workspace = true
@@ -38,7 +39,6 @@ url.workspace = true
 [dev-dependencies]
 http-body-util.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 tower = { workspace = true, features = ["util"] }
 

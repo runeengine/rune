@@ -10,7 +10,9 @@ use registry_core::{
     issue_token,
 };
 use rmod::{Checksum, Package};
-use rmod_api::{ErrorBody, ErrorCode, ModDetails, ModIndex, Published, paths};
+use rmod_api::{
+    ErrorBody, ErrorCode, ModDetails, ModIndex, Owners, Published, SearchResults, paths,
+};
 use rmod_registry::{MemoryPackageStore, Registry, router};
 use semver::Version;
 use serde::de::DeserializeOwned;
@@ -292,6 +294,7 @@ async fn missing_things_are_not_found() {
         paths::index("nothing"),
         paths::index("Not-A-Name"),
         paths::mod_details("nothing"),
+        paths::owners("nothing"),
         paths::download("ui", &Version::new(2, 0, 0)),
     ] {
         let (status, body) = registry.send(Method::GET, &path, None, Vec::new()).await;
@@ -313,4 +316,149 @@ async fn missing_things_are_not_found() {
         (status, error_code(&body)),
         (StatusCode::BAD_REQUEST, ErrorCode::BadRequest)
     );
+}
+
+#[tokio::test]
+async fn search() {
+    let registry = TestRegistry::new();
+    let alice = registry.token("alice", Grant::full()).await;
+    for version in ["1.0.0", "1.1.0"] {
+        registry
+            .publish(&alice, archive("my_ui", version, ""))
+            .await;
+        registry
+            .publish(&alice, archive("old_ui", version, ""))
+            .await;
+    }
+    for n in 0..20 {
+        let name = format!("tool_{n:02}");
+        registry.publish(&alice, archive(&name, "1.0.0", "")).await;
+    }
+    // The newest version of `my_ui` is yanked, and every version of `old_ui`.
+    for (name, minor) in [("my_ui", 1), ("old_ui", 0), ("old_ui", 1)] {
+        let path = paths::yank(name, &Version::new(1, minor, 0));
+        let (status, _) = registry
+            .send(Method::PUT, &path, Some(&alice), Vec::new())
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let found: SearchResults = registry.get("/api/v1/mods?q=UI").await;
+    assert_eq!(found.total, 2);
+    assert_eq!(found.mods[0].name, "my_ui");
+    assert_eq!(found.mods[0].newest_version, Version::new(1, 0, 0));
+    assert_eq!(found.mods[0].description.as_deref(), Some("my_ui 1.0.0"));
+    assert_eq!(found.mods[1].name, "old_ui");
+    assert_eq!(found.mods[1].newest_version, Version::new(1, 1, 0));
+
+    // Every mod, a page at a time.
+    for (path, listed) in [
+        ("/api/v1/mods", 20),
+        ("/api/v1/mods?page=1", 20),
+        ("/api/v1/mods?q=&page=2", 2),
+        ("/api/v1/mods?page=3", 0),
+    ] {
+        let found: SearchResults = registry.get(path).await;
+        assert_eq!((found.mods.len(), found.total), (listed, 22), "{path}");
+    }
+
+    let (status, body) = registry
+        .send(Method::GET, "/api/v1/mods?page=first", None, Vec::new())
+        .await;
+    assert_eq!(
+        (status, error_code(&body)),
+        (StatusCode::BAD_REQUEST, ErrorCode::BadRequest)
+    );
+}
+
+#[tokio::test]
+async fn owners_are_changed_by_owners() {
+    let registry = TestRegistry::new();
+    let alice = registry.token("alice", Grant::full()).await;
+    let bob = registry.token("bob", Grant::full()).await;
+    let no_owners = Grant {
+        scopes: [Scope::PublishNew, Scope::PublishUpdate, Scope::Yank].into(),
+        packages: None,
+    };
+    let publish_only = registry.token("carol", no_owners).await;
+    registry.publish(&alice, archive("ui", "1.0.0", "")).await;
+    registry
+        .publish(&publish_only, archive("sound", "1.0.0", ""))
+        .await;
+
+    let change = async |method: Method, name: &str, token: Option<&TokenSecret>, body: &str| {
+        let (status, body) = registry
+            .send(method, &paths::owners(name), token, body.into())
+            .await;
+        if status == StatusCode::OK {
+            Ok(())
+        } else {
+            Err((status, error_code(&body)))
+        }
+    };
+    let owners = async || {
+        let owners: Owners = registry.get(&paths::owners("ui")).await;
+        let logins: Vec<_> = owners.users.into_iter().map(|user| user.login).collect();
+        logins.join(" ")
+    };
+    let add_bob = r#"{"logins":["bob"]}"#;
+    let remove_alice = r#"{"logins":["alice"]}"#;
+    let forbidden = Err((StatusCode::FORBIDDEN, ErrorCode::Forbidden));
+    let bad_request = Err((StatusCode::BAD_REQUEST, ErrorCode::BadRequest));
+
+    // Only owners change owners, with a token that allows it.
+    for method in [Method::PUT, Method::DELETE] {
+        assert_eq!(
+            change(method.clone(), "ui", None, add_bob).await,
+            Err((StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized))
+        );
+        assert_eq!(
+            change(method.clone(), "ui", Some(&bob), add_bob).await,
+            forbidden
+        );
+        assert_eq!(
+            change(method.clone(), "sound", Some(&publish_only), add_bob).await,
+            forbidden
+        );
+        assert_eq!(
+            change(method.clone(), "nothing", Some(&alice), add_bob).await,
+            Err((StatusCode::NOT_FOUND, ErrorCode::NotFound))
+        );
+        // Nothing changes when any login is unknown.
+        for body in [
+            "",
+            "{}",
+            r#"{"logins":[]}"#,
+            r#"{"logins":["bob","nobody"]}"#,
+        ] {
+            assert_eq!(
+                change(method.clone(), "ui", Some(&alice), body).await,
+                bad_request,
+                "{method} {body}"
+            );
+        }
+    }
+    assert_eq!(owners().await, "alice");
+
+    // A mod keeps an owner, or anyone could publish it as new.
+    assert_eq!(
+        change(Method::DELETE, "ui", Some(&alice), remove_alice).await,
+        bad_request
+    );
+    assert_eq!(
+        change(Method::PUT, "ui", Some(&alice), add_bob).await,
+        Ok(())
+    );
+    assert_eq!(owners().await, "alice bob");
+
+    // The new owner can publish, and remove the first, who no longer can.
+    let (status, _) = registry.publish(&bob, archive("ui", "1.1.0", "")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        change(Method::DELETE, "ui", Some(&bob), remove_alice).await,
+        Ok(())
+    );
+    assert_eq!(owners().await, "bob");
+    let (status, _) = registry.publish(&alice, archive("ui", "1.2.0", "")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }

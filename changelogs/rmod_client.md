@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+### Added
+
+- `Client::search`, `Client::owners`, `Client::add_owners` and `Client::remove_owners`.
+
 ## 0.1.0 - 2026-12-25
 
 ### Added

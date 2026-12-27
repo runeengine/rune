@@ -15,6 +15,7 @@ server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/r
 | `GET`    | `/api/v1/mods/{name}/owners`             | → `Owners`                      |
 | `PUT`    | `/api/v1/mods/{name}/owners`             | `OwnersChange` → `Success`      |
 | `DELETE` | `/api/v1/mods/{name}/owners`             | `OwnersChange` → `Success`      |
+| `GET`    | `/api/v1/me`                             | → `User`                        |
 
 - Bodies are JSON, except archives, sent and received as raw bytes.
 - The index lists every version of a mod with its dependencies, supported Rune versions,
@@ -24,7 +25,8 @@ server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/r
   that it can also be served as static files.
 - Publishing sends only the archive: the registry reads the name, version and dependencies
   from the `rmod.toml` inside it. Versions are never replaced, only yanked.
-- Reading needs no authentication; changes need an API token (`Authorization: Bearer ...`).
+- Reading needs no authentication; changes and `/api/v1/me`, the account of a token, need an
+  API token (`Authorization: Bearer ...`).
 - Failures answer with `ErrorBody { code, message }`; clients act on `code`.
 
 The `paths` module builds request paths for clients and holds the same paths as route
@@ -32,4 +34,4 @@ patterns for the server.
 
 ## Status
 
-Draft: the types exist, but no server or client uses them yet.
+Implemented by `rmod_registry` and `rmod_client`, every endpoint above.
