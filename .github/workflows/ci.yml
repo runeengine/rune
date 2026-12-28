@@ -1,8 +1,9 @@
 # Lints and tests every pull request and every push to main or a release branch. Those
-# pushes, and pull requests into them, are tested on every platform releases are built for;
-# pull requests into other branches skip the two Arm runners, which are slower and scarcer.
+# pushes, and pull requests into them, are tested on every platform releases are built for
+# but macOS, left out for now (see the matrix of `test`); pull requests into other branches
+# skip the two Arm runners, which are slower and scarcer.
 # A release (release.yml) only starts on a commit of a release branch this workflow passed
-# on, so every released target has been tested.
+# on, so every released target but macOS has been tested.
 # Design: docs/design/releasing.md.
 
 name: CI
@@ -195,8 +196,10 @@ jobs:
             container: fedora:44
           - name: Windows
             runner: windows-2025
-          - name: macOS
-            runner: xcode-27
+          # Left out until GitHub reliably assigns the runner: jobs are cancelled after waiting
+          # 15 minutes for one, which fails CI and so holds back releases. Put it back then.
+          # - name: macOS
+          #   runner: xcode-27
     env: &test-env
       MACOSX_DEPLOYMENT_TARGET: "27.0"
     steps: &test-steps

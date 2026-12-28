@@ -176,12 +176,17 @@ check ──► build (matrix, 5 targets, no secrets) ──► release (environ
   `xcode-27` label yet: `.github/actionlint.yaml` declares it.
 - **Test**: `cargo test --workspace --locked`, after building the wasm mod the runtime's
   minimal-mode test loads (components are not committed). On Linux (in the same `fedora:44`
-  container as release builds), Windows x64 and macOS (the `xcode-27` image), and for `main`
-  and release branches (pushes to them and pull requests into them) also on Linux Arm and
+  container as release builds) and Windows x64, and for `main` and release branches (pushes
+  to them and pull requests into them) also on Linux Arm and
   Windows Arm. Pull requests into other branches skip the Arm runners, which are slower and
   scarcer: an Arm-only failure there shows up once the branch's pull request into `main` is
   opened. A release needs CI to have passed on the push to its release branch, so every
-  target is tested before it is released.
+  target but macOS is tested before it is released.
+- **No tests on macOS for now**: GitHub does not reliably assign the `xcode-27` runner, and a
+  job it cancels for want of one fails CI, which holds back releases. Until it does, the
+  matrix entry in `ci.yml` is commented out, and a macOS-only failure of the tests goes
+  unnoticed unless they are run on a Mac. Releases are still built on that runner, where
+  `package-runtime --check` starts the runtime.
 
 Unlike release builds, it uses a cache (`Swatinem/rust-cache`): what it builds is never
 published. Each job has a time limit (30 minutes for lint, 60 for a test job, where a cold
@@ -500,8 +505,8 @@ The workflows rely on settings made by hand, once:
   after a new push. It also requires the checks of
   [`ci.yml`](../../.github/workflows/ci.yml) and
   [`pull-request.yml`](../../.github/workflows/pull-request.yml) to pass, by the names of
-  their jobs: renaming one means changing the ruleset too. `Test (macOS)` is not required
-  until its runner is known to be available.
+  their jobs: renaming one means changing the ruleset too. `Test (macOS)` is not required,
+  and [does not run for now](#ci).
 - **Branch ruleset** on every branch but the names
   [`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches) allows: creating blocked, with an empty
   bypass list. Matching names by regular expression takes GitHub Enterprise, so the allowed
