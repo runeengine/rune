@@ -1,5 +1,5 @@
 // Runs the built prototype in Chromium: node test.mjs [screenshot.png]
-// Needs Playwright, and ./build.sh to have been run.
+// Needs Playwright, and the prototype to be built.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";

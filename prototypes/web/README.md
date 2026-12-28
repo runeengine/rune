@@ -7,7 +7,7 @@ It is not the rpak app: choosing, downloading and isolating the games of others 
 page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh
-./build.sh           # the first build takes several minutes
+./build.sh           # build.cmd on Windows; the first build takes several minutes
 node serve.mjs       # then open the address it prints: the demo
 node test.mjs        # in Chromium, with Playwright
 node bench.mjs       # the same: measures mods
@@ -21,12 +21,12 @@ await run(fileOrUrl, { canvas: "#game" });
 ## Running a project
 
 `rune run --web` runs a project directory in a browser. It takes a toolchain that has the web
-runtime, which `build.sh` puts in `target/debug/web`, next to a local build of `rune-rt`. From the
+runtime, which the build puts in `target/debug/web`, next to a local build of `rune-rt`. From the
 root of the repository:
 
 ```sh
 cargo build -p runeengine_runtime --features dev
-prototypes/web/build.sh
+prototypes/web/build.sh          # on Windows: prototypes\web\build.cmd
 cargo run -p runeengine_cli -- toolchain link dev target/debug
 cargo run -p runeengine_cli -- +dev run --web path/to/project
 ```
