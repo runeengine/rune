@@ -6,7 +6,7 @@ use flate2::{Compression, GzBuilder};
 use rune_manifest::{LOCK_FILE_NAME, Lockfile, MANIFEST_FILE_NAME, Manifest};
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path};
 
 /// File extension of rpak archives, such as `my_game-1.2.0.rpak`.
@@ -189,6 +189,30 @@ impl Package {
             files.insert(format!("{ASSETS_DIR}/{path}"), data);
         }
         files
+    }
+
+    /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
+    /// out as in an archive: a project directory with its mods in [`MODS_DIR`].
+    pub fn unpack(&self, dir: impl AsRef<Path>) -> Result<(), Error> {
+        let dir = dir.as_ref();
+        let error = |path: &Path, source| Error::Io {
+            path: path.to_owned(),
+            source,
+        };
+        if let Some(parent) = dir.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| error(parent, e))?;
+        }
+        std::fs::create_dir(dir).map_err(|e| error(dir, e))?;
+        for (path, data) in self.files() {
+            let path = dir.join(path);
+            let parent = path.parent().expect("it is inside `dir`");
+            std::fs::create_dir_all(parent).map_err(|e| error(parent, e))?;
+            // Never over another: where case does not tell names apart, two may be one file.
+            std::fs::File::create_new(&path)
+                .and_then(|mut file| file.write_all(data))
+                .map_err(|e| error(&path, e))?;
+        }
+        Ok(())
     }
 
     pub fn manifest(&self) -> &Manifest {

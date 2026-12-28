@@ -4,8 +4,6 @@ description = "The rpak package format for Rune projects"
 version = "0.0.1"
 edition.workspace = true
 rust-version.workspace = true
-# A draft: published once the format settles (see docs/design/toolchains.md).
-publish = false
 license.workspace = true
 repository.workspace = true
 

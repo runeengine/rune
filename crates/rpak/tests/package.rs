@@ -171,3 +171,27 @@ fn a_project_directory_is_packed_with_its_assets_and_lock() {
     let locked = Package::new(PROJECT.to_owned(), Some(lock), mods(), assets()).unwrap();
     assert_eq!(from_dir().unwrap(), locked);
 }
+
+#[test]
+fn a_package_is_unpacked_as_a_project_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let unpacked = dir.path().join("rpaks/a");
+    package().unpack(&unpacked).unwrap();
+    for (path, data) in package().files() {
+        assert_eq!(std::fs::read(unpacked.join(&path)).unwrap(), data, "{path}");
+    }
+    let mods: Vec<_> = package()
+        .mods()
+        .map(|module| {
+            rmod::Package::from_mod_dir(unpacked.join("mods").join(&module.manifest().module.name))
+        })
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        Package::from_project_dir(&unpacked, mods).unwrap(),
+        package()
+    );
+
+    // Not into a directory that has something else.
+    package().unpack(&unpacked).unwrap_err();
+}

@@ -7,7 +7,8 @@
 //!
 //! A [`Package`] is held in memory: this crate is also used where there is no file system,
 //! such as in a browser. Only
-//! [`Package::from_project_dir`] reads files. The format is a draft and will change.
+//! [`Package::from_project_dir`] and [`Package::unpack`] use files. The format is a draft and
+//! will change.
 
 mod package;
 
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 /// Error returned when a package cannot be built or read.
 #[derive(Debug)]
 pub enum Error {
-    /// A file or directory of the project could not be read.
+    /// A file or directory could not be read or written.
     Io {
         path: PathBuf,
         source: std::io::Error,
