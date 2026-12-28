@@ -114,7 +114,7 @@ fn runs_unpacked_with_the_mods_it_bundles() {
     assert!(output.status.success(), "{}", stderr(&output));
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(stdout.contains("web/rune-rt-web --contract 1"), "{stdout}");
-    assert_eq!(setup.unpacked(), [dir.clone()]);
+    assert_eq!(setup.unpacked(), std::slice::from_ref(&dir));
     assert!(dir.join("kept").is_file());
 }
 
