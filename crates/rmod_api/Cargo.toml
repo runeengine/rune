@@ -1,7 +1,7 @@
 [package]
 name = "runeengine_rmod_api"
 description = "Request and response types of the rmod registry HTTP API"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

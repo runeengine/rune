@@ -7728,7 +7728,7 @@ dependencies = [
 
 [[package]]
 name = "runeengine_rmod_api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "runeengine_rmod",
@@ -7739,7 +7739,7 @@ dependencies = [
 
 [[package]]
 name = "runeengine_rmod_client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "jiff",
@@ -7815,7 +7815,7 @@ dependencies = [
 
 [[package]]
 name = "runeengine_scribe"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "flate2",

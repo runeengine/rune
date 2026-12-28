@@ -20,14 +20,14 @@ repository = "https://github.com/runeengine/rune"
 bevy_rune = { version = "0.0.3", path = "crates/bevy_rune" }
 registry_core = { package = "runeengine_registry_core", path = "crates/registry_core" }
 rmod = { package = "runeengine_rmod", version = "0.1.0", path = "crates/rmod" }
-rmod_api = { package = "runeengine_rmod_api", version = "0.1.0", path = "crates/rmod_api" }
+rmod_api = { package = "runeengine_rmod_api", version = "0.1.1", path = "crates/rmod_api" }
 rmod_manifest = { package = "runeengine_rmod_manifest", version = "0.1.0", path = "crates/rmod_manifest" }
-rmod_client = { package = "runeengine_rmod_client", version = "0.1.0", path = "crates/rmod_client" }
+rmod_client = { package = "runeengine_rmod_client", version = "0.1.1", path = "crates/rmod_client" }
 rmod_registry = { package = "runeengine_rmod_registry", path = "crates/rmod_registry" }
 rune = { package = "runeengine", version = "0.0.3", path = "crates/rune" }
 rune_manifest = { package = "runeengine_manifest", version = "0.1.0", path = "crates/rune_manifest" }
 rune_toolchain = { package = "runeengine_toolchain", version = "0.1.1", path = "crates/rune_toolchain" }
-scribe = { package = "runeengine_scribe", version = "0.1.0", path = "crates/scribe" }
+scribe = { package = "runeengine_scribe", version = "0.2.0", path = "crates/scribe" }
 
 # Engine
 bevy = { version = "0.20.1", default-features = false }

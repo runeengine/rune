@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-28
+
 ### Changed
 
 - Documentation: a search looks in names only, and a mod whose versions are all yanked is
