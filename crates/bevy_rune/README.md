@@ -32,11 +32,12 @@ It builds for `wasm32-unknown-unknown` too, with WebGL 2. Three things differ th
 
 ## Features
 
-None are on by default; `bevy_asset` is always on.
+None are on by default. Assets, logging (warnings and errors, unless `RUST_LOG` says otherwise) and
+what mods need to use Bevy's components are always on.
 
 - `dev`: Bevy's debugging aids (`debug`, `track_location`, `bevy_dev_tools`).
 - `render`: a window and 2D rendering (window, winit with X11 and Wayland, render, core
-  pipeline, camera, sprites, text).
+  pipeline, camera, sprites, text and a default font).
 - `image_formats`: PNG, BMP, GIF, JPEG and WebP.
 
 Dynamic linking of Bevy, for faster rebuilds, is not a feature: turn it on per command for a

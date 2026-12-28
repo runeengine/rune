@@ -10,6 +10,7 @@ use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
 use bevy::asset::{AssetApp, AssetPlugin};
 use bevy::ecs::resource::Resource;
+use bevy::log::{DEFAULT_FILTER, Level, LogPlugin};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -98,7 +99,15 @@ impl Plugin for RunePlugin {
                 ));
             }
             RunMode::Normal => {
-                let plugins = bevy::DefaultPlugins.set(asset_plugin(self.asset_dir.as_deref()));
+                let plugins = bevy::DefaultPlugins
+                    .set(asset_plugin(self.asset_dir.as_deref()))
+                    // What Bevy says of itself is not for who runs a project. `RUST_LOG` shows it.
+                    .set(LogPlugin {
+                        level: Level::WARN,
+                        // It only warns of how it was built.
+                        filter: format!("{DEFAULT_FILTER}wasvy_runtime::plugin=error"),
+                        ..Default::default()
+                    });
                 #[cfg(all(target_arch = "wasm32", feature = "render"))]
                 let plugins = plugins.set(self.window_plugin());
                 app.add_plugins(plugins);
@@ -120,6 +129,10 @@ mod tests {
     use super::*;
     use bevy::asset::AssetServer;
     use bevy::asset::io::{AssetReader, AssetReaderError, PathStream, Reader, VecReader};
+    use bevy::ecs::reflect::{AppTypeRegistry, ReflectComponent};
+    use bevy::reflect::{ReflectDeserialize, ReflectSerialize};
+    use bevy::transform::components::Transform;
+    use std::any::TypeId;
     use std::sync::Mutex;
 
     #[test]
@@ -132,6 +145,18 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(plugin);
         assert_eq!(app.world().resource::<ProjectArgs>(), &ProjectArgs(args));
+    }
+
+    /// It depends on features of Bevy, without which mods run but what they do has no effect.
+    #[test]
+    fn mods_can_use_components_of_bevy() {
+        let mut app = App::new();
+        app.add_plugins(RunePlugin::builder().minimal(true).build());
+        let types = app.world().resource::<AppTypeRegistry>().read();
+        let transform = types.get(TypeId::of::<Transform>()).expect("registered");
+        assert!(transform.data::<ReflectComponent>().is_some());
+        assert!(transform.data::<ReflectSerialize>().is_some());
+        assert!(transform.data::<ReflectDeserialize>().is_some());
     }
 
     /// Reads `<dir>/<path>` as text that says both, and remembers what it was asked for.

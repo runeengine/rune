@@ -10,14 +10,7 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-bevy = { workspace = true, features = [
-    # Missing natively, where the demo runs but draws nothing. They belong in `bevy_rune`.
-    "bevy_log",
-    "default_font",
-    # Lets mods use the components of Bevy, by registering their types.
-    "reflect_auto_register",
-    "serialize",
-] }
+bevy.workspace = true
 bevy_rune = { path = "../../../crates/bevy_rune", features = ["image_formats", "render"] }
 console_error_panic_hook = "0.1"
 jco.workspace = true
