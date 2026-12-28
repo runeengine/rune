@@ -131,5 +131,8 @@ pub enum SelfCommand {
         /// Keep the installed runtimes, mods and registry tokens
         #[arg(long)]
         keep_data: bool,
+        /// Only say what would be removed, without asking
+        #[arg(long)]
+        dry_run: bool,
     },
 }

@@ -5,6 +5,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+### Added
+
+- `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
+
 ### Removed
 
 - Archives for macOS, for now: build `rune` from source there.

@@ -2,6 +2,7 @@
 //! shell installer leaves it.
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -50,6 +51,32 @@ impl Home {
         );
     }
 
+    /// The lines a dry run prints.
+    fn dry_run(&self, args: &[&str]) -> Vec<String> {
+        let output = self.uninstall(&[&["--dry-run"], args].concat());
+        assert!(output.status.success(), "{}", stderr(&output));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        stdout.lines().map(str::to_owned).collect()
+    }
+
+    /// Every file and its content.
+    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        let mut dirs = vec![self.dir.path().to_owned()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else {
+                    let content = fs::read(&path).unwrap();
+                    files.insert(path, content);
+                }
+            }
+        }
+        files
+    }
+
     fn uninstall(&self, args: &[&str]) -> Output {
         Command::new(&self.exe)
             .args(["self", "uninstall"])
@@ -90,6 +117,33 @@ fn removes_what_the_installer_installed_and_the_data() {
     assert!(stderr(&output).contains("--yes"), "{}", stderr(&output));
     assert!(home.exe.is_file());
 
+    // A dry run names all of it, and touches nothing.
+    let config = format!(".config/{APP_NAME}");
+    let before = home.files();
+    let said = home.dry_run(&[]);
+    let expected = [
+        ("update", ".profile"),
+        ("update", ".zshrc"),
+        ("remove", &fish),
+        ("remove", ".rune/bin/rune"),
+        ("remove", ".rune/bin"),
+        ("remove", &format!("{config}/env.sh")),
+        ("remove", &format!("{config}/env.fish")),
+        ("remove", &format!("{config}/{APP_NAME}-receipt.json")),
+        ("remove", &config),
+        ("remove", ".rune/toolchains"),
+        ("remove", ".rune/cache/runs"),
+        ("remove", ".rune/credentials.toml"),
+        ("remove", ".rune/cache"),
+        ("remove", ".rune"),
+    ]
+    .map(|(verb, path)| format!("would {verb} {}", home.path(path).display()));
+    assert_eq!(said, expected);
+    assert_eq!(home.files(), before);
+    // Nor with `--yes`.
+    assert_eq!(home.dry_run(&["--yes"]), expected);
+    assert_eq!(home.files(), before);
+
     let output = home.uninstall(&["--yes"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!home.path(".rune/bin").exists());
@@ -107,6 +161,10 @@ fn data_is_kept_when_asked_to() {
     let home = Home::new(".rune/bin");
     home.write_receipt(&home.path(".rune/bin"));
     home.write(".rune/credentials.toml", "");
+    let said = home.dry_run(&["--keep-data"]);
+    let kept = format!("would keep {}", home.path(".rune").display());
+    assert_eq!(said.last(), Some(&kept));
+    assert!(!said.iter().any(|line| line.contains("credentials")));
     let output = home.uninstall(&["--yes", "--keep-data"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!home.exe.exists());
@@ -122,6 +180,11 @@ fn files_that_are_not_runes_stay_in_its_directory() {
     home.write("build/rune-rt", "");
     fs::create_dir(home.path(".rune/toolchains")).unwrap();
     std::os::unix::fs::symlink(home.path("build"), home.path(".rune/toolchains/dev")).unwrap();
+    let kept = format!(
+        "would keep {}: it has files that are not Rune's",
+        home.path(".rune").display()
+    );
+    assert_eq!(home.dry_run(&[]).last(), Some(&kept));
     let output = home.uninstall(&["--yes"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!home.path(".rune/mods").exists());
@@ -135,6 +198,8 @@ fn a_shared_directory_stays() {
     let home = Home::new("bin");
     home.write_receipt(&home.path("bin"));
     home.write("bin/other", "");
+    let bin = format!("would remove {}", home.path("bin").display());
+    assert!(!home.dry_run(&[]).contains(&bin));
     let output = home.uninstall(&["--yes"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!home.exe.exists());

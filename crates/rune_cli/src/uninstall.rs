@@ -69,6 +69,15 @@ impl ConfigDir {
         self.file(&format!("{APP_NAME}-receipt.json"))
     }
 
+    /// All that the installers keep here.
+    fn files(&self) -> [String; 3] {
+        [
+            self.file("env.sh"),
+            self.file("env.fish"),
+            self.receipt_path(),
+        ]
+    }
+
     /// `None` when there is none, or it cannot be read: nothing is removed without one.
     fn receipt(&self) -> Option<Receipt> {
         serde_json::from_slice(&std::fs::read(self.receipt_path()).ok()?).ok()
@@ -81,8 +90,8 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub fn command(yes: bool, keep_data: bool) -> ExitCode {
-    match uninstall(yes, keep_data) {
+pub fn command(yes: bool, keep_data: bool, dry_run: bool) -> ExitCode {
+    match uninstall(yes, keep_data, dry_run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -92,8 +101,8 @@ pub fn command(yes: bool, keep_data: bool) -> ExitCode {
 }
 
 /// Asks first, unless `yes`; what Rune keeps in its home directory goes too, unless `keep_data` or
-/// the answer is no.
-fn uninstall(yes: bool, keep_data: bool) -> Result<(), String> {
+/// the answer is no. With `dry_run`, only says what it would do, without asking.
+fn uninstall(yes: bool, keep_data: bool, dry_run: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("could not find this program: {e}"))?;
     let home = std::env::home_dir();
 
@@ -116,8 +125,20 @@ fn uninstall(yes: bool, keep_data: bool) -> Result<(), String> {
         return Err(not_ours(&exe, elsewhere.as_deref()));
     };
 
-    // Everything is asked before anything is removed.
+    let bin_dir = exe
+        .parent()
+        .ok_or_else(|| format!("{} is in no directory", exe.display()))?;
+    let profiles = match &home {
+        Some(home) => Profile::find(home, &config)?,
+        None => Vec::new(),
+    };
     let data = Data::find();
+    if dry_run {
+        explain(&exe, bin_dir, &config, &profiles, data.as_ref(), keep_data);
+        return Ok(());
+    }
+
+    // Everything is asked before anything is removed.
     let mut delete_data = !keep_data;
     if !yes {
         if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
@@ -143,12 +164,9 @@ fn uninstall(yes: bool, keep_data: bool) -> Result<(), String> {
 
     // The profiles first: a line left there would fail in every new shell once the script it
     // reads is gone. The receipt last, so that a failure before it can be tried again.
-    if let Some(home) = &home {
-        clean_profiles(home, &config)?;
+    for profile in &profiles {
+        profile.clean()?;
     }
-    let bin_dir = exe
-        .parent()
-        .ok_or_else(|| format!("{} is in no directory", exe.display()))?;
     self_replace::self_delete_outside_path(bin_dir)
         .map_err(|e| format!("could not remove {}: {e}", exe.display()))?;
     println!("removed {}", exe.display());
@@ -165,11 +183,7 @@ fn uninstall(yes: bool, keep_data: bool) -> Result<(), String> {
     #[cfg(not(windows))]
     let _ = removed_dir;
 
-    for file in [
-        config.file("env.sh"),
-        config.file("env.fish"),
-        config.receipt_path(),
-    ] {
+    for file in config.files() {
         match std::fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 eprintln!("warning: could not remove {file}: {e}");
@@ -200,6 +214,93 @@ fn uninstall(yes: bool, keep_data: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Says what [`uninstall`] would do, in its order. The questions it would ask count as answered
+/// with yes.
+fn explain(
+    exe: &Path,
+    bin_dir: &Path,
+    config: &ConfigDir,
+    profiles: &[Profile],
+    data: Option<&Data>,
+    keep_data: bool,
+) {
+    for profile in profiles {
+        let verb = if profile.remove { "remove" } else { "update" };
+        println!("would {verb} {}", profile.path.display());
+    }
+
+    let mut removed = Removed::default();
+    removed.add(exe);
+    if removed.add_if_emptied(bin_dir) && cfg!(windows) {
+        println!("would remove {} from your PATH", bin_dir.display());
+    }
+    for file in config.files() {
+        if Path::new(&file).exists() {
+            removed.add(Path::new(&file));
+        }
+    }
+    removed.add_if_emptied(Path::new(&config.path));
+
+    let Some(data) = data else {
+        return;
+    };
+    if !keep_data {
+        for path in &data.paths {
+            removed.add(path);
+        }
+        removed.add_if_emptied(&data.cache_dir());
+    }
+    // It may be the directory of the executable, already said to go.
+    if removed.has(&data.root) || removed.add_if_emptied(&data.root) {
+        return;
+    }
+    if keep_data {
+        println!("would keep {}", data.root.display());
+    } else {
+        println!(
+            "would keep {}: it has files that are not Rune's",
+            data.root.display()
+        );
+    }
+}
+
+/// What a dry run has said would be removed.
+#[derive(Default)]
+struct Removed(Vec<PathBuf>);
+
+impl Removed {
+    fn add(&mut self, path: &Path) {
+        println!("would remove {}", path.display());
+        self.0.push(resolve_parent(path));
+    }
+
+    /// Adds `dir` if all it has would be removed, and says whether it did.
+    fn add_if_emptied(&mut self, dir: &Path) -> bool {
+        let emptied = std::fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.all(|entry| entry.is_ok_and(|entry| self.has(&entry.path())))
+        });
+        // Removing a directory does not follow a symbolic link to it, and fails.
+        let emptied = emptied && !dir.is_symlink();
+        if emptied {
+            self.add(dir);
+        }
+        emptied
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.0.contains(&resolve_parent(path))
+    }
+}
+
+/// `path` with the symbolic links in its parent resolved, but not itself one: what removing it
+/// removes, however its directory is written.
+fn resolve_parent(path: &Path) -> PathBuf {
+    match (path.parent().map(Path::canonicalize), path.file_name()) {
+        (Some(Ok(parent)), Some(name)) => parent.join(name),
+        _ => path.to_owned(),
+    }
+}
+
 /// The Rune home directory, and what Rune put there.
 struct Data {
     root: PathBuf,
@@ -225,6 +326,11 @@ impl Data {
         })
     }
 
+    /// Where the runs are kept.
+    fn cache_dir(&self) -> PathBuf {
+        self.root.join("cache")
+    }
+
     fn delete(&self) -> Result<(), String> {
         for path in &self.paths {
             // Linked toolchains are kept: symbolic links are removed, not followed.
@@ -235,8 +341,7 @@ impl Data {
             };
             removed.map_err(|e| format!("could not remove {}: {e}", path.display()))?;
         }
-        // Where the runs are kept.
-        let _ = std::fs::remove_dir(self.root.join("cache"));
+        let _ = std::fs::remove_dir(self.cache_dir());
         Ok(())
     }
 }
@@ -295,57 +400,72 @@ fn is_yes(answer: &str, default: bool) -> bool {
     }
 }
 
-/// Removes the lines the shell installer added to profiles, which read the scripts of `config`.
-fn clean_profiles(home: &Path, config: &ConfigDir) -> Result<(), String> {
-    let mut lines = Vec::new();
-    for script in [config.file("env.sh"), config.file("env.fish")] {
-        // The installer writes the home directory as `$HOME`.
-        let with_home = home
-            .to_str()
-            .and_then(|home| script.strip_prefix(home))
-            .map(|rest| format!("$HOME{rest}"));
-        for script in std::iter::once(script).chain(with_home) {
-            lines.push(format!(". \"{script}\""));
-            lines.push(format!("source \"{script}\""));
-        }
-    }
-
-    let zdotdir = env_path("ZDOTDIR");
-    let profiles = SHELL_PROFILES
-        .iter()
-        .chain(&ZSH_PROFILES)
-        .map(|name| home.join(name))
-        .chain(
-            zdotdir
-                .iter()
-                .flat_map(|dir| ZSH_PROFILES.map(|name| dir.join(name))),
-        );
-    for profile in profiles {
-        clean_profile(&profile, &lines)?;
-    }
-    // The installer's own file, for nothing but its line.
-    let fish = home.join(format!(".config/fish/conf.d/{APP_NAME}.env.fish"));
-    if clean_profile(&fish, &lines)? && std::fs::metadata(&fish).is_ok_and(|m| m.len() == 0) {
-        let _ = std::fs::remove_file(&fish);
-    }
-    Ok(())
+/// A shell profile that has lines of the installer.
+struct Profile {
+    path: PathBuf,
+    /// Its content without them.
+    cleaned: Vec<u8>,
+    /// Whether nothing is left in a file that is the installer's own.
+    remove: bool,
 }
 
-/// Removes `lines` from `profile`, if it is there, and says whether it had any.
-fn clean_profile(profile: &Path, lines: &[String]) -> Result<bool, String> {
-    let failed = |e: std::io::Error| format!("could not update {}: {e}", profile.display());
-    let content = match std::fs::read(profile) {
-        Ok(content) => content,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(failed(e)),
-    };
-    let Some(cleaned) = without_lines(&content, lines) else {
-        return Ok(false);
-    };
-    // Written in place, as the installer does: a profile may be a symbolic link.
-    std::fs::write(profile, cleaned).map_err(failed)?;
-    println!("updated {}", profile.display());
-    Ok(true)
+impl Profile {
+    /// The profiles with lines that read the scripts of `config`.
+    fn find(home: &Path, config: &ConfigDir) -> Result<Vec<Self>, String> {
+        let mut lines = Vec::new();
+        for script in [config.file("env.sh"), config.file("env.fish")] {
+            // The installer writes the home directory as `$HOME`.
+            let with_home = home
+                .to_str()
+                .and_then(|home| script.strip_prefix(home))
+                .map(|rest| format!("$HOME{rest}"));
+            for script in std::iter::once(script).chain(with_home) {
+                lines.push(format!(". \"{script}\""));
+                lines.push(format!("source \"{script}\""));
+            }
+        }
+
+        // The installer's own file, for nothing but its line.
+        let fish = home.join(format!(".config/fish/conf.d/{APP_NAME}.env.fish"));
+        let mut paths: Vec<PathBuf> = SHELL_PROFILES
+            .iter()
+            .chain(&ZSH_PROFILES)
+            .map(|name| home.join(name))
+            .collect();
+        // It may be the home directory.
+        if let Some(dir) = env_path("ZDOTDIR").filter(|dir| dir != home) {
+            paths.extend(ZSH_PROFILES.map(|name| dir.join(name)));
+        }
+        paths.push(fish.clone());
+
+        let mut profiles = Vec::new();
+        for path in paths {
+            let content = match std::fs::read(&path) {
+                Ok(content) => content,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("could not read {}: {e}", path.display())),
+            };
+            if let Some(cleaned) = without_lines(&content, &lines) {
+                profiles.push(Self {
+                    remove: path == fish && cleaned.is_empty(),
+                    path,
+                    cleaned,
+                });
+            }
+        }
+        Ok(profiles)
+    }
+
+    fn clean(&self) -> Result<(), String> {
+        // Written in place, as the installer does: a profile may be a symbolic link.
+        std::fs::write(&self.path, &self.cleaned)
+            .map_err(|e| format!("could not update {}: {e}", self.path.display()))?;
+        println!("updated {}", self.path.display());
+        if self.remove {
+            let _ = std::fs::remove_file(&self.path);
+        }
+        Ok(())
+    }
 }
 
 /// `content` without the lines that are one of `lines`, each with the empty line the installer
