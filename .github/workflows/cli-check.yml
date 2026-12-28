@@ -1,7 +1,7 @@
 # Checks the tag a release of the front was started with. Called by cli-release.yml, which dist
 # generates (`local-artifacts-jobs` in dist-workspace.toml): nothing is published when it fails.
-# With `pr-run-mode = "upload"` pull requests call it too: they have no tag and publish nothing,
-# so every step is skipped. Not the job, or dist would skip the installers after it. Design: docs/design/releasing.md#the-front.
+# Dry runs call it too, and pull requests with `pr-run-mode = "upload"`: they have no tag and
+# publish nothing, so every step is skipped. Not the job, or dist would skip the installers after it. Design: docs/design/releasing.md#the-front.
 
 name: Check the front's tag
 
@@ -30,16 +30,27 @@ jobs:
       actions: read # CI's runs on the commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.inputs.tag != 'dry-run'
         with:
           persist-credentials: false
 
+      # The version is dist's to read from the tag it is given; the commit is that of the ref.
+      - name: Check that the run is on the tag
+        if: github.event_name != 'pull_request' && github.event.inputs.tag != 'dry-run'
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::started on $GITHUB_REF for the tag $TAG: start cli-tag.yml instead"
+            exit 1
+          fi
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+
       - name: Check the tag's signature
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.inputs.tag != 'dry-run'
         run: bash .github/scripts/check-release-tag.sh "$GITHUB_REF_NAME" "$GITHUB_SHA"
 
       - name: Check that CI passed on main
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.inputs.tag != 'dry-run'
         run: bash .github/scripts/check-ci.sh main "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,19 +58,10 @@ jobs:
 
       # So that the crate, the tag and the executables are the same source.
       - name: Check that the crate was published from this commit
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.inputs.tag != 'dry-run'
         run: |
           version=${GITHUB_REF_NAME#cli/v}
-          case $(bash .github/scripts/crates-io-version.sh runeengine_cli "$version") in
-            new | missing)
-              echo "::error::runeengine_cli $version is not on crates.io: publish it with crates.yml, then use \"Re-run failed jobs\""
-              exit 1
-              ;;
-          esac
-          name="runeengine_cli-$version"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/front.crate" \
-            "https://static.crates.io/crates/runeengine_cli/$name.crate"
-          commit=$(tar -xzOf "$RUNNER_TEMP/front.crate" "$name/.cargo_vcs_info.json" | jq -r .git.sha1)
+          commit=$(bash .github/scripts/front-commit.sh "$version")
           if [ "$commit" != "$GITHUB_SHA" ]; then
             echo "::error::runeengine_cli $version was published from $commit, not from $GITHUB_SHA"
             exit 1

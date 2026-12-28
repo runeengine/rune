@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Checks that a release's tag was signed by a maintainer, on the commit that was built:
-#   check-release-tag.sh <tag> <commit>
-# The maintainer makes it before approving the release. Design:
+# Checks that a release's tag was signed by the key for tags, on the commit that was built:
+#   check-release-tag.sh [--local] <tag> <commit>
+# With --local the tag is read from this clone, before it is pushed, not from GitHub. Design:
 # docs/design/releasing.md#signing-the-tag.
 
 set -euo pipefail
 
-# Who may sign: GitHub account and the full fingerprint of the primary key. The key itself is
-# read from the account; the fingerprint is what is trusted.
-signer=ninjacat0818
-fingerprint=83683281D4965CD870A16CEE7E730423E383D373
+# shellcheck source=.github/scripts/release-tag-signer.sh
+source "$(dirname "${BASH_SOURCE[0]}")/release-tag-signer.sh"
 
+local=false
+if [ "$1" = --local ]; then
+  local=true
+  shift
+fi
 tag=$1
 commit=$2
 ref="refs/tags/$tag"
@@ -21,8 +24,8 @@ fail() {
   exit 1
 }
 
-if ! git fetch --quiet --no-tags --depth 1 "$remote" "+$ref:$ref"; then
-  fail "cannot fetch tag $tag: sign and push it (the summary of this run has the commands), then use \"Re-run failed jobs\""
+if [ "$local" = false ] && ! git fetch --quiet --no-tags --depth 1 "$remote" "+$ref:$ref"; then
+  fail "cannot fetch tag $tag"
 fi
 
 if [ "$(git cat-file -t "$ref")" != tag ]; then
@@ -40,7 +43,7 @@ fi
 
 GNUPGHOME=$(mktemp -d)
 export GNUPGHOME
-trap 'rm -rf "$GNUPGHOME"' EXIT
+trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
 curl --proto '=https' -fsSL --retry 3 "https://github.com/$signer.gpg" -o "$GNUPGHOME/signer.asc"
 gpg --batch --quiet --import "$GNUPGHOME/signer.asc"
 

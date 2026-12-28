@@ -722,9 +722,10 @@ crates are published from CI.
 
 ### Tags
 
-Each release is tagged with a prefix of its own; [shared crates](#shared-crates) are not
-tagged. Every tag is annotated and signed by the maintainer. The runtime's is made [during its release](releasing.md#signing-the-tag) and
-checked by the workflow that publishes it. The front's [starts its
+Each release is tagged with a prefix of its own; [shared crates](#shared-crates) are not tagged.
+Every tag is annotated, and signed in CI with a key for tags alone, once a maintainer approves.
+The runtime's is made [during its release](releasing.md#signing-the-tag) and checked by the
+workflow that publishes it. The front's is made [before its
 release](releasing.md#releasing-the-front), once the crate is on crates.io, on the commit it was
 published from, and is checked too. No workflow reads the others yet:
 
@@ -742,9 +743,9 @@ published from, and is checked too. No workflow reads the others yet:
   reads. `cli-v0.1.1` was made before dist was used, and stays, since no tag can be deleted.
 - **None for shared crates**: they matter to people depending on them from crates.io, where a
   package already names the commit it was published from, in its `.cargo_vcs_info.json`, and
-  the [changelog](#changelogs) says what changed. There are many of them: signing a tag for
-  each version by hand would tell nobody more, and bury the other tags. What is lost is the
-  maintainer's signature on that commit. `runeengine_toolchain-v0.1.1` was made before this
+  the [changelog](#changelogs) says what changed. There are many of them: a tag for
+  each version would tell nobody more, and bury the other tags. What is lost is a
+  signature on that commit. `runeengine_toolchain-v0.1.1` was made before this
   was settled, and stays, since no tag can be deleted.
 - **No prefix starts with `v`**, so the runtime's workflow, which looks for `v<version>`,
   never takes another release's tag for its own.
