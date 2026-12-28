@@ -1,5 +1,6 @@
-# Checks that the signing key in the `release` environment opens with its password and is one
-# of the official keys built into fronts. Signs and publishes nothing. Run it before the first
+# Checks the signing keys in the `release` environment: that the index's opens with its password
+# and is one of the official keys built into fronts, and that the tags' is the one
+# check-release-tag.sh trusts and is on its GitHub account. Signs and publishes nothing. Run it before the first
 # release and after changing the secrets: a release only finds a wrong key once every target is
 # built. Design: docs/design/releasing.md#checking-the-key.
 
@@ -32,16 +33,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before anything is built beside it.
+      - name: Check the key for tags
+        run: bash .github/scripts/sign-release-tag.sh --check
+        env:
+          RUNE_TAG_KEY: ${{ secrets.RUNE_TAG_KEY }}
+
+      # Also when the key for tags is wrong, to tell of both at once.
       - name: Install Rust
+        if: ${{ !cancelled() }}
         run: |
           sudo apt-get update && sudo apt-get install -y mold
           bash .github/scripts/install-rust.sh
 
       - name: Build xtask
+        if: ${{ !cancelled() }}
         run: cargo build --locked -p xtask
 
       # Decoded as release.yml and yank.yml do, so that this finds a key stored wrongly too.
-      - name: Check the key
+      - name: Check the key for the index
+        if: ${{ !cancelled() }}
         run: |
           umask 077
           printf '%s' "$RUNE_DIST_KEY" | base64 -d > "$RUNNER_TEMP/index.key"

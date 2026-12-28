@@ -34,12 +34,15 @@ install-path = ["$RUNE_HOME/bin", "~/.rune/bin"]
 install-updater = false
 github-attestations = true
 
-# Refuses a tag no maintainer signed. Not in `plan-jobs`: when one of those fails, the builds are
+# Refuses a tag not signed by the key for tags. Not in `plan-jobs`: when one of those fails, the builds are
 # skipped, which the job that publishes takes for a success.
 local-artifacts-jobs = ["./cli-check"]
 # Once published, gives the new version to dist.runeengine.org/install.sh and install.ps1.
 post-announce-jobs = ["./cli-redirects"]
 github-build-setup = "../cli-build-setup.yml"
+# Started by cli-tag.yml on the tag it signed, not by pushing one: a tag that a workflow pushes
+# with its own token starts nothing.
+dispatch-releases = true
 
 [dist.github-custom-job-permissions]
 "cli-check" = { contents = "read", actions = "read" }

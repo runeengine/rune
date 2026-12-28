@@ -10,9 +10,8 @@
 # - dry-run: from any branch. Builds and packages everything, signs with a throwaway key into
 #   a mirror uploaded as an artifact, and publishes nothing.
 #
-# Once the builds have passed, sign and push the tag, then approve the release: the run's
-# summary has the commands. The release job refuses a tag that a maintainer did not sign. The
-# crates are approved after it, on their own.
+# Once the builds have passed, approve the release: its job signs and pushes the tag, then
+# publishes. The crates are approved after it, on their own.
 #
 # If a job after the builds fails, use "Re-run failed jobs", never "Re-run all jobs": a new build
 # would make archives that differ from those a published release may already hold.
@@ -150,24 +149,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
-      - name: Say how to sign the tag
-        if: inputs.mode != 'dry-run'
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## Before approving the release
-
-          Once every build has passed, sign the tag and push it. It cannot be moved or deleted
-          afterwards. The crates ask for an approval of their own after the release.
-
-          \`\`\`sh
-          git fetch origin
-          git tag -s v$VERSION $GITHUB_SHA -m "Rune $VERSION"
-          git push origin v$VERSION
-          \`\`\`
-          EOF
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-
   build:
     name: Build ${{ matrix.target }}
     needs: check
@@ -261,11 +242,11 @@ jobs:
     if: inputs.mode != 'dry-run'
     needs: [check, build]
     runs-on: ubuntu-24.04
-    # The only place the signing key exists. Deploys from release branches
+    # The only place the signing keys exist. Deploys from release branches
     # (and main, for yank.yml) only, after a reviewer approves.
     environment: release
     permissions:
-      contents: write # the release
+      contents: write # the tag and the release
       id-token: write # build provenance
       attestations: write
     outputs:
@@ -283,7 +264,13 @@ jobs:
           ref: ${{ needs.check.outputs.sha }}
           persist-credentials: false
 
-      # First, so that nothing is signed or published for a tag that is missing or wrong.
+      # First, so that nothing is published for a tag that is missing or wrong, and before
+      # anything is built beside the key. When this job is run again, the tag exists.
+      - name: Sign and push the tag
+        run: bash .github/scripts/sign-release-tag.sh "v$VERSION" "$SHA" "Rune $VERSION"
+        env:
+          RUNE_TAG_KEY: ${{ secrets.RUNE_TAG_KEY }}
+
       - name: Check the tag's signature
         run: bash .github/scripts/check-release-tag.sh "v$VERSION" "$SHA"
 
