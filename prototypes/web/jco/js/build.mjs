@@ -1,4 +1,4 @@
-// Bundles the backend's JavaScript: node build.mjs <directory>
+// Bundles the JavaScript here: node build.mjs <directory>
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";

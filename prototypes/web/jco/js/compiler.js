@@ -1,4 +1,4 @@
-// Compiles mods for the jco backend: to JavaScript, and core wasm that the browser compiles.
+// Compiles mods with jco: to JavaScript, and core wasm that the browser compiles.
 //
 // Apart from the runtime because it is large and only needed the first time a mod is run.
 

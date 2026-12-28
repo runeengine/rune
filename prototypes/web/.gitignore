@@ -1,5 +1,4 @@
 /target
-/vendor
 /www/pkg
 /demo/*/target
 *.rpak

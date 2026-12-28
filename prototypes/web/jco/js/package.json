@@ -1,6 +1,6 @@
 {
   "name": "rune-web-jco",
-  "description": "The JavaScript of the jco backend: compiles mods, and runs them for the runtime",
+  "description": "Compiles mods, and runs them for the runtime",
   "private": true,
   "type": "module",
   "license": "MIT OR Apache-2.0",

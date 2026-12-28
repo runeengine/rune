@@ -13,8 +13,6 @@
     import { run } from "./rune-web.js";
 
     const message = document.querySelector("#message");
-    const query = new URLSearchParams(location.search);
-    const backend = query.get("backend") ?? undefined;
     let started = false;
 
     async function open(rpak) {
@@ -23,7 +21,7 @@
       message.textContent = "Loading...";
       const begin = performance.now();
       try {
-        const prepared = await run(rpak, { canvas: "#game", backend });
+        const prepared = await run(rpak, { canvas: "#game" });
         const seconds = ((performance.now() - begin) / 1000).toFixed(2);
         message.textContent = `${prepared.name}: ready in ${seconds} s`;
         document.title = prepared.name;
@@ -42,7 +40,7 @@
       if (e.dataTransfer.files.length > 0) open(e.dataTransfer.files[0]);
     };
     // Only of this site: a link must not make the page run an rpak from anywhere.
-    const link = query.get("rpak");
+    const link = new URLSearchParams(location.search).get("rpak");
     if (link !== null) {
       const url = new URL(link, location.href);
       if (url.origin === location.origin) open(url);

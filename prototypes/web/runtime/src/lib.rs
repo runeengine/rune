@@ -10,6 +10,7 @@ use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{AssetMetaCheck, AssetPlugin};
 use bevy::prelude::*;
 use files::FilesReader;
+use jco::JcoLoaderPlugin;
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
 use wasvy_runtime::plugin::ModRuntimePlugin;
@@ -38,7 +39,6 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
         .collect();
     let assets = FilesReader::new(assets);
     let mods = FilesReader::new(mods);
-    let loader = loader()?;
 
     App::new()
         // Before `AssetPlugin`, which builds the sources.
@@ -65,24 +65,11 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
                     ..default()
                 }),
         )
-        .add_plugins((ModRuntimePlugin::default(), loader, timing::plugin))
+        .add_plugins((ModRuntimePlugin::default(), JcoLoaderPlugin, timing::plugin))
         .insert_resource(ModNames(names))
         .add_systems(Startup, load_mods)
         .run();
     Ok(())
-}
-
-/// Runs mods as bytecode, with an interpreter that is part of the runtime.
-#[cfg(feature = "pulley")]
-fn loader() -> Result<impl Plugin, JsError> {
-    wasvy_wasm::WasmLoaderPlugin::with_config(&engine::config())
-        .map_err(|e| JsError::new(&format!("{e:#}")))
-}
-
-/// Runs mods with the browser's own wasm engine.
-#[cfg(feature = "jco")]
-fn loader() -> Result<impl Plugin, JsError> {
-    Ok(jco::JcoLoaderPlugin)
 }
 
 fn mod_file(name: &str) -> String {

@@ -3,9 +3,6 @@
 //   import { run } from "./rune-web.js";
 //   await run(fileOrUrl, { canvas: "#game" });
 //
-// `backend` is what runs the mods: "jco", the browser's own wasm engine, or "pulley", an
-// interpreter in the runtime.
-//
 // The rpak is trusted, as by `rune run`. A page that runs those of others has to isolate them.
 
 /**
@@ -13,11 +10,10 @@
  * returns what `start` needs.
  *
  * @param {Blob | string | URL} rpak
- * @param {{ backend?: "jco" | "pulley" }} [options]
- * @returns {Promise<{ name: string, backend: string, assets: [string, File][], mods: [string, File][],
+ * @returns {Promise<{ name: string, assets: [string, File][], mods: [string, File][],
  *   cached: { files: boolean, mods: number } }>}
  */
-export async function prepare(rpak, { backend = "jco" } = {}) {
+export async function prepare(rpak) {
   if (!(rpak instanceof Blob)) {
     const response = await fetch(rpak);
     if (!response.ok) throw new Error(`${rpak}: ${response.status} ${response.statusText}`);
@@ -29,7 +25,7 @@ export async function prepare(rpak, { backend = "jco" } = {}) {
       worker.onmessage = ({ data }) =>
         data.error === undefined ? resolve(data.prepared) : reject(new Error(data.error));
       worker.onerror = (e) => reject(new Error(e.message || "the worker did not start"));
-      worker.postMessage({ rpak, backend });
+      worker.postMessage(rpak);
     });
   } finally {
     worker.terminate();
@@ -38,14 +34,14 @@ export async function prepare(rpak, { backend = "jco" } = {}) {
 
 /** Starts a prepared project in the canvas `canvas` matches. A page can start one only. */
 export async function start(prepared, { canvas }) {
-  const runtime = await import(`./pkg/runtime_${prepared.backend}.js`);
+  const runtime = await import("./pkg/runtime.js");
   await runtime.default();
   runtime.start(canvas, prepared.assets, prepared.mods);
   return runtime;
 }
 
 export async function run(rpak, options) {
-  const prepared = await prepare(rpak, options);
+  const prepared = await prepare(rpak);
   const runtime = await start(prepared, options);
   return { ...prepared, runtime };
 }
