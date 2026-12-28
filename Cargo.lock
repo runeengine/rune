@@ -7833,8 +7833,14 @@ dependencies = [
 name = "runeengine_scribe_cli"
 version = "0.0.1"
 dependencies = [
+ "axum",
  "clap",
+ "jiff",
+ "runeengine_registry_core",
+ "runeengine_rmod_registry",
  "runeengine_scribe",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

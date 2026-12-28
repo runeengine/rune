@@ -19,7 +19,8 @@ cargo run -p runeengine_rmod_registry -- token create --login alice
 cargo run -p runeengine_rmod_registry -- serve --listen 127.0.0.1:8080
 ```
 
-Then `scribe login --registry http://127.0.0.1:8080` saves the token for the command line.
+Then `scribe login --registry http://127.0.0.1:8080` saves the token for the command line, and
+`scribe publish <mod directory> --registry http://127.0.0.1:8080` publishes a built mod.
 
 | Option         | Environment variable         | Default                         |
 |----------------|------------------------------|---------------------------------|

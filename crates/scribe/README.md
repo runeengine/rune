@@ -75,13 +75,28 @@ scribe install [--project DIR] [--registry URL]
                                   # install missing mods and write rune.lock
 scribe login --registry URL       # save an API token (created at URL/account), checked first
 scribe logout --registry URL      # forget it
+scribe search [QUERY] [--page N] [--registry URL]
+                                  # list the mods whose name contains QUERY
+scribe publish [DIR] [--registry URL]
+                                  # publish a built mod directory
+scribe yank NAME VERSION [--undo] [--registry URL]
+                                  # keep a version from being picked by new projects
+scribe owner list NAME [--registry URL]
+scribe owner add|remove NAME LOGIN... [--registry URL]
+                                  # manage who may publish and yank a mod
 scribe store path                 # print the store location
 scribe store list                 # list stored mods
 scribe store add DIR [--force]    # copy a built mod directory into the store
 scribe store remove NAME VERSION  # remove every stored copy of a version
 ```
 
-The same commands are available as `rune scribe ...`.
+The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in for
+`--registry` in all of them.
+
+`publish`, `yank` and changing owners use the token saved by `login` for that registry.
+`publish` does not build the mod: it sends `rmod.toml` and the entry it names, as they are in
+the directory. Published versions are for good: they can be yanked, but not replaced or
+deleted.
 
 ## Role
 
@@ -96,7 +111,7 @@ The same commands are available as `rune scribe ...`.
 
 - Implemented: the mod store, keeping mods apart by source and checksum, offline
   resolution, downloading missing mods from a registry (`install --registry`, or
-  `RUNE_REGISTRY`), `rune.lock`, and the `install` and `store` commands.
+  `RUNE_REGISTRY`), `rune.lock`, and every command above.
 - Not yet: `update` (moving locked mods to newer versions), `--locked` (failing instead of
   changing `rune.lock`), version selection across mods' own dependencies (they must be
   declared by the project), `add`.

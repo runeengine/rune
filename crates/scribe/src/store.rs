@@ -253,12 +253,7 @@ impl ModStore {
     /// Only `rmod.toml` and the entry component are copied. An already stored copy is an
     /// error unless `overwrite` is set.
     pub fn add(&self, src: impl AsRef<Path>, overwrite: bool) -> Result<StoredMod, Error> {
-        let package = rmod::Package::from_mod_dir(src).map_err(|e| match e {
-            rmod::Error::Manifest(e) => Error::ModManifest(e),
-            rmod::Error::MissingEntry { path } => Error::MissingEntry { path },
-            rmod::Error::Io { path, source } => Error::Io { path, source },
-            e => Error::Package(e),
-        })?;
+        let package = read_mod_dir(src)?;
         self.add_package(&package, Source::Local, overwrite)
     }
 
@@ -336,4 +331,14 @@ impl ModStore {
         let _ = std::fs::remove_dir(self.root.join(name));
         Ok(())
     }
+}
+
+/// The mod in the directory `dir`: its `rmod.toml` and the entry it names.
+pub(crate) fn read_mod_dir(dir: impl AsRef<Path>) -> Result<rmod::Package, Error> {
+    rmod::Package::from_mod_dir(dir).map_err(|e| match e {
+        rmod::Error::Manifest(e) => Error::ModManifest(e),
+        rmod::Error::MissingEntry { path } => Error::MissingEntry { path },
+        rmod::Error::Io { path, source } => Error::Io { path, source },
+        e => Error::Package(e),
+    })
 }
