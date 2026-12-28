@@ -39,6 +39,7 @@ impl Default for Limits {
 pub struct Package {
     manifest: Manifest,
     manifest_toml: String,
+    lock: Option<Lockfile>,
     lock_toml: Option<String>,
     /// The bundled mods, by name: exactly those the manifest declares.
     mods: BTreeMap<String, rmod::Package>,
@@ -79,6 +80,7 @@ impl Package {
         Ok(Self {
             manifest,
             manifest_toml,
+            lock,
             lock_toml,
             mods: by_name,
             assets,
@@ -222,6 +224,12 @@ impl Package {
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// The parsed `rune.lock`, if there is one. The bundled mods are checked against it, but where
+    /// it says they came from is the word of whoever made the package.
+    pub fn lock(&self) -> Option<&Lockfile> {
+        self.lock.as_ref()
     }
 
     /// The bundled mods, in the order they are loaded.

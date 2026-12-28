@@ -129,3 +129,82 @@ fn the_file_has_a_name_that_works() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(read(&project.path("game.rpak")).mods().count(), 1);
 }
+
+/// Runs `rune rpak inspect` without a Rune home, which it does not need.
+fn inspect(path: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rune"))
+        .args(["rpak", "inspect"])
+        .arg(path)
+        .args(args)
+        .env_remove("RUNE_HOME")
+        .env_remove("HOME")
+        .output()
+        .unwrap()
+}
+
+fn lines(output: &Output) -> Vec<&str> {
+    assert!(output.status.success(), "{output:?}");
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    stdout.lines().collect()
+}
+
+#[test]
+fn an_rpak_is_inspected() {
+    let project = Project::new("game", "0.3");
+    assert!(project.pack(&["game"]).status.success());
+    let path = project.path("game-0.1.0.rpak");
+    let output = inspect(&path, &[]);
+    let shown = lines(&output);
+    assert_eq!(shown[..2], ["game 0.1.0", "rune:    ^0.3"]);
+    assert!(shown[2].starts_with("size:    "), "{shown:?}");
+    assert_eq!(shown[3].len(), "sha256:  ".len() + 64);
+    assert_eq!(
+        shown[4..],
+        [
+            "mods:    1",
+            "  ui 0.2.0  9 B  not locked  rune: ^0.3",
+            "assets:  1 (3 B)",
+        ]
+    );
+
+    let output = inspect(&path, &["--files"]);
+    let shown = lines(&output);
+    assert_eq!(shown[7], "files:");
+    assert_eq!(shown[8], "  assets/img/a.png  3 B");
+    assert_eq!(shown.len(), 12);
+
+    fs::write(&path, "not an rpak").unwrap();
+    assert_fails(&inspect(&path, &[]), "game-0.1.0.rpak: ");
+    assert_fails(&inspect(&project.path("none.rpak"), &[]), "cannot read");
+}
+
+#[test]
+fn an_inspected_rpak_cannot_command_the_terminal() {
+    let module = rmod::Package::new(
+        "[mod]\nname = \"ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n".to_owned(),
+        b"component".to_vec(),
+    )
+    .unwrap();
+    let lock = format!(
+        "version = 1\n[[mod]]\nname = \"ui\"\nversion = \"0.2.0\"\n\
+         source = \"registry+https://example.com/\\u001b[2K\"\ncontent_hash = \"{}\"\n",
+        module.content_hash()
+    );
+    let manifest = "[project]\nname = \"a\\u001b[2Jb\"\nversion = \"0.1.0\"\n\
+                    description = \"one\\nrune: ^9\\u009b1m\"\n[mods]\nui = \"0.2\"\n";
+    let assets = [("a\u{1b}[1m".to_owned(), Vec::new())].into();
+    let package = Package::new(manifest.to_owned(), Some(lock), [module], assets).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.rpak");
+    fs::write(&path, package.to_archive()).unwrap();
+
+    let output = inspect(&path, &["--files"]);
+    let shown = lines(&output);
+    assert_eq!(shown[0], "a?[2Jb 0.1.0");
+    assert_eq!(shown[1], "one?rune: ^9?1m");
+    assert_eq!(shown[2], "rune:    any version (none is declared)");
+    assert!(shown[6].contains("registry+https://example.com/?[2K"));
+    assert!(shown.contains(&"  assets/a?[1m  0 B"));
+    let controls = |line: &&str| line.contains(char::is_control);
+    assert!(!shown.iter().any(controls), "{shown:?}");
+}

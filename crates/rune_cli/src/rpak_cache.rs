@@ -3,6 +3,7 @@
 //! is not running, since the rpak it came from can be unpacked again.
 
 use crate::cli::RpakCommand;
+use crate::rpak::{inspect, printable};
 use crate::size;
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
 use std::fs::{File, TryLockError};
@@ -18,16 +19,19 @@ const SHORT_HASH: usize = 12;
 const TEMPORARY_FOR: Duration = Duration::from_secs(60 * 60);
 
 pub fn command(command: &RpakCommand) -> ExitCode {
-    let done = scribe::RuneHome::from_env()
-        .map_err(|e| e.to_string())
-        .and_then(|home| {
-            let root = home.rpaks_dir();
-            match command {
-                RpakCommand::List => list(&root),
-                RpakCommand::Remove { rpaks } => remove(&root, rpaks),
-                RpakCommand::Clean { dry_run } => clean(&root, *dry_run),
-            }
-        });
+    let root = || {
+        scribe::RuneHome::from_env()
+            .map(|home| home.rpaks_dir())
+            .map_err(|e| e.to_string())
+    };
+    let done = match command {
+        RpakCommand::Inspect { file, files } => {
+            inspect(file, *files).map(|text| println!("{text}"))
+        }
+        RpakCommand::List => root().and_then(|root| list(&root)),
+        RpakCommand::Remove { rpaks } => root().and_then(|root| remove(&root, rpaks)),
+        RpakCommand::Clean { dry_run } => root().and_then(|root| clean(&root, *dry_run)),
+    };
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -52,9 +56,7 @@ impl Unpacked {
         let hash = self.hash.get(..SHORT_HASH).unwrap_or(&self.hash);
         match &self.project {
             Some((name, version)) => {
-                // Whoever made the rpak named it: not to be read as commands by a terminal.
-                let name = name.replace(char::is_control, "?");
-                format!("{name} {version} ({hash})")
+                format!("{} {version} ({hash})", printable(name))
             }
             None => format!("unreadable rpak ({hash})"),
         }

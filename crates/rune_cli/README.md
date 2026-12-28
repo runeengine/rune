@@ -46,8 +46,12 @@ and the binary is `rune`.
   built, and are resolved, downloaded and checked as `rune run` does. Assets named by
   [`.rpakignore`](https://github.com/runeengine/rune/tree/main/crates/rpak#rpakignore) and hidden
   files are left out; it says how many, and with `--debug`, which.
-- `rune rpak <command>`: the rpaks `rune run` unpacked. The `.rpak` files themselves are never
-  touched, and running one again unpacks it again.
+- `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
+  files themselves are never touched, and running one again unpacks it again.
+  - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the Rune
+    versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
+    neither unpacked nor run. The sources of its mods are what its `rune.lock` says: nothing
+    proves them.
   - `list`: name, version, start of the hash and size of each.
   - `remove RPAK...`: `RPAK` is `NAME` (every version), `NAME@VERSION`, or the start of a hash.
   - `clean [--dry-run]`: remove all of them.

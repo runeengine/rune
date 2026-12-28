@@ -1,11 +1,13 @@
-//! Making an rpak of a project, and running one: it is unpacked once under the Rune home, by the hash of the archive, and then
-//! run as a project directory whose mods are those it bundles.
+//! Making an rpak of a project, looking into one, and running one: it is unpacked once under the
+//! Rune home, by the hash of the archive, and then run as a project directory whose mods are those
+//! it bundles.
 
-use rpak::{ARCHIVE_EXTENSION, Excluded, Limits, MODS_DIR, Package};
+use crate::size;
+use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
-use semver::Version;
+use semver::{Version, VersionReq};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -78,14 +80,99 @@ fn default_name(project: &str, version: &Version) -> Result<String, String> {
     Ok(format!("{project}-{version}.{ARCHIVE_EXTENSION}"))
 }
 
-/// Unpacks the rpak at `path`, checking it, unless it already is, and returns its directory.
-pub fn unpack(path: &Path) -> Result<PathBuf, String> {
+/// The archive at `path`, and its SHA-256.
+fn read(path: &Path) -> Result<(Vec<u8>, String), String> {
     let archive =
         std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let hash: String = Sha256::digest(&archive)
+    let hash = Sha256::digest(&archive)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
+    Ok((archive, hash))
+}
+
+/// The rpak that `archive`, read from `path`, is.
+fn check(path: &Path, archive: &[u8]) -> Result<Package, String> {
+    Package::from_archive(archive, Limits::default())
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// `text` from an rpak on one line. Whoever made the rpak wrote it: it is not to be read as
+/// commands by a terminal.
+pub fn printable(text: &str) -> String {
+    text.trim().replace(char::is_control, "?")
+}
+
+/// Describes the rpak at `path`, and every file in it if `files`. It is checked as `rune run`
+/// does, but neither unpacked nor run.
+pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
+    let (archive, hash) = read(path)?;
+    let package = check(path, &archive)?;
+    let manifest = package.manifest();
+    let project = &manifest.project;
+    let contents = package.files();
+    let total = |prefix: &str| {
+        let sizes = contents.iter().filter(|(path, _)| path.starts_with(prefix));
+        sizes.map(|(_, data)| data.len() as u64).sum::<u64>()
+    };
+    let rune = |compat: Option<&VersionReq>| match compat {
+        Some(compat) => compat.to_string(),
+        None => "any version (none is declared)".to_owned(),
+    };
+
+    let mut lines = vec![format!("{} {}", printable(&project.name), project.version)];
+    if let Some(description) = &project.description {
+        lines.push(printable(description));
+    }
+    lines.push(format!("rune:    {}", rune(project.rune.as_ref())));
+    lines.push(format!(
+        "size:    {}, {} unpacked",
+        size(archive.len() as u64),
+        size(total(""))
+    ));
+    lines.push(format!("sha256:  {hash}"));
+
+    let lock = package.lock();
+    lines.push(format!("mods:    {}", package.mods().count()));
+    for module in package.mods() {
+        let info = module.manifest();
+        let name = &info.module.name;
+        // The lockfile's word: the files are checked against it, where they came from cannot be.
+        let source = match lock.and_then(|lock| lock.get(name)) {
+            Some(locked) => printable(&locked.source.to_string()),
+            None => "not locked".to_owned(),
+        };
+        lines.push(format!(
+            "  {name} {}  {}  {source}  rune: {}",
+            info.module.version,
+            size(module.entry().len() as u64),
+            rune(info.compat.rune.as_ref())
+        ));
+    }
+
+    let assets = format!("{ASSETS_DIR}/");
+    let count = contents.keys().filter(|path| path.starts_with(&assets));
+    lines.push(format!(
+        "assets:  {} ({})",
+        count.count(),
+        size(total(&assets))
+    ));
+    if files {
+        lines.push("files:".to_owned());
+        for (path, data) in &contents {
+            lines.push(format!(
+                "  {}  {}",
+                printable(path),
+                size(data.len() as u64)
+            ));
+        }
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Unpacks the rpak at `path`, checking it, unless it already is, and returns its directory.
+pub fn unpack(path: &Path) -> Result<PathBuf, String> {
+    let (archive, hash) = read(path)?;
     let rpaks = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
         .rpaks_dir();
@@ -94,8 +181,7 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
         return Ok(dir);
     }
 
-    let package = Package::from_archive(&archive, Limits::default())
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let package = check(path, &archive)?;
     // Under another name first, so that a directory by its hash always has everything.
     let staging = rpaks.join(format!(".{hash}-{}", std::process::id()));
     let unpacked = package

@@ -40,7 +40,7 @@ pub enum Commands {
     Run(RunArgs),
     /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
     Pack(PackArgs),
-    /// Manage the rpaks `rune run` unpacked
+    /// Look into an rpak, and manage those `rune run` unpacked
     Rpak(RpakArgs),
     /// Manage mods declared in rune.toml
     Scribe(scribe::cli::ScribeArgs),
@@ -99,6 +99,14 @@ pub struct RpakArgs {
 
 #[derive(Subcommand)]
 pub enum RpakCommand {
+    /// Check an rpak and show what is in it, without unpacking or running it
+    Inspect {
+        /// The rpak
+        file: PathBuf,
+        /// List every file in it, with the size of each
+        #[arg(long)]
+        files: bool,
+    },
     /// List the rpaks that are unpacked, with the hash and size of each
     List,
     /// Remove unpacked rpaks; the .rpak files they came from are kept
