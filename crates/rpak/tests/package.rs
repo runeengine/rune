@@ -1,0 +1,153 @@
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use rpak::{Error, Limits, Package};
+use std::collections::BTreeMap;
+
+const PROJECT: &str = r#"
+[project]
+name = "game"
+version = "0.1.0"
+
+[mods]
+physics = "1.2"
+ui = { path = "../anywhere/ui" }
+"#;
+
+fn module(name: &str, version: &str, extra: &str) -> rmod::Package {
+    let toml = format!(
+        "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"bin/{name}.wasm\"\n{extra}"
+    );
+    rmod::Package::new(toml, format!("{name} component").into_bytes()).unwrap()
+}
+
+fn mods() -> Vec<rmod::Package> {
+    vec![
+        module("ui", "0.1.0", "[dependencies]\nphysics = \"1\"\n"),
+        module("physics", "1.2.3", ""),
+    ]
+}
+
+fn assets() -> BTreeMap<String, Vec<u8>> {
+    BTreeMap::from([("img/a.png".to_owned(), b"png".to_vec())])
+}
+
+fn package() -> Package {
+    Package::new(PROJECT.to_owned(), None, mods(), assets()).unwrap()
+}
+
+fn lock(hash: rmod::ContentHash) -> String {
+    format!(
+        "version = 1\n[[mod]]\nname = \"physics\"\nversion = \"1.2.3\"\nsource = \"local\"\n\
+         content_hash = \"{hash}\"\n"
+    )
+}
+
+/// An archive of `files`, written as given, without the checks of `Package::new`.
+fn raw_archive(files: &[(&str, tar::EntryType, &[u8])]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    for (path, kind, data) in files {
+        let mut header = tar::Header::new_gnu();
+        header.as_old_mut().name[..path.len()].copy_from_slice(path.as_bytes());
+        header.set_entry_type(*kind);
+        header.set_size(data.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append(&header, *data).unwrap();
+    }
+    tar.into_inner().unwrap().finish().unwrap()
+}
+
+/// The error of reading the archive of `package()` with `extra` files added to it.
+fn error_with(extra: &[(&str, tar::EntryType, &[u8])]) -> String {
+    let package = package();
+    let files = package.files();
+    let mut all: Vec<_> = files
+        .iter()
+        .map(|(path, data)| (path.as_str(), tar::EntryType::Regular, *data))
+        .collect();
+    all.extend_from_slice(extra);
+    Package::from_archive(&raw_archive(&all), Limits::default())
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn round_trips_through_archive() {
+    let package = package();
+    let archive = package.to_archive();
+    assert_eq!(archive, package.to_archive());
+    let read = Package::from_archive(&archive, Limits::default()).unwrap();
+    assert_eq!(read, package);
+    let paths: Vec<String> = read.files().into_keys().collect();
+    assert_eq!(
+        paths,
+        [
+            "assets/img/a.png",
+            "mods/physics/bin/physics.wasm",
+            "mods/physics/rmod.toml",
+            "mods/ui/bin/ui.wasm",
+            "mods/ui/rmod.toml",
+            "rune.toml",
+        ]
+    );
+}
+
+#[test]
+fn mods_must_be_those_declared() {
+    let build = |mods| {
+        Package::new(PROJECT.to_owned(), None, mods, BTreeMap::new())
+            .unwrap_err()
+            .to_string()
+    };
+    let missing = build(vec![module("physics", "1.2.3", "")]);
+    assert!(missing.contains("`ui` is declared"), "{missing}");
+    let old = build(vec![
+        module("physics", "1.1.0", ""),
+        module("ui", "0.1.0", ""),
+    ]);
+    assert!(old.contains("does not match"), "{old}");
+    let mut extra = mods();
+    extra.push(module("other", "1.0.0", ""));
+    let extra = build(extra);
+    assert!(extra.contains("`other` is bundled but not"), "{extra}");
+    let needs = build(vec![
+        module("physics", "1.2.3", ""),
+        module("ui", "0.1.0", "[dependencies]\nphysics = \"2\"\n"),
+    ]);
+    assert!(needs.contains("needs `physics`"), "{needs}");
+}
+
+#[test]
+fn mods_must_be_those_locked() {
+    let build = |lock| Package::new(PROJECT.to_owned(), Some(lock), mods(), assets());
+    build(lock(module("physics", "1.2.3", "").content_hash())).unwrap();
+    let err = build(lock(module("ui", "1.2.3", "").content_hash())).unwrap_err();
+    assert!(err.to_string().contains("pinned by rune.lock"), "{err}");
+}
+
+#[test]
+fn rejects_files_that_do_not_belong() {
+    let regular = tar::EntryType::Regular;
+    let cases: [(&str, tar::EntryType, &str); 7] = [
+        ("run.sh", regular, "unexpected file"),
+        ("mods/stray", regular, "unexpected file"),
+        ("mods/ui/extra", regular, "unexpected file"),
+        ("assets/../../up", regular, "not a relative path"),
+        ("/abs", regular, "not a relative path"),
+        ("assets/img/a.png", regular, "duplicate file"),
+        ("assets/link", tar::EntryType::Symlink, "entry type"),
+    ];
+    for (path, kind, expected) in cases {
+        let err = error_with(&[(path, kind, b"")]);
+        assert!(err.contains(expected), "{path}: {err}");
+    }
+}
+
+#[test]
+fn rejects_an_archive_that_expands_too_much() {
+    let limits = Limits {
+        max_unpacked_size: 1024,
+    };
+    let err = Package::from_archive(&package().to_archive(), limits).unwrap_err();
+    assert!(matches!(err, Error::TooLarge { limit: 1024 }), "{err}");
+}

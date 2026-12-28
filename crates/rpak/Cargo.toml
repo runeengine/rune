@@ -4,7 +4,7 @@ description = "The rpak package format for Rune projects"
 version = "0.0.1"
 edition.workspace = true
 rust-version.workspace = true
-# Not implemented yet: published once it has something to offer (see docs/design/toolchains.md).
+# A draft: published once the format settles (see docs/design/toolchains.md).
 publish = false
 license.workspace = true
 repository.workspace = true
@@ -16,6 +16,15 @@ release = "own"
 name = "rpak"
 
 [dependencies]
+flate2.workspace = true
+rmod.workspace = true
+rune_manifest.workspace = true
+tar.workspace = true
+
+[dev-dependencies]
+# The `pack` example resolves a project's mods, as a front does.
+scribe.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
