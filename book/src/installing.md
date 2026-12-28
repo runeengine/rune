@@ -25,6 +25,16 @@ To build it from source instead, with [Rust](https://rustup.rs/) 1.100 or newer:
 cargo install --locked --git https://github.com/runeengine/rune runeengine_cli
 ```
 
+To uninstall it:
+
+```sh
+rune self uninstall
+```
+
+When Cargo or another package manager installed it, this removes nothing, and says which command
+does. Otherwise it also asks whether to delete the runtimes, mods and registry tokens in `~/.rune`;
+answer `n`, or pass `--keep-data`, to keep them.
+
 ## A runtime
 
 Runtimes are downloaded ready to run, and their signature is checked:

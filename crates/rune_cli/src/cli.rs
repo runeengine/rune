@@ -42,6 +42,9 @@ pub enum Commands {
     Scribe(scribe::cli::ScribeArgs),
     /// Manage the Rune runtimes installed or linked side by side
     Toolchain(ToolchainArgs),
+    /// Manage the rune command itself
+    #[command(name = "self")]
+    SelfCommand(SelfArgs),
 }
 
 #[derive(Args)]
@@ -109,5 +112,24 @@ pub enum ToolchainCommand {
         /// Only say what would be removed
         #[arg(long)]
         dry_run: bool,
+    },
+}
+
+#[derive(Args)]
+pub struct SelfArgs {
+    #[command(subcommand)]
+    pub command: SelfCommand,
+}
+
+#[derive(Subcommand)]
+pub enum SelfCommand {
+    /// Uninstall the rune command, if Rune's installer installed it; otherwise say how to
+    Uninstall {
+        /// Do not ask: uninstall, and delete the runtimes, mods and registry tokens too
+        #[arg(short, long)]
+        yes: bool,
+        /// Keep the installed runtimes, mods and registry tokens
+        #[arg(long)]
+        keep_data: bool,
     },
 }
