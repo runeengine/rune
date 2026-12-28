@@ -1,6 +1,6 @@
 // Bundles the JavaScript here: node build.mjs <directory>
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,7 +8,7 @@ const out = resolve(process.argv[2]);
 rmSync(out, { recursive: true, force: true });
 await build({
   absWorkingDir: fileURLToPath(new URL(".", import.meta.url)),
-  entryPoints: ["compiler.js", "host.js"],
+  entryPoints: ["host.js"],
   outdir: join(out, "js"),
   bundle: true,
   minify: true,
@@ -18,14 +18,3 @@ await build({
   external: ["node:*"],
   logLevel: "warning",
 });
-
-// The compiler loads its wasm from `../vendor`, which esbuild leaves as it is.
-const vendor = fileURLToPath(
-  new URL("../vendor/", import.meta.resolve("@bytecodealliance/jco-transpile")),
-);
-mkdirSync(join(out, "vendor"), { recursive: true });
-for (const name of readdirSync(vendor)) {
-  if (/^js-component-bindgen-component\.core\d*\.wasm$/.test(name)) {
-    copyFileSync(join(vendor, name), join(out, "vendor", name));
-  }
-}

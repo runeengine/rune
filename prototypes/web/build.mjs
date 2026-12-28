@@ -6,7 +6,7 @@
 // Needs rustup. Run it again after a change; `node serve.mjs` serves www.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,16 +44,11 @@ function id(paths) {
   return hash.digest("hex").slice(0, 16);
 }
 
-/** The files in `dir`, always in the same order. */
-function files(dir) {
-  return readdirSync(dir).sort().map((name) => join(dir, name));
-}
-
 run("rustup", ["target", "add", "wasm32-unknown-unknown", "wasm32-wasip2"]);
 const bindgen = wasmBindgen();
 
 // One at a time: built together, each would get the features the other turns on.
-for (const crate of ["front", "runtime"]) {
+for (const crate of ["front", "compiler", "runtime"]) {
   run("cargo", ["build", "--locked", "--release", "--target", "wasm32-unknown-unknown", "-p", crate]);
   run(bindgen, ["--target", "web", "--no-typescript", "--remove-name-section", "--out-dir", "www/pkg",
     `target/wasm32-unknown-unknown/release/${crate}.wasm`]);
@@ -63,12 +58,12 @@ for (const crate of ["front", "runtime"]) {
 run("npm", ["ci", "--prefix", "jco/js", "--no-audit", "--no-fund"], { shell: windows });
 run(process.execPath, ["jco/js/build.mjs", "www/pkg/jco"]);
 
-// What compiled mods are kept by: they fit only the jco they were made with.
+// What compiled mods are kept by: they fit only the compiler they were made with.
 const [, rune] = readFileSync(join(root, "crates/rune/Cargo.toml"), "utf8").match(/^version = "(.*)"/m);
 const build = {
   rune,
   id: `${rune}-${id(["www/pkg/front_bg.wasm"])}`,
-  jco: `jco-${id([...files("www/pkg/jco/js"), ...files("www/pkg/jco/vendor")])}`,
+  jco: `jco-${id(["www/pkg/compiler_bg.wasm", "www/pkg/jco/js/host.js"])}`,
 };
 writeFileSync("www/pkg/build.js", `export default ${JSON.stringify(build, null, 2)};\n`);
 

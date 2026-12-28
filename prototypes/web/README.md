@@ -46,7 +46,7 @@ an rpak, serves it with the page at `http://127.0.0.1:7863`, on this machine onl
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `www/rune-web.js`, and `www/worker.js` with `front` (reads and checks the rpak) and `jco/js/compiler.js` |
+| `rune`, the front | `www/rune-web.js`, and `www/worker.js` with `front` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
 | `rune-rt` | `runtime`: Bevy and wasvy, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
@@ -67,12 +67,16 @@ a content security policy has to allow.
 crate and `jco/js/host.js`, in place of `wasvy_wasm`, which runs mods with wasmtime. They are
 written against the public API of `wasvy_runtime`, so that no crate has to be patched.
 
+`compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser. With
+the options it sets, it compiles mods to the same bytes as jco's npm package. From npm come only
+jco's implementation of WASI (`preview2-shim`), which mods import, and what bundles it.
+
 ## What it showed
 
 Measured on one Linux machine, in Chromium, with the picture drawn in software.
 
 - A mod runs in a browser and moves what Bevy draws, with WebGL 2.
-- Sizes, gzipped: runtime 7.3 MB, jco 2.2 MB (only fetched to compile a mod), front 0.2 MB.
+- Sizes, gzipped: runtime 7.3 MB, compiler 1.9 MB (only fetched to compile a mod), front 0.2 MB.
 - Starting the demo, served from the same machine: 0.8 s the first time, 0.4 s from OPFS.
 
 **Why jco.** The other way tried was wasmtime's interpreter, Pulley, inside the runtime. It needed

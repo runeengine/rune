@@ -1,4 +1,4 @@
-// Runs the mods that compiler.js compiled, for the runtime: ../src has the other half, `host`.
+// Runs the mods that ../../compiler compiled, for the runtime: ../src has the other half, `host`.
 //
 // The classes are the resources of the wasvy:ecs/app interface. A mod only gets handles of
 // them, so it cannot make up an entity or a query.
@@ -17,7 +17,7 @@ export function init(runtime) {
   host = runtime;
 }
 
-/** Loads what `compile` in compiler.js gave, and returns its id. */
+/** Loads what `compile` in ../../compiler gave, and returns its id. */
 export async function load(packed) {
   const files = unpack(packed);
   const js = URL.createObjectURL(new Blob([files.get("mod.js")], { type: "text/javascript" }));

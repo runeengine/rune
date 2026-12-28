@@ -1,7 +1,7 @@
 //! Runs wasvy mods with the browser's own wasm engine: a replacement for `wasvy_wasm`, which
 //! runs them with wasmtime.
 //!
-//! `js/compiler.js` turns a mod into JavaScript and core wasm with jco. `js/host.js` runs that
+//! `../compiler` turns a mod into JavaScript and core wasm with jco. `js/host.js` runs that
 //! and gives it wasvy's interface, for which it calls [`host::Host`] here.
 //!
 //! What mods can tell apart is kept as in `wasvy_wasm`, such as a new instance for each run of a
@@ -30,7 +30,7 @@ impl Plugin for JcoLoaderPlugin {
     }
 }
 
-/// Loads what `js/compiler.js` made of a mod. Anything else runs as part of the page.
+/// Loads what `../compiler` made of a mod. Anything else runs as part of the page.
 #[derive(TypePath)]
 struct JcoLoader;
 

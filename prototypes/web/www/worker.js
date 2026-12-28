@@ -107,9 +107,10 @@ async function readInfo(rpaks, id) {
 
 /** Loads the compiler only when there is something to compile: it is large. */
 async function compile(name, component) {
-  const { compile } = await import("./pkg/jco/js/compiler.js");
+  const { default: init, compile } = await import("./pkg/compiler.js");
+  await init();
   try {
-    return await compile(component);
+    return compile(component);
   } catch (e) {
     throw new Error(`mod \`${name}\` cannot be compiled: ${e?.message ?? e}`);
   }

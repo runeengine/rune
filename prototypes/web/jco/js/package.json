@@ -1,11 +1,10 @@
 {
   "name": "rune-web-jco",
-  "description": "Compiles mods, and runs them for the runtime",
+  "description": "Runs compiled mods for the runtime",
   "private": true,
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "dependencies": {
-    "@bytecodealliance/jco-transpile": "0.26.0",
     "@bytecodealliance/preview2-shim": "0.32.4"
   },
   "devDependencies": {
