@@ -65,9 +65,9 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     remove(pkg)?;
     // One at a time: built together, each would get the features the others turn on.
     for (package, name) in [
-        ("rune_rpak_web", "rpak"),
+        ("runeengine_rpak_web", "rpak"),
         ("compiler", "compiler"),
-        ("rune_runtime_web", "runtime"),
+        ("runeengine_runtime_web", "runtime"),
     ] {
         cargo([
             "build",
@@ -89,7 +89,7 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
             .generate(pkg.join(name))?;
     }
     copy(
-        Path::new("rune_rpak_web/js/worker.js"),
+        Path::new("rpak_web/js/worker.js"),
         &pkg.join("rpak/worker.js"),
     )?;
     let host = pkg.join("runtime/wasvy_jco/js");
@@ -136,7 +136,13 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         .args(["demo/hello_web", "--output", "www/hello_web.rpak"]);
     check(&mut pack)?;
 
-    cargo(["build", "--locked", "--release", "-p", "rune_web_server"])?;
+    cargo([
+        "build",
+        "--locked",
+        "--release",
+        "-p",
+        "runeengine_web_server",
+    ])?;
     let installed = toolchain.join("web");
     fs::create_dir_all(&installed)?;
     let server = format!("rune-web-server{}", std::env::consts::EXE_SUFFIX);

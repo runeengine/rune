@@ -1,5 +1,5 @@
 [package]
-name = "rune_web_server"
+name = "runeengine_web_server"
 description = "Serves a Rune project to a browser, for `rune run --web`"
 version.workspace = true
 edition.workspace = true

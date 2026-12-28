@@ -5985,40 +5985,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rune_rpak_web"
-version = "0.0.0"
-dependencies = [
- "js-sys",
- "runeengine_rpak",
- "semver",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "rune_runtime_web"
-version = "0.0.0"
-dependencies = [
- "bevy",
- "js-sys",
- "runeengine",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasvy_jco",
- "wasvy_runtime",
- "web-sys",
-]
-
-[[package]]
-name = "rune_web_server"
-version = "0.0.0"
-dependencies = [
- "runeengine_rmod",
- "runeengine_rpak",
- "runeengine_toolchain",
- "tiny_http",
-]
-
-[[package]]
 name = "runeengine"
 version = "0.0.3"
 dependencies = [
@@ -6069,12 +6035,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "runeengine_rpak_web"
+version = "0.0.0"
+dependencies = [
+ "js-sys",
+ "runeengine_rpak",
+ "semver",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "runeengine_runtime_web"
+version = "0.0.0"
+dependencies = [
+ "bevy",
+ "js-sys",
+ "runeengine",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasvy_jco",
+ "wasvy_runtime",
+ "web-sys",
+]
+
+[[package]]
 name = "runeengine_toolchain"
 version = "0.1.1"
 dependencies = [
  "semver",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "runeengine_web_server"
+version = "0.0.0"
+dependencies = [
+ "runeengine_rmod",
+ "runeengine_rpak",
+ "runeengine_toolchain",
+ "tiny_http",
 ]
 
 [[package]]

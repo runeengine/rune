@@ -1,5 +1,5 @@
 [package]
-name = "rune_rpak_web"
+name = "runeengine_rpak_web"
 description = "Reads and checks rpaks, in a browser"
 version.workspace = true
 edition.workspace = true

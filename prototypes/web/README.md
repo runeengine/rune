@@ -49,7 +49,7 @@ cargo run -p runeengine_cli -- +dev run --web path/to/project
 ```
 
 `rune` picks the toolchain and resolves the mods as for a window, then starts
-`web/rune-web-server` (`rune_web_server`) of the toolchain in place of `rune-rt`, by the same
+`web/rune-web-server` (`runeengine_web_server`) of the toolchain in place of `rune-rt`, by the same
 contract. That packs the project as an rpak, serves it with the page at `http://127.0.0.1:7863`, on
 this machine only, and opens it.
 
@@ -65,9 +65,9 @@ this machine only, and opens it.
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `www/rune-web.js`, and `rune_rpak_web/js/worker.js` with `rune_rpak_web` (reads and checks the rpak) and `compiler` |
+| `rune`, the front | `www/rune-web.js`, and `rpak_web/js/worker.js` with `runeengine_rpak_web` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
-| `rune-rt` | `rune_runtime_web`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
+| `rune-rt` | `runeengine_runtime_web`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
 
 1. The worker checks the rpak, with the `rpak` crate, and that the project and its mods work with
@@ -101,7 +101,7 @@ Measured on one Linux machine, in Chromium, with the picture drawn in software.
 
 - A mod runs in a browser and moves what Bevy draws, with WebGL 2.
 - Sizes, with `--dist` and brotli: runtime 3.8 MB (22.8 MB unpacked), compiler 1.3 MB (only
-  fetched to compile a mod), `rune_rpak_web` 0.1 MB. Without `--dist`, gzipped, the runtime is
+  fetched to compile a mod), `runeengine_rpak_web` 0.1 MB. Without `--dist`, gzipped, the runtime is
   7.3 MB (33.4 MB).
 - What made it smaller is LTO of all crates. `wasm-opt` did not help: on the runtime built without
   `--dist`, `-Os` and `-Oz` took minutes, and what they wrote was no smaller once compressed.

@@ -1,5 +1,5 @@
 [package]
-name = "rune_runtime_web"
+name = "runeengine_runtime_web"
 description = "Runs a prepared Rune project, in a browser"
 version.workspace = true
 edition.workspace = true
