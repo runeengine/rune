@@ -7,11 +7,13 @@ It is not the rpak app: choosing, downloading and isolating the games of others 
 page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh
-./build.sh           # build.cmd on Windows; the first build takes several minutes
+cargo run -p bundle  # builds it, which takes several minutes the first time
 node serve.mjs       # then open the address it prints: the demo
 node test.mjs        # in Chromium, with Playwright
 node bench.mjs       # the same: measures mods
 ```
+
+Building takes only Rust, with rustup. The scripts, for work on the prototype, take Node.js.
 
 ```js
 import { run } from "./rune-web.js";
@@ -26,7 +28,7 @@ root of the repository:
 
 ```sh
 cargo build -p runeengine_runtime --features dev
-prototypes/web/build.sh          # on Windows: prototypes\web\build.cmd
+cargo run --manifest-path prototypes/web/Cargo.toml -p bundle
 cargo run -p runeengine_cli -- toolchain link dev target/debug
 cargo run -p runeengine_cli -- +dev run --web path/to/project
 ```
@@ -68,8 +70,13 @@ crate and `jco/js/host.js`, in place of `wasvy_wasm`, which runs mods with wasmt
 written against the public API of `wasvy_runtime`, so that no crate has to be patched.
 
 `compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser. With
-the options it sets, it compiles mods to the same bytes as jco's npm package. From npm come only
-jco's implementation of WASI (`preview2-shim`), which mods import, and what bundles it.
+the options it sets, it compiles mods to the same bytes as jco's npm package.
+
+`jco/js/wasi.js` is the WASI (preview 2) mods import, mostly for their standard library. As
+natively, mods have no arguments, environment variables, files or HTTP. Unlike natively, their
+input is empty and they have no network: `std::net` returns errors. What a mod prints goes to the
+console, a line at a time. `std::thread::sleep` stops the whole page, as it stops the game
+natively.
 
 ## What it showed
 

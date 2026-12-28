@@ -1,6 +1,11 @@
 //! Mods that `bench.mjs` measures and `test.mjs` tests, one for each feature.
 
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::fmt::Debug;
+use std::io::{IsTerminal, Write};
+use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 wit_bindgen::generate!({
     inline: "
@@ -57,6 +62,9 @@ impl Guest for Bench {
     }
 
     fn spawn(commands: Commands) {
+        if cfg!(feature = "std") {
+            return use_std();
+        }
         println!("Hello from bench!");
         let transform = json!({
             "translation": [0.0, 0.0, 0.0],
@@ -140,6 +148,41 @@ fn setup_interface(app: App) {
     ]);
     check.after(&change);
     app.add_systems(&Schedule::Update, &[&check, &change]);
+}
+
+/// Uses what the standard library needs WASI for, and says what it got.
+fn use_std() {
+    let says = |what: &str, value: &dyn Debug| println!("std: {what} {value:?}");
+    print!("std: in ");
+    std::io::stdout().flush().unwrap();
+    println!("parts, \u{3042}");
+    eprintln!("std: {} {}", "to", "stderr");
+
+    says("args", &std::env::args().count());
+    says("vars", &std::env::vars().count());
+    says(
+        "stdin",
+        &std::io::stdin().read_line(&mut String::new()).ok(),
+    );
+    says("terminal", &std::io::stdout().is_terminal());
+
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    says("after 2026", &(since.as_secs() > 1_767_225_600));
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(20));
+    let slept = start.elapsed().as_millis();
+    says("slept", &(20..1000).contains(&slept));
+    // Its hasher is seeded at random.
+    says("map", &HashMap::from([(1, 2)])[&1]);
+
+    says("read", &std::fs::read("/file").is_err());
+    says("write", &std::fs::write("file", "data").is_err());
+    says("list", &std::fs::read_dir("/").is_err());
+    says("tcp", &TcpStream::connect("127.0.0.1:80").is_err());
+    says("udp", &UdpSocket::bind("127.0.0.1:0").is_err());
+    says("lookup", &("localhost", 80).to_socket_addrs().is_err());
+    print!("std: exits");
+    std::process::exit(3);
 }
 
 fn state(value: &str) -> (String, Vec<u8>) {

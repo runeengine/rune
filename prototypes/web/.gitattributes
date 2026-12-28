@@ -1,2 +1,0 @@
-# cmd reads scripts reliably only with these line endings.
-*.cmd text eol=crlf

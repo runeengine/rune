@@ -85,6 +85,39 @@ async function interfaceWorks(rpak) {
   await page.close();
 }
 
+/** Runs a mod that uses what the standard library needs WASI for. */
+async function stdWorks(rpak) {
+  const { page, log } = await open("");
+  await page.setInputFiles("input", rpak);
+  // Written without the end of a line, just before it exits.
+  await waitFor("the mod", () => log.some((l) => l.includes("std: exits")), log);
+  await waitFor("its exit", () => log.some((l) => l.includes("system `spawn` failed")), log);
+  const said = log.flatMap((l) => l.match(/std: .*/)?.[0] ?? []);
+  assert.deepEqual(said, [
+    "std: in parts, \u3042",
+    "std: to stderr",
+    "std: args 0",
+    "std: vars 0",
+    "std: stdin Some(0)",
+    "std: terminal false",
+    "std: after 2026 true",
+    "std: slept true",
+    "std: map 2",
+    ...["read", "write", "list", "tcp", "udp", "lookup"].map((what) => `std: ${what} true`),
+    "std: exits",
+  ]);
+  await page.close();
+}
+
+/** Runs a mod that imports what there is not. */
+async function unknownImportFails(rpak) {
+  const { page, log } = await open("");
+  await page.setInputFiles("input", renamed(rpak, "wasi:random/insecure-seed", "wasi:random/insecure-xxxx"));
+  const error = "mods cannot import wasi:random/insecure-xxxx here";
+  await waitFor("an error", () => log.some((l) => l.includes(error)), log);
+  await page.close();
+}
+
 /** Runs a copy of the demo with `rune run --web`, changes it and reloads the page. */
 async function runsFromTheCommandLine() {
   const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -157,6 +190,15 @@ async function runsFromTheCommandLine() {
   }
 }
 
+/** `archive` with `to` wherever it has `from`. */
+function renamed(archive, from, to) {
+  assert.equal(from.length, to.length);
+  const tar = gunzipSync(archive).toString("latin1");
+  assert.ok(tar.includes(from));
+  const buffer = gzipSync(Buffer.from(tar.replaceAll(from, to), "latin1"));
+  return { name: "renamed.rpak", mimeType: "", buffer };
+}
+
 /** `archive` with `from` replaced by `to`, of the same length, in the file at `path`. */
 function edited(archive, path, from, to) {
   assert.equal(from.length, to.length);
@@ -169,6 +211,7 @@ function edited(archive, path, from, to) {
 }
 
 const interfaceRpak = pack("interface");
+const stdRpak = readFileSync(pack("std"));
 try {
   const first = await runs();
   assert.deepEqual(first.prepared.cached, { files: false, mods: 0 });
@@ -183,6 +226,10 @@ try {
 
   await interfaceWorks(interfaceRpak);
   console.log("interface: works");
+
+  await stdWorks({ name: "std.rpak", mimeType: "", buffer: stdRpak });
+  await unknownImportFails(stdRpak);
+  console.log("std: works");
 
   await runsFromTheCommandLine();
   console.log("rune run --web: works");

@@ -3,7 +3,7 @@
 // The classes are the resources of the wasvy:ecs/app interface. A mod only gets handles of
 // them, so it cannot make up an entity or a query.
 
-import { WASIShim } from "@bytecodealliance/preview2-shim/instantiation";
+import { flush, wasi } from "./wasi.js";
 
 /** `Host` in ../src/host.rs. */
 let host;
@@ -45,6 +45,8 @@ export function setup(id) {
     instance(id).setup(new App());
   } catch (e) {
     error = message(e);
+  } finally {
+    flush();
   }
   const systems = declared;
   declared = undefined;
@@ -62,6 +64,8 @@ export function run(id, system, params) {
     exports[name](...Array.from(params, (id) => (id < 0 ? new Commands() : new Query(id))));
   } catch (e) {
     throw new Error(message(e));
+  } finally {
+    flush();
   }
 }
 
@@ -213,15 +217,8 @@ class Serialize {
   }
 }
 
-const imports = {
-  // As wasvy gives mods natively: no files, environment or network.
-  ...Object.fromEntries(
-    Object.entries(
-      new WASIShim({
-        sandbox: { preopens: {}, env: {}, args: [], enableNetwork: false },
-      }).getImportObject(),
-    ).filter(([name]) => !name.startsWith("wasi:http/")),
-  ),
+const interfaces = {
+  ...wasi,
   "wasvy:ecs/app": {
     App,
     Commands,
@@ -234,3 +231,11 @@ const imports = {
     System,
   },
 };
+
+/** What mods import. One that needs anything else cannot run, as natively. */
+const imports = new Proxy(interfaces, {
+  get(interfaces, name) {
+    if (Object.hasOwn(interfaces, name)) return interfaces[name];
+    throw new Error(`mods cannot import ${String(name)} here`);
+  },
+});

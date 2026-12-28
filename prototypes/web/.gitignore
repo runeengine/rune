@@ -2,5 +2,4 @@
 /www/pkg
 /demo/*/target
 *.rpak
-/jco/js/node_modules
 /bench/target
