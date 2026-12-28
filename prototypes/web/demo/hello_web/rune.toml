@@ -2,7 +2,7 @@
 name = "hello_web"
 version = "0.1.0"
 description = "Text that turns, moved by a mod: run in a browser by the prototype"
-rune = "0.0.3"
+rune = ">=0.0.1"
 
 [mods]
 spinner = { path = "mods/spinner" }

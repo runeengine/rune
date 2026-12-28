@@ -1,7 +1,7 @@
 # Running an rpak in a browser (prototype)
 
 What `rune run <file>.rpak` is natively, in a web page: it takes one rpak and runs it. It
-tests whether this can work at all, and is not part of Rune's workspace, releases or CI.
+tests whether this can work at all, and is not part of Rune's workspace or releases.
 
 It is not the rpak app: choosing, downloading and isolating the games of others is up to the
 page that uses it. As with `rune run`, the rpak is trusted.
@@ -26,7 +26,9 @@ that are too large: Chromium keeps the runtime compressed, but not the 33 MB of 
 `--dist`. Keep the directories of the build before when putting up a new one: pages that are open
 still ask for them.
 
-Building takes only Rust, with rustup. The scripts, for work on the prototype, take Node.js.
+Building takes only Rust, with rustup. The scripts, for work on the prototype, take Node.js, and to
+test and measure, Playwright: `npm ci`, then `npx playwright install chromium`. CI builds and tests
+it too (`.github/workflows/web.yml`), but without `--dist`.
 
 ```js
 import { run } from "./rune-web.js";

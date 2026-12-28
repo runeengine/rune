@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "What the scripts of the prototype need, to test and measure it",
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

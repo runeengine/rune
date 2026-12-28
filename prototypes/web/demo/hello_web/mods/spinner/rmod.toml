@@ -5,4 +5,4 @@ description = "Spawns text and turns it every frame"
 entry = "spinner.wasm"
 
 [compat]
-rune = "0.0.3"
+rune = ">=0.0.1"

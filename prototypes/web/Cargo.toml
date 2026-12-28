@@ -1,4 +1,4 @@
-# A prototype, apart from Rune's workspace: it is not part of its releases or CI.
+# A prototype, apart from Rune's workspace: it is not part of its releases.
 [workspace]
 resolver = "3"
 members = ["bundle", "compiler", "front", "jco", "runtime", "server"]

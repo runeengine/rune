@@ -154,7 +154,7 @@ const repository = fileURLToPath(new URL("../..", import.meta.url));
 /** Starts `rune run --web` with `path`, and returns it with the address it says. */
 async function runWeb(path, home) {
   // In a process group, which Ctrl+C would end as a whole.
-  const rune = spawn(join(repository, "target/debug/rune"), ["+0.0.3", "run", "--web", "--offline", path], {
+  const rune = spawn(join(repository, "target/debug/rune"), [`+${build.rune}`, "run", "--web", "--offline", path], {
     detached: true,
     env: { ...process.env, RUNE_HOME: home, RUNE_WEB_OPEN: "0" },
     stdio: ["ignore", "pipe", "inherit"],
@@ -173,19 +173,19 @@ async function runsFromTheCommandLine() {
   const dir = mkdtempSync(join(tmpdir(), "rune-web-"));
   let rune;
   try {
-    const toolchain = join(dir, "home/toolchains/0.0.3");
+    const toolchain = join(dir, "home/toolchains", build.rune);
     mkdirSync(toolchain, { recursive: true });
     writeFileSync(join(toolchain, "toolchain.toml"),
-      'version = "0.0.3"\ncontracts = [1]\nexecutable = "rune-rt"\n');
+      `version = "${build.rune}"\ncontracts = [1]\nexecutable = "rune-rt"\n`);
     symlinkSync(join(repository, "target/debug/web"), join(toolchain, "web"));
     const project = join(dir, "project");
     cpSync(new URL("demo/hello_web", import.meta.url), project, { recursive: true });
     // As natively, the toolchain that is named runs it whatever it asks for.
     const manifest = join(project, "rune.toml");
-    const toml = readFileSync(manifest, "utf8").replace('rune = "0.0.3"', 'rune = "0.0.2"');
+    const toml = readFileSync(manifest, "utf8").replace('rune = ">=0.0.1"', 'rune = ">=9.0.1"');
     writeFileSync(manifest, toml);
     const rmod = join(project, "mods/spinner/rmod.toml");
-    writeFileSync(rmod, readFileSync(rmod, "utf8").replace('rune = "0.0.3"', 'rune = "0.0.2"'));
+    writeFileSync(rmod, readFileSync(rmod, "utf8").replace('rune = ">=0.0.1"', 'rune = ">=9.0.1"'));
 
     let address;
     [rune, address] = await runWeb(project, join(dir, "home"));
@@ -303,8 +303,8 @@ try {
   const rpak = readFileSync(new URL("www/hello_web.rpak", import.meta.url));
   await fails(Buffer.from("not an rpak"), /invalid rpak archive/);
   await fails(
-    edited(rpak, "rune.toml", 'rune = "0.0.3"', 'rune = "0.0.2"'),
-    /needs Rune `\^0\.0\.2`, but this runtime is 0\.0\.3/,
+    edited(rpak, "rune.toml", 'rune = ">=0.0.1"', 'rune = ">=9.0.1"'),
+    /needs Rune `>=9\.0\.1`, but this runtime is \d/,
   );
   // Only what the compiler here made may reach the runtime, never compiled code from an rpak.
   await fails(
