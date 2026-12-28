@@ -156,7 +156,9 @@ fn use_std() {
     print!("std: in ");
     std::io::stdout().flush().unwrap();
     println!("parts, \u{3042}");
-    eprintln!("std: {} {}", "to", "stderr");
+    // Written in more than one part.
+    let to = "stderr";
+    eprintln!("std: to {to}");
 
     says("args", &std::env::args().count());
     says("vars", &std::env::vars().count());
