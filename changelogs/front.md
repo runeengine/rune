@@ -16,6 +16,7 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   without it.
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
+- `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
 ### Removed
 

@@ -36,6 +36,8 @@ When Cargo or another package manager installed it, this removes nothing, and sa
 does. Otherwise it also asks whether to delete the runtimes, mods and registry tokens in `~/.rune`;
 answer `n`, or pass `--keep-data`, to keep them.
 
+To see what it would remove first, without removing anything, add `--dry-run`.
+
 ## A runtime
 
 Runtimes are downloaded ready to run, and their signature is checked:
