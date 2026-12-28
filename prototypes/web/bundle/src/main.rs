@@ -64,7 +64,11 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     let pkg = Path::new("www/pkg");
     remove(pkg)?;
     // One at a time: built together, each would get the features the others turn on.
-    for name in ["front", "compiler", "runtime"] {
+    for (package, name) in [
+        ("front", "front"),
+        ("compiler", "compiler"),
+        ("rune_runtime_web", "runtime"),
+    ] {
         cargo([
             "build",
             "--locked",
@@ -73,10 +77,11 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
             "--target",
             BROWSER,
             "-p",
-            name,
+            package,
         ])?;
         Bindgen::new()
-            .input_path(format!("target/{BROWSER}/{profile}/{name}.wasm"))
+            .input_path(format!("target/{BROWSER}/{profile}/{package}.wasm"))
+            .out_name(name)
             .web(true)?
             .typescript(false)
             .remove_name_section(true)
@@ -131,10 +136,10 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         .args(["demo/hello_web", "--output", "www/hello_web.rpak"]);
     check(&mut pack)?;
 
-    cargo(["build", "--locked", "--release", "-p", "rune-rt-web"])?;
+    cargo(["build", "--locked", "--release", "-p", "rune_web_server"])?;
     let installed = toolchain.join("web");
     fs::create_dir_all(&installed)?;
-    let server = format!("rune-rt-web{}", std::env::consts::EXE_SUFFIX);
+    let server = format!("rune-web-server{}", std::env::consts::EXE_SUFFIX);
     copy(
         &Path::new("target/release").join(&server),
         &installed.join(&server),

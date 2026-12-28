@@ -38,7 +38,7 @@ impl Setup {
             "version = \"0.0.3\"\ncontracts = [1]\nexecutable = \"rune-rt\"\n",
         )
         .unwrap();
-        for executable in ["rune-rt", "web/rune-rt-web"] {
+        for executable in ["rune-rt", "web/rune-web-server"] {
             let path = toolchain.join(executable);
             fs::write(&path, RUNTIME).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -112,7 +112,10 @@ fn runs_unpacked_with_the_mods_it_bundles() {
     let output = setup.run(&rpak, &["--web"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("web/rune-rt-web --contract 1"), "{stdout}");
+    assert!(
+        stdout.contains("web/rune-web-server --contract 1"),
+        "{stdout}"
+    );
     assert_eq!(setup.unpacked(), std::slice::from_ref(&dir));
     assert!(dir.join("kept").is_file());
 }

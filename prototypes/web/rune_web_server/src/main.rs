@@ -1,4 +1,4 @@
-//! `rune-rt-web`: what `rune run --web` starts, in place of `rune-rt` and by the same contract
+//! `rune-web-server`: what `rune run --web` starts, in place of `rune-rt` and by the same contract
 //! (see [`rune_toolchain::Launch`]).
 //!
 //! It serves the page that runs rpaks (`www`, next to this executable) and the project as an
@@ -28,9 +28,9 @@ fn main() -> ExitCode {
     let launch = match Launch::parse(std::env::args_os().skip(1)) {
         Ok((_contract, launch)) => launch,
         Err(e) => {
-            eprintln!("rune-rt-web: {e}");
+            eprintln!("rune-web-server: {e}");
             eprintln!(
-                "rune-rt-web is started by the `rune` command; use `rune run --web` instead."
+                "rune-web-server is started by the `rune` command; use `rune run --web` instead."
             );
             return ExitCode::from(EXIT_USAGE);
         }

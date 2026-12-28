@@ -1,7 +1,7 @@
 # A prototype, apart from Rune's workspace: it is not part of its releases.
 [workspace]
 resolver = "3"
-members = ["bundle", "compiler", "front", "runtime", "server", "wasvy_web"]
+members = ["bundle", "compiler", "front", "rune_runtime_web", "rune_web_server", "wasvy_web"]
 exclude = ["bench", "demo"]
 
 [workspace.package]

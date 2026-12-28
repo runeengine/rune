@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// The executable that runs projects in a browser, in the toolchain directories that have it. It
+/// The executable that serves projects to a browser, in the toolchain directories that have it. It
 /// is started by the same contract as the runtime (see [`Launch`]).
-const WEB_RUNTIME: &str = "web/rune-rt-web";
+const WEB_SERVER: &str = "web/rune-web-server";
 
 /// The toolchains under the Rune home directory.
 fn toolchains() -> Result<Toolchains, scribe::Error> {
@@ -323,7 +323,7 @@ fn pick_named(toolchains: &Toolchains, toolchain: &Override) -> Result<Option<To
 /// The project's mods are resolved first, downloading missing ones, and given to the runtime
 /// (see [`crate::mods`]); with `bundled`, for an unpacked rpak, they are the ones in it. `offline`
 /// skips looking for a newer release and downloading mods.
-/// `web` starts the toolchain's [`WEB_RUNTIME`] instead of its runtime.
+/// `web` starts the toolchain's [`WEB_SERVER`] instead of its runtime.
 pub fn run(
     toolchain: Option<&Override>,
     launch: &Launch,
@@ -385,7 +385,7 @@ pub fn run(
     };
     let mut picked = picked;
     if web {
-        let executable = format!("{WEB_RUNTIME}{}", std::env::consts::EXE_SUFFIX);
+        let executable = format!("{WEB_SERVER}{}", std::env::consts::EXE_SUFFIX);
         picked.executable = picked.dir.join(executable);
         if !picked.executable.is_file() {
             eprintln!(

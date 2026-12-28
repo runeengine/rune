@@ -5995,7 +5995,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "rune-rt-web"
+name = "rune_runtime_web"
+version = "0.0.0"
+dependencies = [
+ "bevy",
+ "js-sys",
+ "runeengine",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasvy_runtime",
+ "wasvy_web",
+ "web-sys",
+]
+
+[[package]]
+name = "rune_web_server"
 version = "0.0.0"
 dependencies = [
  "runeengine_rmod",
@@ -6061,20 +6075,6 @@ dependencies = [
  "semver",
  "serde",
  "toml",
-]
-
-[[package]]
-name = "runtime"
-version = "0.0.0"
-dependencies = [
- "bevy",
- "js-sys",
- "runeengine",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasvy_runtime",
- "wasvy_web",
- "web-sys",
 ]
 
 [[package]]

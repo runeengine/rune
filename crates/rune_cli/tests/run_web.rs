@@ -36,11 +36,11 @@ fn run(dir: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn starts_the_web_runtime_by_the_contract() {
+fn starts_the_web_server_by_the_contract() {
     let dir = setup();
     let web = dir.path().join("home/toolchains/0.0.3/web");
     fs::create_dir(&web).unwrap();
-    let script = web.join("rune-rt-web");
+    let script = web.join("rune-web-server");
     fs::write(&script, "#!/bin/sh\necho \"started: $*\"\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
 

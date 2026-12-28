@@ -270,9 +270,9 @@ nothing of rpaks:
 
 ### In a browser
 
-A prototype, in no release yet: `rune run --web` starts `web/rune-rt-web` in the toolchain
-directory in place of the runtime, by the same contract. It serves the project to a browser, with
-a build of the runtime for it (see [`prototypes/web`](../../prototypes/web)).
+A prototype, in no release yet: `rune run --web` starts `web/rune-web-server` in the
+toolchain directory in place of the runtime, by the same contract. It serves the project to a
+browser, with a build of the runtime for it (see [`prototypes/web`](../../prototypes/web)).
 
 - **In the toolchain, not the front**: the browser's runtime is as much of one version as the
   native one, and so is the rpak format between the two. The front only learns the option.

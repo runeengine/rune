@@ -34,7 +34,7 @@ and the binary is `rune`.
     unpacked to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, once, and runs with the mods it
     bundles: neither the mod store nor a registry is used. The directory is kept until
     `rune rpak` removes it.
-  - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-rt-web`,
+  - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-web-server`,
     which no release does yet (see
     [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
