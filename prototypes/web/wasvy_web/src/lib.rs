@@ -19,14 +19,13 @@ use js_sys::Uint8Array;
 use std::sync::Arc;
 use wasvy_runtime::asset::ModAsset;
 
-/// Adds the loader of mods for [`wasvy_runtime`].
+/// Adds the loader of mods for [`wasvy_runtime`], whose plugin has to be added first.
 pub struct WebLoaderPlugin;
 
 impl Plugin for WebLoaderPlugin {
     fn build(&self, app: &mut App) {
         js::init(host::Host);
-        app.init_asset::<ModAsset>()
-            .register_asset_loader(WebLoader);
+        app.register_asset_loader(WebLoader);
     }
 }
 

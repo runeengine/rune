@@ -26,7 +26,6 @@ const MODS_DIR: &str = "mods";
 /// compiler of this same build: anything else is unsafe to load.
 #[wasm_bindgen]
 pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError> {
-    console_error_panic_hook::set_once();
     let assets = files::parse(assets)?;
     let mods = files::parse(mods)?;
     let sources = mods.iter().map(|(name, _)| mod_source(name)).collect();

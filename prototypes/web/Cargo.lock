@@ -6068,7 +6068,6 @@ name = "runtime"
 version = "0.0.0"
 dependencies = [
  "bevy",
- "console_error_panic_hook",
  "js-sys",
  "runeengine",
  "wasm-bindgen",
@@ -7701,7 +7700,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "bevy",
- "error-collection",
  "js-sys",
  "serde",
  "serde_json",
