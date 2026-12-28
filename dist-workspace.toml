@@ -37,10 +37,13 @@ github-attestations = true
 # Refuses a tag no maintainer signed. Not in `plan-jobs`: when one of those fails, the builds are
 # skipped, which the job that publishes takes for a success.
 local-artifacts-jobs = ["./cli-check"]
+# Once published, gives the new version to dist.runeengine.org/install.sh and install.ps1.
+post-announce-jobs = ["./cli-redirects"]
 github-build-setup = "../cli-build-setup.yml"
 
 [dist.github-custom-job-permissions]
 "cli-check" = { contents = "read", actions = "read" }
+"cli-redirects" = { contents = "read" }
 
 # The same oldest systems as the runtime's builds (release.yml).
 [dist.github-custom-runners]
