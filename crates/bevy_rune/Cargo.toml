@@ -17,10 +17,14 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
 bevy = { workspace = true, features = ["bevy_asset"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 wasvy.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { workspace = true, features = ["bevy_asset"] }
+bevy = { workspace = true, features = ["web", "webgl2"] }
+# Not `wasvy`, which always turns on its devtools: a server.
+wasvy_runtime.workspace = true
 
 [features]
 default = []

@@ -35,6 +35,8 @@ bevy = { version = "0.20.1", default-features = false }
 log = "0.4.35"
 # Without `devtools` (a remote control server, see bevy_rune's `dev` feature).
 wasvy = { version = "0.0.11", default-features = false, features = ["serde_json", "wasm"] }
+# What `wasvy` is made of, without wasmtime: for the web (see bevy_rune).
+wasvy_runtime = { version = "0.0.11", default-features = false, features = ["serde_json"] }
 
 # Formats and data
 base64 = "0.23.1"

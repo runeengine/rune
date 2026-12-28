@@ -6,21 +6,19 @@
 mod files;
 mod timing;
 
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
-use bevy::asset::{AssetMetaCheck, AssetPlugin};
 use bevy::prelude::*;
+use bevy_rune::{ModSource, RunePlugin};
 use files::FilesReader;
 use jco::JcoLoaderPlugin;
 use js_sys::Array;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
-use wasvy_runtime::plugin::ModRuntimePlugin;
-use wasvy_runtime::prelude::Mods;
+use web_sys::File;
 
-/// Asset source the mods are loaded from.
-const MODS_SOURCE: &str = "mods";
-
-#[derive(Resource)]
-struct ModNames(Vec<String>);
+/// The assets directory, and that of mods, as `FilesReader` knows them.
+const ASSETS_DIR: &str = "assets";
+const MODS_DIR: &str = "mods";
 
 /// Starts the project in the canvas `canvas` (a CSS selector), and returns while it runs.
 ///
@@ -32,52 +30,33 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
     console_error_panic_hook::set_once();
     let assets = files::parse(assets)?;
     let mods = files::parse(mods)?;
-    let names = mods.iter().map(|(name, _)| name.clone()).collect();
-    let mods = mods
+    let sources = mods.iter().map(|(name, _)| mod_source(name)).collect();
+    let mods = mods.into_iter().map(|(name, file)| {
+        let source = mod_source(&name);
+        (source.dir.join(source.entry), file)
+    });
+    let assets = assets
         .into_iter()
-        .map(|(name, file)| (mod_file(&name), file))
-        .collect();
-    let assets = FilesReader::new(assets);
-    let mods = FilesReader::new(mods);
+        .map(|(path, file)| (Path::new(ASSETS_DIR).join(path), file));
+    let files: HashMap<PathBuf, File> = assets.chain(mods).collect();
+    let reader = FilesReader::new(files);
 
+    let plugin = RunePlugin::builder()
+        .canvas(canvas)
+        .asset_dir(ASSETS_DIR.into())
+        .mods(sources)
+        .dir_reader(move |dir| Box::new(reader.of(dir)))
+        .build();
     App::new()
-        // Before `AssetPlugin`, which builds the sources.
-        .register_asset_source(
-            AssetSourceId::Default,
-            AssetSourceBuilder::new(move || Box::new(assets)),
-        )
-        .register_asset_source(
-            AssetSourceId::from(MODS_SOURCE),
-            AssetSourceBuilder::new(move || Box::new(mods)),
-        )
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    meta_check: AssetMetaCheck::Never,
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        canvas: Some(canvas),
-                        fit_canvas_to_parent: true,
-                        ..default()
-                    }),
-                    ..default()
-                }),
-        )
-        .add_plugins((ModRuntimePlugin::default(), JcoLoaderPlugin, timing::plugin))
-        .insert_resource(ModNames(names))
-        .add_systems(Startup, load_mods)
+        .add_plugins((plugin, JcoLoaderPlugin, timing::plugin))
         .run();
     Ok(())
 }
 
-fn mod_file(name: &str) -> String {
-    format!("{name}.wasm")
-}
-
-fn load_mods(names: Res<ModNames>, mut mods: Mods) {
-    for name in &names.0 {
-        mods.load(format!("{MODS_SOURCE}://{}", mod_file(name)));
+fn mod_source(name: &str) -> ModSource {
+    ModSource {
+        name: name.to_owned(),
+        dir: Path::new(MODS_DIR).join(name),
+        entry: "mod.wasm".into(),
     }
 }

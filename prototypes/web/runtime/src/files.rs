@@ -2,34 +2,37 @@
 
 use bevy::asset::io::{AssetReader, AssetReaderError, PathStream, Reader, VecReader};
 use js_sys::{Array, Uint8Array};
-use std::cell::RefCell;
+use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::File;
 
 thread_local! {
-    /// The files of every reader. They cannot be in the reader, which has to be `Send`.
-    static FILES: RefCell<Vec<HashMap<String, File>>> = const { RefCell::new(Vec::new()) };
+    /// The files by path. They cannot be in the reader, which has to be `Send`.
+    static FILES: OnceCell<HashMap<PathBuf, File>> = const { OnceCell::new() };
 }
 
-/// An asset source of `File`s by path. Nothing is read before it is asked for.
-#[derive(Clone, Copy)]
-pub struct FilesReader(usize);
+/// Reads the `File`s in a directory. Nothing is read before it is asked for.
+pub struct FilesReader(PathBuf);
 
 impl FilesReader {
-    pub fn new(files: Vec<(String, File)>) -> Self {
-        FILES.with_borrow_mut(|all| {
-            all.push(files.into_iter().collect());
-            Self(all.len() - 1)
-        })
+    /// A reader of all `files`, of which a page can have only one set.
+    pub fn new(files: HashMap<PathBuf, File>) -> Self {
+        FILES.with(|all| all.set(files).expect("a page starts one project"));
+        Self(PathBuf::new())
+    }
+
+    /// The reader of the directory `dir` in this one.
+    pub fn of(&self, dir: &Path) -> Self {
+        Self(self.0.join(dir))
     }
 
     async fn bytes(&self, path: &Path) -> Result<Vec<u8>, AssetReaderError> {
-        let name = path.to_string_lossy();
+        let name = path.display();
         let file = FILES
-            .with_borrow(|all| all[self.0].get(name.as_ref()).cloned())
+            .with(|all| all.get()?.get(&self.0.join(path)).cloned())
             .ok_or_else(|| AssetReaderError::NotFound(path.to_owned()))?;
         let buffer = JsFuture::from(file.array_buffer()).await.map_err(|e| {
             AssetReaderError::Io(std::io::Error::other(format!("{name}: {e:?}")).into())

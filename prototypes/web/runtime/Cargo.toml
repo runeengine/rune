@@ -10,30 +10,15 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-# What `bevy_rune` turns on with `render` and `image_formats`, for the web.
 bevy = { workspace = true, features = [
-    "bevy_asset",
-    "bevy_camera",
-    "bevy_core_pipeline",
+    # Missing natively, where the demo runs but draws nothing. They belong in `bevy_rune`.
     "bevy_log",
-    "bevy_render",
-    "bevy_sprite",
-    "bevy_sprite_render",
-    "bevy_text",
-    "bevy_window",
-    "bevy_winit",
-    "bmp",
     "default_font",
-    "gif",
-    "jpeg",
-    "png",
     # Lets mods use the components of Bevy, by registering their types.
     "reflect_auto_register",
     "serialize",
-    "web",
-    "webgl2",
-    "webp",
 ] }
+bevy_rune = { path = "../../../crates/bevy_rune", features = ["image_formats", "render"] }
 console_error_panic_hook = "0.1"
 jco.workspace = true
 js-sys.workspace = true

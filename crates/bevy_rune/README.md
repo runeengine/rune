@@ -19,6 +19,17 @@ let plugin = RunePlugin::builder()
     .build();
 ```
 
+## In a browser
+
+It builds for `wasm32-unknown-unknown` too, with WebGL 2. Three things differ there:
+
+- Mods have no wasmtime to run in: it adds wasvy's runtime only, and the app adds a plugin that
+  loads mods, such as the `jco` crate of
+  [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web).
+- There is no file system: `RunePluginBuilder::dir_reader` gives the readers of the assets
+  directory and of each mod's. It works natively as well.
+- `RunePluginBuilder::canvas` says which canvas to draw in (with `render`).
+
 ## Features
 
 None are on by default; `bevy_asset` is always on.
