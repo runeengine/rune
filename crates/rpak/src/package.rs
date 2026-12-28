@@ -1,6 +1,7 @@
 //! Building and reading rpak archives.
 
-use crate::Error;
+use crate::ignore_file::read_assets;
+use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
 use rune_manifest::{LOCK_FILE_NAME, Lockfile, MANIFEST_FILE_NAME, Manifest};
@@ -85,11 +86,12 @@ impl Package {
     }
 
     /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
-    /// assets, and `mods`, its resolved mods.
+    /// assets, and `mods`, its resolved mods. Also returns the assets that are left out (see
+    /// [`IGNORE_FILE_NAME`]), sorted by path.
     pub fn from_project_dir(
         dir: impl AsRef<Path>,
         mods: impl IntoIterator<Item = rmod::Package>,
-    ) -> Result<Self, Error> {
+    ) -> Result<(Self, Vec<Excluded>), Error> {
         let dir = dir.as_ref();
         let read = |name| {
             let path = dir.join(name);
@@ -100,12 +102,9 @@ impl Package {
             Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
             lock => Some(lock?),
         };
-        let mut assets = BTreeMap::new();
-        let assets_dir = dir.join(ASSETS_DIR);
-        if assets_dir.is_dir() {
-            read_assets(&assets_dir, "", &mut assets)?;
-        }
-        Self::new(manifest_toml, lock_toml, mods, assets)
+        let (assets, excluded) = read_assets(dir)?;
+        let package = Self::new(manifest_toml, lock_toml, mods, assets)?;
+        Ok((package, excluded))
     }
 
     /// Reads an rpak archive, checking that it holds a valid `rune.toml`, the mods it
@@ -192,7 +191,8 @@ impl Package {
     }
 
     /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
-    /// out as in an archive: a project directory with its mods in [`MODS_DIR`].
+    /// out as in an archive: a project directory with its mods in [`MODS_DIR`]. An
+    /// [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
     pub fn unpack(&self, dir: impl AsRef<Path>) -> Result<(), Error> {
         let dir = dir.as_ref();
         let error = |path: &Path, source| Error::Io {
@@ -212,7 +212,12 @@ impl Package {
                 .and_then(|mut file| file.write_all(data))
                 .map_err(|e| error(&path, e))?;
         }
-        Ok(())
+        let ignore = dir.join(IGNORE_FILE_NAME);
+        std::fs::write(
+            &ignore,
+            "# Unpacked from an rpak: everything is part of it.\n!*\n",
+        )
+        .map_err(|e| error(&ignore, e))
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -395,28 +400,4 @@ impl<R: Read> Read for LimitedReader<'_, R> {
         self.remaining -= n as u64;
         Ok(n)
     }
-}
-
-/// Adds the files in `dir` and below to `assets`, by their path after `prefix`.
-fn read_assets(
-    dir: &Path,
-    prefix: &str,
-    assets: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<(), Error> {
-    let error = |path: &Path, source| Error::Io {
-        path: path.to_owned(),
-        source,
-    };
-    for entry in std::fs::read_dir(dir).map_err(|e| error(dir, e))? {
-        let path = entry.map_err(|e| error(dir, e))?.path();
-        let name = path.file_name().and_then(|name| name.to_str());
-        let name = name.ok_or_else(|| error(&path, io::Error::other("the name is not UTF-8")))?;
-        if path.is_dir() {
-            read_assets(&path, &format!("{prefix}{name}/"), assets)?;
-        } else {
-            let data = std::fs::read(&path).map_err(|e| error(&path, e))?;
-            assets.insert(format!("{prefix}{name}"), data);
-        }
-    }
-    Ok(())
 }

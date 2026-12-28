@@ -55,7 +55,10 @@ fn serve(launch: &Launch) -> Result<(), Box<dyn Error>> {
     let mut files = HashMap::new();
     list(&www, "/", &mut files)?;
     // Here rather than in the page, if it cannot be packed.
-    pack(launch)?;
+    let (_, excluded) = pack(launch)?;
+    if excluded > 0 {
+        println!("Left out of assets, as `rune pack` does: {excluded} file(s)");
+    }
 
     let server = Server::http((Ipv4Addr::LOCALHOST, PORT))
         .or_else(|_| Server::http((Ipv4Addr::LOCALHOST, 0)))
@@ -91,7 +94,7 @@ fn respond(
     let path = request.url().split('?').next().unwrap_or_default();
     if path.strip_prefix('/') == Some(RPAK) {
         return match pack(launch) {
-            Ok(archive) => request.respond(
+            Ok((archive, _)) => request.respond(
                 Response::from_data(archive).with_header(header("Cache-Control", "no-store")),
             ),
             Err(e) => {
@@ -121,8 +124,8 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name, value).expect("the headers here are ASCII")
 }
 
-/// The project as an rpak, with the mods the front resolved.
-fn pack(launch: &Launch) -> Result<Vec<u8>, Box<dyn Error>> {
+/// The project as an rpak, with the mods the front resolved, and how many assets are left out.
+fn pack(launch: &Launch) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
     let list = match &launch.mods {
         Some(path) => ModList::read(path)?,
         None => ModList::default(),
@@ -132,7 +135,8 @@ fn pack(launch: &Launch) -> Result<Vec<u8>, Box<dyn Error>> {
         .into_iter()
         .map(|module| rmod::Package::from_mod_dir(module.dir))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Package::from_project_dir(&launch.project_dir, mods)?.to_archive())
+    let (package, excluded) = Package::from_project_dir(&launch.project_dir, mods)?;
+    Ok((package.to_archive(), excluded.len()))
 }
 
 /// Adds the files in `dir` to `files`, by their path in the page's address after `prefix`.

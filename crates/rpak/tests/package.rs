@@ -2,6 +2,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use rpak::{Error, Limits, Package};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const PROJECT: &str = r#"
 [project]
@@ -163,7 +164,7 @@ fn a_project_directory_is_packed_with_its_assets_and_lock() {
     std::fs::write(dir.path().join("assets/img/a.png"), "png").unwrap();
     // Not part of a package.
     std::fs::write(dir.path().join("notes.txt"), "notes").unwrap();
-    let from_dir = || Package::from_project_dir(dir.path(), mods());
+    let from_dir = || Package::from_project_dir(dir.path(), mods()).map(|(package, _)| package);
     assert_eq!(from_dir().unwrap(), package());
 
     let lock = lock(module("physics", "1.2.3", "").content_hash());
@@ -188,10 +189,107 @@ fn a_package_is_unpacked_as_a_project_directory() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(
-        Package::from_project_dir(&unpacked, mods).unwrap(),
+        Package::from_project_dir(&unpacked, mods).unwrap().0,
         package()
     );
 
     // Not into a directory that has something else.
     package().unpack(&unpacked).unwrap_err();
+}
+
+/// The assets packed of a project that has `files` in its assets directory and `ignore` as its
+/// `.rpakignore`, and those left out.
+fn pack_assets(files: &[&str], ignore: Option<&str>) -> Result<(Vec<String>, Vec<String>), Error> {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &Path, data: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
+    };
+    let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
+    write(&dir.path().join("rune.toml"), project);
+    for file in files {
+        write(&dir.path().join("assets").join(file), "data");
+    }
+    if let Some(ignore) = ignore {
+        write(&dir.path().join(".rpakignore"), ignore);
+    }
+    let (package, excluded) = Package::from_project_dir(dir.path(), [])?;
+    assert!(excluded.iter().all(|file| file.size == 4));
+    let packed = package
+        .files()
+        .into_keys()
+        .filter(|path| path != "rune.toml");
+    Ok((
+        packed.collect(),
+        excluded.into_iter().map(|file| file.path).collect(),
+    ))
+}
+
+#[test]
+fn hidden_and_system_files_are_left_out() {
+    let files = ["a.png", ".env", ".git/config", "img/Thumbs.db", "img/b.png"];
+    let (packed, excluded) = pack_assets(&files, None).unwrap();
+    assert_eq!(packed, ["assets/a.png", "assets/img/b.png"]);
+    assert_eq!(
+        excluded,
+        ["assets/.env", "assets/.git/config", "assets/img/Thumbs.db"]
+    );
+}
+
+#[test]
+fn rpakignore_works_as_gitignore() {
+    let files = [
+        ".keep",
+        "a.png",
+        "a.psd",
+        "logo.psd",
+        "raw/a.wav",
+        "raw/keep.wav",
+        "sound/raw/b.wav",
+        "notes.txt",
+        "sound/notes.txt",
+    ];
+    let ignore = "\u{feff}*.psd\r\n!logo.psd\r\n\n# Sources\n/assets/raw/\n!keep.wav\n!.keep\n/assets/*.txt\n";
+    let (packed, excluded) = pack_assets(&files, Some(ignore)).unwrap();
+    assert_eq!(
+        packed,
+        [
+            "assets/.keep",
+            "assets/a.png",
+            "assets/logo.psd",
+            "assets/sound/notes.txt",
+            "assets/sound/raw/b.wav",
+        ]
+    );
+    // `keep.wav` too: its directory is left out as a whole.
+    assert_eq!(
+        excluded,
+        [
+            "assets/a.psd",
+            "assets/notes.txt",
+            "assets/raw/a.wav",
+            "assets/raw/keep.wav",
+        ]
+    );
+
+    let (packed, excluded) = pack_assets(&["a", "b/c"], Some("assets/\n")).unwrap();
+    assert!(packed.is_empty());
+    assert_eq!(excluded, ["assets/a", "assets/b/c"]);
+
+    let error = pack_assets(&[], Some("*.psd\n[z-a]\n")).unwrap_err();
+    assert!(error.to_string().contains(".rpakignore: line 2"), "{error}");
+}
+
+#[test]
+fn an_unpacked_package_packs_the_same_with_what_was_taken_back() {
+    let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
+    let assets = [".hidden", ".dir/Thumbs.db", "a.psd"];
+    let assets = assets.map(|path| (path.to_owned(), b"data".to_vec()));
+    let package = Package::new(project.to_owned(), None, [], assets.into()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let unpacked = dir.path().join("rpak");
+    package.unpack(&unpacked).unwrap();
+    let (again, excluded) = Package::from_project_dir(&unpacked, []).unwrap();
+    assert_eq!(again, package);
+    assert!(excluded.is_empty());
 }

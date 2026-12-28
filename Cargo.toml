@@ -39,6 +39,7 @@ wasvy = { version = "0.0.11", default-features = false, features = ["serde_json"
 # Formats and data
 base64 = "0.23.1"
 flate2 = "1.1.11"
+ignore = "0.4"
 jiff = "1.1.1"
 minisign = "0.11.0"
 minisign-verify = "0.3.2"

@@ -15,6 +15,7 @@ name = "rpak"
 
 [dependencies]
 flate2.workspace = true
+ignore.workspace = true
 rmod.workspace = true
 rune_manifest.workspace = true
 tar.workspace = true

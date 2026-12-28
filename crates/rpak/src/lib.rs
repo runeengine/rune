@@ -10,12 +10,25 @@
 //! [`Package::from_project_dir`] and [`Package::unpack`] use files. The format is a draft and
 //! will change.
 
+mod ignore_file;
 mod package;
 
 pub use package::{ARCHIVE_EXTENSION, ASSETS_DIR, Limits, MODS_DIR, Package};
 
 use std::fmt;
 use std::path::PathBuf;
+
+/// File of a project directory that says which assets are left out of its rpak, as `.gitignore`
+/// does for Git. Hidden files, `Thumbs.db` and `desktop.ini` are, unless it takes them back (`!`).
+pub const IGNORE_FILE_NAME: &str = ".rpakignore";
+
+/// A file left out of a package (see [`IGNORE_FILE_NAME`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Excluded {
+    /// Its path in the project directory, with components joined with `/`.
+    pub path: String,
+    pub size: u64,
+}
 
 /// Error returned when a package cannot be built or read.
 #[derive(Debug)]
@@ -25,6 +38,8 @@ pub enum Error {
         path: PathBuf,
         source: std::io::Error,
     },
+    /// The project's `.rpakignore` is invalid.
+    Ignore(String),
     /// The package's `rune.toml` is invalid.
     Manifest(rune_manifest::Error),
     /// The package's `rune.lock` is invalid.
@@ -43,6 +58,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::Ignore(message) => write!(f, "{IGNORE_FILE_NAME}: {message}"),
             Self::Manifest(source) => source.fmt(f),
             Self::Lockfile(source) => source.fmt(f),
             Self::Mod { name, source } => write!(f, "mod `{name}`: {source}"),

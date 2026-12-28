@@ -10,6 +10,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
   now.
+- `.rpakignore`, written as a `.gitignore`, leaves assets out of an rpak. Hidden files are left out
+  without it.
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
 

@@ -95,6 +95,22 @@ fn a_project_is_packed_with_its_mods_and_assets() {
 }
 
 #[test]
+fn it_says_what_is_left_out() {
+    let project = Project::new("game", "0.3");
+    project.write("game/.rpakignore", "*.psd\n");
+    project.write("game/assets/img/a.psd", "layers");
+    let output = project.pack(&["game", "--debug"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("left out of assets: 1 file (6 B)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("assets/img/a.psd"), "{stdout}");
+    let package = read(&project.path("game-0.1.0.rpak"));
+    assert!(!package.files().keys().any(|path| path.ends_with(".psd")));
+}
+
+#[test]
 fn a_project_that_could_not_run_is_not_packed() {
     let project = Project::new("game", "0.2");
     assert_fails(&project.pack(&["game"]), "ui");

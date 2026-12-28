@@ -68,16 +68,36 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
     toolchain::run(toolchain, &launch, bundled, args.offline, args.web)
 }
 
+/// `bytes`, to be read.
+fn size(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
+    match bytes as f64 / 1000.0 {
+        kb if kb < 1000.0 => format!("{kb:.1} kB"),
+        kb => format!("{:.1} MB", kb / 1000.0),
+    }
+}
+
 fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
     let project_dir = args.path.as_deref().unwrap_or(Path::new("."));
     match rpak::pack(project_dir, args.output.as_deref(), args.offline) {
-        Ok((path, size)) => {
+        Ok(packed) => {
             if !global.quiet {
-                let size = match size as f64 / 1000.0 {
-                    kb if kb < 1000.0 => format!("{kb:.1} kB"),
-                    kb => format!("{:.1} MB", kb / 1000.0),
-                };
-                println!("packed {} ({size})", path.display());
+                println!("packed {} ({})", packed.path.display(), size(packed.size));
+                if !packed.excluded.is_empty() {
+                    let total = packed.excluded.iter().map(|file| file.size).sum();
+                    let files = match packed.excluded.len() {
+                        1 => "1 file".to_owned(),
+                        n => format!("{n} files"),
+                    };
+                    println!("left out of assets: {files} ({})", size(total));
+                }
+            }
+            if global.debug > 0 {
+                for file in &packed.excluded {
+                    println!("  {} ({})", file.path, size(file.size));
+                }
             }
             ExitCode::SUCCESS
         }

@@ -39,6 +39,7 @@ an rpak, serves it with the page at `http://127.0.0.1:7863`, on this machine onl
 
 - Reloading the page packs the project again, so it shows changed assets and rebuilt mods. Mods
   added to `rune.toml` need `rune run --web` again.
+- Assets that `rune pack` leaves out (`.rpakignore`, hidden files) are missing here too.
 - It runs until Ctrl+C, whether or not a page is open.
 - When the port is taken it uses any other, where the browser has no compiled mods kept.
 - `RUNE_WEB_OPEN=0` leaves opening the page to you.

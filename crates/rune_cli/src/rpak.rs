@@ -1,7 +1,7 @@
 //! Making an rpak of a project, and running one: it is unpacked once under the Rune home, by the hash of the archive, and then
 //! run as a project directory whose mods are those it bundles.
 
-use rpak::{ARCHIVE_EXTENSION, Limits, MODS_DIR, Package};
+use rpak::{ARCHIVE_EXTENSION, Excluded, Limits, MODS_DIR, Package};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
@@ -15,14 +15,17 @@ pub fn is_rpak(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case(ARCHIVE_EXTENSION))
 }
 
+/// An rpak that was made.
+pub struct Packed {
+    pub path: PathBuf,
+    pub size: u64,
+    /// The assets left out of it.
+    pub excluded: Vec<Excluded>,
+}
+
 /// Packs the project in `project_dir`, with its mods resolved as `rune run` does, into the file
 /// `output`: by default, named after the project and its version, in the current directory.
-/// Returns its path and size.
-pub fn pack(
-    project_dir: &Path,
-    output: Option<&Path>,
-    offline: bool,
-) -> Result<(PathBuf, usize), String> {
+pub fn pack(project_dir: &Path, output: Option<&Path>, offline: bool) -> Result<Packed, String> {
     if let Some(output) = output.filter(|output| !is_rpak(output)) {
         return Err(format!(
             "{} does not end in .{ARCHIVE_EXTENSION}, which `rune run` knows rpaks by",
@@ -38,7 +41,8 @@ pub fn pack(
         .map(|module| rmod::Package::from_mod_dir(module.dir))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    let package = Package::from_project_dir(&project_dir, mods).map_err(|e| e.to_string())?;
+    let (package, excluded) =
+        Package::from_project_dir(&project_dir, mods).map_err(|e| e.to_string())?;
     let archive = package.to_archive();
     // As `rune run` will: it may be too large.
     Package::from_archive(&archive, Limits::default()).map_err(|e| e.to_string())?;
@@ -56,7 +60,11 @@ pub fn pack(
     };
     std::fs::write(&output, &archive)
         .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
-    Ok((output, archive.len()))
+    Ok(Packed {
+        path: output,
+        size: archive.len() as u64,
+        excluded,
+    })
 }
 
 /// The file name of an rpak. Project names can have any character, file names cannot.

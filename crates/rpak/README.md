@@ -35,6 +35,26 @@ assets/...                     the project's assets
 
 `Package::from_project_dir` packs a project directory and its mods, resolved by the caller.
 
+### `.rpakignore`
+
+Everything in `assets` is packed, but for what `.rpakignore`, next to `rune.toml`, leaves out. It
+is written as a `.gitignore`, with paths from the project directory:
+
+```gitignore
+# What assets are made from
+*.psd
+/assets/raw/
+# Hidden files are left out unless they are taken back
+!/assets/.keep
+```
+
+- Hidden files (`.*`), `Thumbs.db` and `desktop.ini` are left out without it.
+- `.gitignore` is not read: assets that are built, and so not in Git, belong in the rpak.
+- It only applies to `assets`: nothing else of a project is packed but `rune.toml`, `rune.lock`
+  and mods. It is not packed itself.
+- `rune run <project dir>` reads the directory as it is, so a file that is left out by mistake is
+  only missed by the rpak: run that before sharing it.
+
 ## Status
 
 - Implemented, as a draft that will change: building, reading and checking archives in memory.
