@@ -50,13 +50,16 @@ node jco/js/build.mjs www/pkg/jco
 # What compiled mods are kept by: they fit only the compiler and runtime they were made with.
 rune=$(sed -n 's/^version = "\(.*\)"/\1/p' $root/crates/rune/Cargo.toml | head -n 1)
 id() { cat "$@" | sha256sum | cut -c 1-16; }
+front_id=$(id www/pkg/front_bg.wasm)
+jco_id=$(id www/pkg/jco/js/*.js www/pkg/jco/vendor/*.wasm)
+pulley_id=$(id www/pkg/compiler_bg.wasm www/pkg/runtime_pulley_bg.wasm)
 cat > www/pkg/build.js << EOF
 export default {
   rune: "$rune",
-  id: "$rune-$(id www/pkg/front_bg.wasm)",
+  id: "$rune-$front_id",
   backends: {
-    jco: "jco-$(id www/pkg/jco/js/*.js www/pkg/jco/vendor/*.wasm)",
-    pulley: "pulley-$(id www/pkg/compiler_bg.wasm www/pkg/runtime_pulley_bg.wasm)",
+    jco: "jco-$jco_id",
+    pulley: "pulley-$pulley_id",
   },
 };
 EOF

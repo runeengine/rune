@@ -1,10 +1,10 @@
 // Bundles the backend's JavaScript: node build.mjs <directory>
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const out = process.argv[2];
+const out = resolve(process.argv[2]);
 rmSync(out, { recursive: true, force: true });
 await build({
   absWorkingDir: fileURLToPath(new URL(".", import.meta.url)),
