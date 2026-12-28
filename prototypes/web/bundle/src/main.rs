@@ -81,22 +81,30 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
             .typescript(false)
             .remove_name_section(true)
             .omit_default_module_path(false)
-            .generate(pkg)?;
+            .generate(pkg.join(name))?;
     }
-    let host = pkg.join("jco/js");
+    copy(
+        Path::new("front/js/worker.js"),
+        &pkg.join("front/worker.js"),
+    )?;
+    let host = pkg.join("runtime/jco/js");
     fs::create_dir_all(&host)?;
     for name in ["host.js", "wasi.js"] {
         copy(&Path::new("jco/js").join(name), &host.join(name))?;
     }
 
     let rune = version(&root.join("crates/rune/Cargo.toml"))?;
-    let front = id(&[pkg.join("front_bg.wasm")])?;
     // What compiled mods are kept by: they fit only the compiler they were made with.
-    let jco = id(&[pkg.join("compiler_bg.wasm"), host.join("host.js")])?;
+    let jco = id(&[pkg.join("compiler/compiler_bg.wasm"), host.join("host.js")])?;
+    let front = name_by_contents(pkg, "front")?;
+    let compiler = name_by_contents(pkg, "compiler")?;
+    let runtime = name_by_contents(pkg, "runtime")?;
     fs::write(
         pkg.join("build.js"),
         format!(
-            "export default {{ rune: \"{rune}\", id: \"{rune}-{front}\", jco: \"jco-{jco}\" }};\n"
+            "export default {{\n  rune: \"{rune}\",\n  id: \"{rune}-{front}\",\n  \
+             jco: \"jco-{jco}\",\n  front: \"{front}\",\n  compiler: \"{compiler}\",\n  \
+             runtime: \"{runtime}\",\n}};\n"
         ),
     )?;
 
@@ -135,7 +143,7 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     let www = installed.join("www");
     remove(&www)?;
     copy_dir(pkg, &www.join("pkg"))?;
-    for name in ["index.html", "rune-web.js", "worker.js"] {
+    for name in ["index.html", "rune-web.js"] {
         copy(&Path::new("www").join(name), &www.join(name))?;
     }
     println!("installed {}", installed.display());
@@ -175,6 +183,16 @@ fn version(manifest: &Path) -> Result<String> {
     Ok(version
         .ok_or_else(|| at(manifest, "no version"))?
         .to_owned())
+}
+
+/// Renames the directory `name` in `pkg` to `<name>-<hash of what is in it>`, and returns that. What
+/// is at such a path never changes, so browsers can keep it without asking again.
+fn name_by_contents(pkg: &Path, name: &str) -> Result<String> {
+    let dir = pkg.join(name);
+    // Every file of a build has a name of its own, so the contents in order are enough.
+    let named = format!("{name}-{}", id(&files(&dir)?)?);
+    fs::rename(&dir, pkg.join(&named)).map_err(|e| at(&dir, e))?;
+    Ok(named)
 }
 
 /// Tells apart what was built from other files.

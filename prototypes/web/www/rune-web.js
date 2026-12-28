@@ -5,6 +5,8 @@
 //
 // The rpak is trusted, as by `rune run`. A page that runs those of others has to isolate them.
 
+import build from "./pkg/build.js";
+
 /**
  * Checks the rpak, keeps it and its compiled mods in the page's private file system (OPFS), and
  * returns what `start` needs.
@@ -25,13 +27,13 @@ export async function prepare(rpak, { development = false } = {}) {
     }
     rpak = await response.blob();
   }
-  const worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL(`pkg/${build.front}/worker.js`, import.meta.url), { type: "module" });
   try {
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) =>
         data.error === undefined ? resolve(data.prepared) : reject(new Error(data.error));
       worker.onerror = (e) => reject(new Error(e.message || "the worker did not start"));
-      worker.postMessage({ rpak, development });
+      worker.postMessage({ build, rpak, development });
     });
   } finally {
     worker.terminate();
@@ -40,7 +42,7 @@ export async function prepare(rpak, { development = false } = {}) {
 
 /** Starts a prepared project in the canvas `canvas` matches. A page can start one only. */
 export async function start(prepared, { canvas }) {
-  const runtime = await import("./pkg/runtime.js");
+  const runtime = await import(`./pkg/${build.runtime}/runtime.js`);
   await runtime.default();
   runtime.start(canvas, prepared.assets, prepared.mods);
   return runtime;

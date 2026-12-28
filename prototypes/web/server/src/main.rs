@@ -113,11 +113,22 @@ fn respond(
         Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     };
+    let cache = if is_named_by_contents(path) {
+        "max-age=31536000, immutable"
+    } else {
+        // Another version of Rune may be at this address the next time.
+        "no-store"
+    };
     let response = Response::from_file(File::open(file)?)
         .with_header(header("Content-Type", kind))
-        // Another version of Rune may be at this address the next time.
-        .with_header(header("Cache-Control", "no-store"));
+        .with_header(header("Cache-Control", cache));
     request.respond(response)
+}
+
+/// Whether what is at `path` never changes: the directories in `pkg` are named by their contents.
+fn is_named_by_contents(path: &str) -> bool {
+    path.strip_prefix("/pkg/")
+        .is_some_and(|path| path.contains('/'))
 }
 
 fn header(name: &str, value: &str) -> Header {

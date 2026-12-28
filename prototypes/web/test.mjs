@@ -12,11 +12,19 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { pack } from "./bench/pack.mjs";
 import { serve } from "./serve.mjs";
+import build from "./www/pkg/build.js";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const note = readFileSync(new URL("demo/hello_web/assets/note.txt", import.meta.url), "utf8");
 const server = await serve(0);
 const url = `http://localhost:${server.address().port}/`;
+/** Whether it was built with `--dist`. */
+const compressed = existsSync(
+  new URL(`www/pkg/${build.runtime}/runtime_bg.wasm.br`, import.meta.url),
+);
+/** The paths browsers asked for. */
+let asked = [];
+server.on("request", (request) => asked.push(request.url));
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
 
@@ -112,7 +120,12 @@ async function stdWorks(rpak) {
 
 /** Compares what the browser gets, compressed, with the files: those of `bundle --dist`. */
 async function compressedFilesMatch() {
-  const names = ["runtime_bg.wasm", "compiler_bg.wasm", "front_bg.wasm", "runtime.js"];
+  const names = [
+    `${build.runtime}/runtime_bg.wasm`,
+    `${build.runtime}/runtime.js`,
+    `${build.compiler}/compiler_bg.wasm`,
+    `${build.front}/front_bg.wasm`,
+  ];
   const { page } = await open("");
   for (const name of names) {
     const file = readFileSync(new URL(`www/pkg/${name}`, import.meta.url));
@@ -183,6 +196,13 @@ async function runsFromTheCommandLine() {
 
     writeFileSync(join(project, "assets/note.txt"), "changed");
     const second = await runs(address, "changed");
+    const sizes = await second.page.evaluate(() =>
+      performance
+        .getEntriesByType("resource")
+        .filter((entry) => entry.name.endsWith("/runtime.js"))
+        .map((entry) => [entry.transferSize, entry.decodedBodySize > 0]),
+    );
+    assert.deepEqual(sizes, [[0, true]], "it was downloaded again");
     assert.deepEqual(second.prepared.cached, { files: false, mods: 1 });
     const kept = await second.page.evaluate(async () => {
       const root = await navigator.storage.getDirectory();
@@ -253,12 +273,19 @@ try {
   if (process.argv[2]) await first.page.screenshot({ path: process.argv[2] });
   await first.page.close();
 
+  const runtime = `/pkg/${build.runtime}/runtime_bg.wasm`;
+  assert.ok(asked.includes(runtime), asked.join("\n"));
+  asked = [];
   const second = await runs();
+  // Of the build, only which one it is. The runtime is too large for the browser to keep unless it
+  // is compressed.
+  const again = compressed ? ["/pkg/build.js"] : ["/pkg/build.js", runtime];
+  assert.deepEqual(asked.filter((path) => path.startsWith("/pkg/")).sort(), again);
   assert.deepEqual(second.prepared.cached, { files: true, mods: 1 });
   console.log(`second run: ready in ${second.prepared.seconds} s, from OPFS`);
   await second.page.close();
 
-  if (existsSync(new URL("www/pkg/runtime_bg.wasm.br", import.meta.url))) {
+  if (compressed) {
     await compressedFilesMatch();
     console.log("compressed files: match");
   }

@@ -6,13 +6,17 @@
 //   rune/rpaks/<sha256 of the rpak>/...       its files, laid out as in the archive
 //   rune/compiled/<jco>  /<content hash>      each mod, compiled by this build of jco
 
-import initFront, { open } from "./pkg/front.js";
-import build from "./pkg/build.js";
+import initFront, { open } from "./front.js";
+
+/** What `www/pkg/build.js` says. The page passes it on, so that both use the same build. */
+let build;
 
 /** Written last: a directory without it was left half written. */
 const DONE = ".prepared.json";
 
-self.onmessage = async ({ data: { rpak, development } }) => {
+self.onmessage = async ({ data }) => {
+  const { rpak, development } = data;
+  build = data.build;
   try {
     self.postMessage({ prepared: await prepare(rpak, development) });
   } catch (e) {
@@ -107,7 +111,7 @@ async function readInfo(rpaks, id) {
 
 /** Loads the compiler only when there is something to compile: it is large. */
 async function compile(name, component) {
-  const { default: init, compile } = await import("./pkg/compiler.js");
+  const { default: init, compile } = await import(`../${build.compiler}/compiler.js`);
   await init();
   try {
     return compile(component);

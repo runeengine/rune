@@ -19,6 +19,9 @@ export function serve(port) {
       const compressed = brotli && (await readFile(`${file}.br`).catch(() => undefined));
       const data = compressed || (await readFile(file));
       if (compressed) response.setHeader("content-encoding", "br");
+      // The directories in `pkg` are named by their contents; the rest is asked for every time.
+      const kept = /^\/pkg\/[^/]+\//.test(path);
+      response.setHeader("cache-control", kept ? "public, max-age=31536000, immutable" : "no-cache");
       response.setHeader("vary", "accept-encoding");
       response.setHeader("content-type", types[extname(path)] ?? "application/octet-stream");
       response.end(data);

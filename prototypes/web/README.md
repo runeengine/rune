@@ -14,9 +14,17 @@ node bench.mjs       # the same: measures mods
 ```
 
 `cargo run -p bundle -- --dist` builds what a site should serve: smaller, but it takes minutes
-longer. It also puts each file in `www/pkg` there compressed with brotli, as `<file>.br`. A site has to
-send that with `Content-Encoding: br` and the `Content-Type` of the file itself (`application/wasm`),
-as `serve.mjs` does.
+longer. It also puts each file in `www/pkg` there compressed with brotli, as `<file>.br`. A site has
+to send that with `Content-Encoding: br` and the `Content-Type` of the file itself
+(`application/wasm`), as `serve.mjs` does.
+
+What is built is kept by browsers, so that it is downloaded once. `front-<hash>`, `compiler-<hash>`
+and `runtime-<hash>` in `www/pkg` are named by their contents: a site sends what is in them with
+`Cache-Control: public, max-age=31536000, immutable`, and the rest (`index.html`, `rune-web.js` and
+`pkg/build.js`, which says what the others are called) with `no-cache`. Browsers do not keep files
+that are too large: Chromium keeps the runtime compressed, but not the 33 MB of a build without
+`--dist`. Keep the directories of the build before when putting up a new one: pages that are open
+still ask for them.
 
 Building takes only Rust, with rustup. The scripts, for work on the prototype, take Node.js.
 
@@ -54,7 +62,7 @@ an rpak, serves it with the page at `http://127.0.0.1:7863`, on this machine onl
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `www/rune-web.js`, and `www/worker.js` with `front` (reads and checks the rpak) and `compiler` |
+| `rune`, the front | `www/rune-web.js`, and `front/js/worker.js` with `front` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
 | `rune-rt` | `runtime`: Bevy and wasvy, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
