@@ -1,0 +1,18 @@
+[package]
+name = "jco"
+description = "Runs wasvy mods with the browser's own wasm engine, compiled by jco"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+bevy = { workspace = true, features = ["bevy_asset", "bevy_log", "reflect_functions", "serialize"] }
+error-collection = "1"
+js-sys.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+wasvy_runtime.workspace = true

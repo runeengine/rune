@@ -4,7 +4,7 @@
 // OPFS, of the page's origin:
 //
 //   rune/rpaks/<sha256 of the rpak>/...       its files, laid out as in the archive
-//   rune/compiled/<build>/<content hash>      each mod, compiled for this build of the runtime
+//   rune/compiled/<build>/<content hash>      each mod, compiled by this build of a backend
 
 import initFront, { open } from "./pkg/front.js";
 import build from "./pkg/build.js";
@@ -12,15 +12,16 @@ import build from "./pkg/build.js";
 /** Written last: a directory without it was left half written. */
 const DONE = ".prepared.json";
 
-self.onmessage = async ({ data: rpak }) => {
+self.onmessage = async ({ data: { rpak, backend } }) => {
   try {
-    self.postMessage({ prepared: await prepare(rpak) });
+    self.postMessage({ prepared: await prepare(rpak, backend) });
   } catch (e) {
     self.postMessage({ error: e?.message ?? String(e) });
   }
 };
 
-async function prepare(rpak) {
+async function prepare(rpak, backend) {
+  if (!Object.hasOwn(compilers, backend)) throw new Error(`there is no backend \`${backend}\``);
   const archive = new Uint8Array(await rpak.arrayBuffer());
   const id = hex(await crypto.subtle.digest("SHA-256", archive));
   const root = await (
@@ -29,12 +30,12 @@ async function prepare(rpak) {
   // Two tabs preparing the same files would fail on each other's open ones.
   return navigator.locks.request("rune-prepare", async () => {
     const rpaks = await directory(root, ["rpaks"]);
-    const compiled = await directory(root, ["compiled", build.id]);
+    const compiled = await directory(root, ["compiled", build.backends[backend]]);
 
     let info = await readInfo(rpaks, id);
     const cached = { files: info !== undefined, mods: 0 };
     let project;
-    // The checks depend on the runtime, so files kept by another build are checked again.
+    // The checks depend on the version, so files kept by another build are checked again.
     if (info?.build !== build.id) {
       project = await openRpak(archive);
       info = await unpack(rpaks, id, project);
@@ -48,7 +49,7 @@ async function prepare(rpak) {
       } else {
         project ??= await openRpak(archive);
         const { component } = project.mods.find((module) => module.hash === hash);
-        await writeFile(compiled, [hash], await compile(name, component));
+        await writeFile(compiled, [hash], await compile(backend, name, component));
         file = await readFile(compiled, [hash]);
       }
       mods.push([name, file]);
@@ -59,7 +60,7 @@ async function prepare(rpak) {
     for (const path of info.assets) {
       assets.push([path, await readFile(dir, ["assets", ...path.split("/")])]);
     }
-    return { name: info.name, assets, mods, cached };
+    return { name: info.name, backend, assets, mods, cached };
   });
 }
 
@@ -89,12 +90,23 @@ async function readInfo(rpaks, id) {
   return file && JSON.parse(await file.text());
 }
 
-/** Loads the compiler only when there is something to compile: it is large. */
-async function compile(name, component) {
-  const compiler = await import("./pkg/compiler.js");
-  await compiler.default();
+/** Loads the compilers only when there is something to compile: they are large. */
+const compilers = {
+  async jco() {
+    const { compile } = await import("./pkg/jco/js/compiler.js");
+    return compile;
+  },
+  async pulley() {
+    const compiler = await import("./pkg/compiler.js");
+    await compiler.default();
+    return compiler.compile;
+  },
+};
+
+async function compile(backend, name, component) {
+  const compile = await compilers[backend]();
   try {
-    return compiler.compile(component);
+    return await compile(component);
   } catch (e) {
     throw new Error(`mod \`${name}\` cannot be compiled: ${e?.message ?? e}`);
   }

@@ -1,0 +1,14 @@
+{
+  "name": "rune-web-jco",
+  "description": "The JavaScript of the jco backend: compiles mods, and runs them for the runtime",
+  "private": true,
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "dependencies": {
+    "@bytecodealliance/jco-transpile": "0.26.0",
+    "@bytecodealliance/preview2-shim": "0.32.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

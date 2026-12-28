@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the prototype: the wasm modules and glue in www/pkg, and the demo's rpak.
-# Needs rustup, curl and patch. Run it again after a change; `node serve.mjs` serves www.
+# Needs rustup, Node.js, curl and patch. Run it again after a change; `node serve.mjs` serves www.
 set -euo pipefail
 cd "$(dirname "$0")"
 root=../..
@@ -34,16 +34,32 @@ fi
 
 # One at a time: built together, the runtime would get the compiler's features, and the
 # compiler with them.
-for crate in front compiler runtime; do
-  cargo build --locked --release --target wasm32-unknown-unknown -p "$crate"
-  "$bindgen" --target web --no-typescript --remove-name-section --out-dir www/pkg \
-    "target/wasm32-unknown-unknown/release/$crate.wasm"
-done
+module() { # <crate> <name> [option of cargo]...
+  cargo build --locked --release --target wasm32-unknown-unknown -p "$1" "${@:3}"
+  "$bindgen" --target web --no-typescript --remove-name-section --out-dir www/pkg --out-name "$2" \
+    "target/wasm32-unknown-unknown/release/$1.wasm"
+}
+module front front
+module compiler compiler
+module runtime runtime_pulley --features pulley
+module runtime runtime_jco --features jco
+
+npm ci --prefix jco/js --no-audit --no-fund
+node jco/js/build.mjs www/pkg/jco
 
 # What compiled mods are kept by: they fit only the compiler and runtime they were made with.
 rune=$(sed -n 's/^version = "\(.*\)"/\1/p' $root/crates/rune/Cargo.toml | head -n 1)
-id=$(cat www/pkg/compiler_bg.wasm www/pkg/runtime_bg.wasm | sha256sum | cut -c 1-16)
-echo "export default { rune: \"$rune\", id: \"$rune-$id\" };" > www/pkg/build.js
+id() { cat "$@" | sha256sum | cut -c 1-16; }
+cat > www/pkg/build.js << EOF
+export default {
+  rune: "$rune",
+  id: "$rune-$(id www/pkg/front_bg.wasm)",
+  backends: {
+    jco: "jco-$(id www/pkg/jco/js/*.js www/pkg/jco/vendor/*.wasm)",
+    pulley: "pulley-$(id www/pkg/compiler_bg.wasm www/pkg/runtime_pulley_bg.wasm)",
+  },
+};
+EOF
 
 cargo build --locked --release --target wasm32-wasip2 --manifest-path demo/spinner/Cargo.toml
 cp demo/spinner/target/wasm32-wasip2/release/spinner.wasm demo/hello_web/mods/spinner/

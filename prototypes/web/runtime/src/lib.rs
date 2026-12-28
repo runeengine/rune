@@ -4,6 +4,7 @@
 //! gives it the project's files, which it reads as they are needed, and its compiled mods.
 
 mod files;
+mod timing;
 
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{AssetMetaCheck, AssetPlugin};
@@ -13,7 +14,6 @@ use js_sys::Array;
 use wasm_bindgen::prelude::*;
 use wasvy_runtime::plugin::ModRuntimePlugin;
 use wasvy_runtime::prelude::Mods;
-use wasvy_wasm::WasmLoaderPlugin;
 
 /// Asset source the mods are loaded from.
 const MODS_SOURCE: &str = "mods";
@@ -25,7 +25,7 @@ struct ModNames(Vec<String>);
 ///
 /// `assets` holds a `[path, File]` for each asset, by its path in the assets directory, and
 /// `mods` a `[name, File]` for each mod, in the order they are loaded, compiled by the
-/// `compiler` of this same build: anything else is unsafe to load.
+/// compiler of this same build: anything else is unsafe to load.
 #[wasm_bindgen]
 pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError> {
     console_error_panic_hook::set_once();
@@ -38,8 +38,7 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
         .collect();
     let assets = FilesReader::new(assets);
     let mods = FilesReader::new(mods);
-    let wasm = WasmLoaderPlugin::with_config(&engine::config())
-        .map_err(|e| JsError::new(&format!("{e:#}")))?;
+    let loader = loader()?;
 
     App::new()
         // Before `AssetPlugin`, which builds the sources.
@@ -66,11 +65,24 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
                     ..default()
                 }),
         )
-        .add_plugins((ModRuntimePlugin::default(), wasm))
+        .add_plugins((ModRuntimePlugin::default(), loader, timing::plugin))
         .insert_resource(ModNames(names))
         .add_systems(Startup, load_mods)
         .run();
     Ok(())
+}
+
+/// Runs mods as bytecode, with an interpreter that is part of the runtime.
+#[cfg(feature = "pulley")]
+fn loader() -> Result<impl Plugin, JsError> {
+    wasvy_wasm::WasmLoaderPlugin::with_config(&engine::config())
+        .map_err(|e| JsError::new(&format!("{e:#}")))
+}
+
+/// Runs mods with the browser's own wasm engine.
+#[cfg(feature = "jco")]
+fn loader() -> Result<impl Plugin, JsError> {
+    Ok(jco::JcoLoaderPlugin)
 }
 
 fn mod_file(name: &str) -> String {

@@ -1,8 +1,8 @@
 # A prototype, apart from Rune's workspace: it builds with patched copies of wasmtime and wasvy
-# (see setup.sh), which must not reach the native builds.
+# (see build.sh), which must not reach the native builds.
 [workspace]
 resolver = "3"
-members = ["compiler", "engine", "front", "runtime"]
+members = ["compiler", "engine", "front", "jco", "runtime"]
 exclude = ["demo", "vendor"]
 
 [workspace.package]
@@ -14,11 +14,15 @@ publish = false
 [workspace.dependencies]
 engine = { path = "engine" }
 bevy = { version = "=0.20.1", default-features = false }
+jco = { path = "jco" }
 js-sys = "0.3"
-# The version setup.sh installs the command of.
+# The version build.sh installs the command of.
 wasm-bindgen = "=0.2.131"
 wasm-bindgen-futures = "0.4"
 wasmtime = { version = "=50.0.5", default-features = false, features = ["component-model", "runtime", "std"] }
+# Without the `wasvy` crate over them, which always turns on devtools: a server.
+wasvy_runtime = { version = "=0.0.11", default-features = false, features = ["serde_json"] }
+wasvy_wasm = "=0.0.11"
 
 [patch.crates-io]
 wasmtime = { path = "vendor/wasmtime" }

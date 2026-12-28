@@ -9,6 +9,11 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# What runs the mods: one of them.
+jco = ["dep:jco"]
+pulley = ["dep:engine", "dep:wasvy_wasm"]
+
 [dependencies]
 # What `bevy_rune` turns on with `render` and `image_formats`, for the web.
 bevy = { workspace = true, features = [
@@ -35,11 +40,11 @@ bevy = { workspace = true, features = [
     "webp",
 ] }
 console_error_panic_hook = "0.1"
-engine.workspace = true
+engine = { workspace = true, optional = true }
+jco = { workspace = true, optional = true }
 js-sys.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
-# Without the `wasvy` crate over them, which always turns on devtools: a server.
-wasvy_runtime = { version = "=0.0.11", default-features = false, features = ["serde_json"] }
-wasvy_wasm = "=0.0.11"
-web-sys = { version = "0.3", features = ["Blob", "File"] }
+wasvy_runtime.workspace = true
+wasvy_wasm = { workspace = true, optional = true }
+web-sys = { version = "0.3", features = ["Blob", "File", "Performance", "Window"] }
