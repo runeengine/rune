@@ -88,7 +88,7 @@ jobs:
 
       - name: Clippy
         run: |
-          cargo clippy --locked --target wasm32-unknown-unknown -p front -p compiler -p rune_runtime_web -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p rune_rpak_web -p compiler -p rune_runtime_web -- -D warnings
           cargo clippy --locked --all-targets -p bundle -p rune_web_server -- -D warnings
         working-directory: prototypes/web
 

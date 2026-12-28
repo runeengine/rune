@@ -124,7 +124,7 @@ async function compressedFilesMatch() {
     `${build.runtime}/runtime_bg.wasm`,
     `${build.runtime}/runtime.js`,
     `${build.compiler}/compiler_bg.wasm`,
-    `${build.front}/front_bg.wasm`,
+    `${build.rpak}/rpak_bg.wasm`,
   ];
   const { page } = await open("");
   for (const name of names) {

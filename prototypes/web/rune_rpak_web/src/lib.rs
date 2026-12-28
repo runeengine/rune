@@ -1,5 +1,5 @@
-//! The part of the front that is shared with native: reading an rpak and checking that this
-//! runtime can run it. `js/worker.js` does the rest.
+//! The `rpak` crate for JavaScript: reads an rpak and checks that this runtime can run it.
+//! `js/worker.js` does the rest of preparing one.
 
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use rpak::{Limits, Package};

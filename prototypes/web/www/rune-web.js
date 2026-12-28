@@ -27,7 +27,7 @@ export async function prepare(rpak, { development = false } = {}) {
     }
     rpak = await response.blob();
   }
-  const worker = new Worker(new URL(`pkg/${build.front}/worker.js`, import.meta.url), { type: "module" });
+  const worker = new Worker(new URL(`pkg/${build.rpak}/worker.js`, import.meta.url), { type: "module" });
   try {
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) =>

@@ -18,7 +18,7 @@ longer. It also puts each file in `www/pkg` there compressed with brotli, as `<f
 to send that with `Content-Encoding: br` and the `Content-Type` of the file itself
 (`application/wasm`), as `serve.mjs` does.
 
-What is built is kept by browsers, so that it is downloaded once. `front-<hash>`, `compiler-<hash>`
+What is built is kept by browsers, so that it is downloaded once. `rpak-<hash>`, `compiler-<hash>`
 and `runtime-<hash>` in `www/pkg` are named by their contents: a site sends what is in them with
 `Cache-Control: public, max-age=31536000, immutable`, and the rest (`index.html`, `rune-web.js` and
 `pkg/build.js`, which says what the others are called) with `no-cache`. Browsers do not keep files
@@ -65,7 +65,7 @@ this machine only, and opens it.
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `www/rune-web.js`, and `front/js/worker.js` with `front` (reads and checks the rpak) and `compiler` |
+| `rune`, the front | `www/rune-web.js`, and `rune_rpak_web/js/worker.js` with `rune_rpak_web` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
 | `rune-rt` | `rune_runtime_web`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
@@ -101,7 +101,8 @@ Measured on one Linux machine, in Chromium, with the picture drawn in software.
 
 - A mod runs in a browser and moves what Bevy draws, with WebGL 2.
 - Sizes, with `--dist` and brotli: runtime 3.8 MB (22.8 MB unpacked), compiler 1.3 MB (only
-  fetched to compile a mod), front 0.1 MB. Without `--dist`, gzipped, the runtime is 7.3 MB (33.4 MB).
+  fetched to compile a mod), `rune_rpak_web` 0.1 MB. Without `--dist`, gzipped, the runtime is
+  7.3 MB (33.4 MB).
 - What made it smaller is LTO of all crates. `wasm-opt` did not help: on the runtime built without
   `--dist`, `-Os` and `-Oz` took minutes, and what they wrote was no smaller once compressed.
 - Starting the demo, served from the same machine: 0.8 s the first time, 0.4 s from OPFS.

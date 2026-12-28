@@ -6,7 +6,7 @@
 //   rune/rpaks/<sha256 of the rpak>/...       its files, laid out as in the archive
 //   rune/compiled/<jco>  /<content hash>      each mod, compiled by this build of jco
 
-import initFront, { open } from "./front.js";
+import initRpak, { open } from "./rpak.js";
 
 /** What `www/pkg/build.js` says. The page passes it on, so that both use the same build. */
 let build;
@@ -72,7 +72,7 @@ async function prepare(rpak, development) {
 }
 
 async function openRpak(archive, version) {
-  await initFront();
+  await initRpak();
   return open(archive, version);
 }
 

@@ -3326,16 +3326,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "front"
-version = "0.0.0"
-dependencies = [
- "js-sys",
- "runeengine_rpak",
- "semver",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "funty"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5992,6 +5982,16 @@ dependencies = [
  "serde_derive",
  "typeid",
  "unicode-ident",
+]
+
+[[package]]
+name = "rune_rpak_web"
+version = "0.0.0"
+dependencies = [
+ "js-sys",
+ "runeengine_rpak",
+ "semver",
+ "wasm-bindgen",
 ]
 
 [[package]]

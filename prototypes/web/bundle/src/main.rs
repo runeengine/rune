@@ -65,7 +65,7 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     remove(pkg)?;
     // One at a time: built together, each would get the features the others turn on.
     for (package, name) in [
-        ("front", "front"),
+        ("rune_rpak_web", "rpak"),
         ("compiler", "compiler"),
         ("rune_runtime_web", "runtime"),
     ] {
@@ -89,8 +89,8 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
             .generate(pkg.join(name))?;
     }
     copy(
-        Path::new("front/js/worker.js"),
-        &pkg.join("front/worker.js"),
+        Path::new("rune_rpak_web/js/worker.js"),
+        &pkg.join("rpak/worker.js"),
     )?;
     let host = pkg.join("runtime/wasvy_jco/js");
     fs::create_dir_all(&host)?;
@@ -101,14 +101,14 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     let rune = version(&root.join("crates/rune/Cargo.toml"))?;
     // What compiled mods are kept by: they fit only the compiler they were made with.
     let jco = id(&[pkg.join("compiler/compiler_bg.wasm"), host.join("host.js")])?;
-    let front = name_by_contents(pkg, "front")?;
+    let rpak = name_by_contents(pkg, "rpak")?;
     let compiler = name_by_contents(pkg, "compiler")?;
     let runtime = name_by_contents(pkg, "runtime")?;
     fs::write(
         pkg.join("build.js"),
         format!(
-            "export default {{\n  rune: \"{rune}\",\n  id: \"{rune}-{front}\",\n  \
-             jco: \"jco-{jco}\",\n  front: \"{front}\",\n  compiler: \"{compiler}\",\n  \
+            "export default {{\n  rune: \"{rune}\",\n  id: \"{rune}-{rpak}\",\n  \
+             jco: \"jco-{jco}\",\n  rpak: \"{rpak}\",\n  compiler: \"{compiler}\",\n  \
              runtime: \"{runtime}\",\n}};\n"
         ),
     )?;

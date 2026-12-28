@@ -1,6 +1,6 @@
 //! Compiles mods with the compiler of jco: to JavaScript, and core wasm that the browser compiles.
 //!
-//! Apart from `front` because it is large and only needed the first time a mod is run.
+//! Apart from `rune_rpak_web` because it is large and only needed the first time a mod is run.
 
 use js_component_bindgen::{
     InstantiationMode, TranspileConfig, TranspileOpts, transpile_with_config,
