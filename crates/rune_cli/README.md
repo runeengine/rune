@@ -32,8 +32,8 @@ and the binary is `rune`.
     asks, elsewhere it only says what is available), `always` or `never`.
   - `PATH` can be an rpak (`game.rpak`) instead of a project directory. It is checked and
     unpacked to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, once, and runs with the mods it
-    bundles: neither the mod store nor a registry is used. The directory is kept, and can be
-    deleted while the rpak is not running.
+    bundles: neither the mod store nor a registry is used. The directory is kept until
+    `rune rpak` removes it.
   - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-rt-web`,
     which no release does yet (see
     [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).
@@ -46,6 +46,12 @@ and the binary is `rune`.
   built, and are resolved, downloaded and checked as `rune run` does. Assets named by
   [`.rpakignore`](https://github.com/runeengine/rune/tree/main/crates/rpak#rpakignore) and hidden
   files are left out; it says how many, and with `--debug`, which.
+- `rune rpak <command>`: the rpaks `rune run` unpacked. The `.rpak` files themselves are never
+  touched, and running one again unpacks it again.
+  - `list`: name, version, start of the hash and size of each.
+  - `remove RPAK...`: `RPAK` is `NAME` (every version), `NAME@VERSION`, or the start of a hash.
+  - `clean [--dry-run]`: remove all of them.
+  - One that is running is not removed.
 - `rune scribe <command>`: mod package management. The commands are defined in
   [`scribe`](https://github.com/runeengine/rune/tree/main/crates/scribe) and shared with the standalone `scribe` binary.
 - `rune toolchain <command>`: runtimes kept side by side under `~/.rune/toolchains` (or

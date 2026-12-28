@@ -3,6 +3,7 @@ mod mods;
 mod package_manager;
 mod pick;
 mod rpak;
+mod rpak_cache;
 mod toolchain;
 mod uninstall;
 
@@ -56,6 +57,18 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         }
     } else {
         project_dir
+    };
+
+    // Kept until it has run, so that `rune rpak` does not remove it meanwhile.
+    let _in_use = match bundled
+        .then(|| rpak_cache::in_use(&project_dir))
+        .transpose()
+    {
+        Ok(lock) => lock,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
     };
 
     let launch = Launch {
@@ -139,6 +152,7 @@ pub fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         Commands::Pack(args) => pack_command(&cli.global, args),
+        Commands::Rpak(args) => rpak_cache::command(&args.command),
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
         Commands::SelfCommand(args) => match args.command {

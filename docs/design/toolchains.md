@@ -257,8 +257,13 @@ API has no call for them.
 nothing of rpaks:
 
 - **Unpacked once**, to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, under another name until
-  all of it is there. Another build of the rpak gets a directory of its own. Nothing removes them
-  yet; they can be deleted while the rpak is not running.
+  all of it is there. Another build of the rpak gets a directory of its own.
+- **A cache, not a library**: whatever is there can be unpacked again, so `rune rpak clean` removes
+  all of it. While an rpak runs, the front holds a shared lock on its `rune.toml`, and it is not
+  removed. Rpaks installed from a registry will be kept apart, since those are the user's to
+  remove.
+- **The directories are the only record**, as with mods and toolchains: no index or database
+  that could disagree with them.
 - **Its own mods**: those it bundles, checked against its `rune.toml` and `rune.lock` when it is
   read. Nothing is resolved, downloaded or written to its `rune.lock`.
 - **Its toolchain** is picked, and remembered for `gc`, as for a project.
