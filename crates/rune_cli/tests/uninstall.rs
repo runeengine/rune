@@ -66,7 +66,7 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn removes_what_the_installer_installed_and_keeps_the_rest() {
+fn removes_what_the_installer_installed_and_the_data() {
     let home = Home::new(".rune/bin");
     let line = format!("\n. \"$HOME/.config/{APP_NAME}/env.sh\"\n");
     home.write_receipt(&home.path(".rune/bin"));
@@ -81,6 +81,8 @@ fn removes_what_the_installer_installed_and_keeps_the_rest() {
         &format!("\nsource \"$HOME/.config/{APP_NAME}/env.fish\"\n"),
     );
     home.write(".rune/credentials.toml", "");
+    home.write(".rune/toolchains/0.0.2/toolchain.toml", "");
+    home.write(".rune/cache/runs/a/mods.toml", "");
 
     // Without a terminal, it does not go on without being told to.
     let output = home.uninstall(&[]);
@@ -97,7 +99,35 @@ fn removes_what_the_installer_installed_and_keeps_the_rest() {
     assert_eq!(read(".profile"), "alias a=b\n");
     assert_eq!(read(".zshrc"), "");
     assert_eq!(read(".bashrc"), "untouched\n");
+    assert!(!home.path(".rune").exists());
+}
+
+#[test]
+fn data_is_kept_when_asked_to() {
+    let home = Home::new(".rune/bin");
+    home.write_receipt(&home.path(".rune/bin"));
+    home.write(".rune/credentials.toml", "");
+    let output = home.uninstall(&["--yes", "--keep-data"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!home.exe.exists());
     assert!(home.path(".rune/credentials.toml").is_file());
+}
+
+#[test]
+fn files_that_are_not_runes_stay_in_its_directory() {
+    let home = Home::new(".rune/bin");
+    home.write_receipt(&home.path(".rune/bin"));
+    home.write(".rune/mods/a/mod.toml", "");
+    home.write(".rune/notes.txt", "");
+    home.write("build/rune-rt", "");
+    fs::create_dir(home.path(".rune/toolchains")).unwrap();
+    std::os::unix::fs::symlink(home.path("build"), home.path(".rune/toolchains/dev")).unwrap();
+    let output = home.uninstall(&["--yes"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!home.path(".rune/mods").exists());
+    assert!(!home.path(".rune/toolchains").exists());
+    assert!(home.path(".rune/notes.txt").is_file());
+    assert!(home.path("build/rune-rt").is_file());
 }
 
 #[test]

@@ -84,7 +84,7 @@ pub fn main() -> ExitCode {
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
         Commands::SelfCommand(args) => match args.command {
-            SelfCommand::Uninstall { yes } => uninstall::command(yes),
+            SelfCommand::Uninstall { yes, keep_data } => uninstall::command(yes, keep_data),
         },
     }
 }

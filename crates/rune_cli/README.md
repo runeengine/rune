@@ -53,9 +53,11 @@ and the binary is `rune`.
   - `gc [--dry-run]`: remove the installed toolchains that no project run so far would pick
     (each project's requirement as its `rune.toml` says now), keeping the newest, and forget
     projects whose `rune.toml` is gone. Linked toolchains are kept.
-- `rune self uninstall [--yes]`: undoes what Rune's installers did: removes the executable, what
+- `rune self uninstall [--yes] [--keep-data]`: undoes what Rune's installers did: removes the executable, what
   they added to `PATH` (lines in shell profiles, or the user's `PATH` on Windows) and their
-  receipt. `~/.rune` keeps its runtimes, mods and credentials. It asks first, unless `--yes`.
+  receipt. It asks first, then whether to delete the runtimes, mods and credentials in `~/.rune`
+  too (yes by default). `--yes` does both without asking; `--keep-data` keeps them. Files there
+  that are not Rune's always stay.
   - Only the executable named by the installers' receipt is removed. For any other, it removes
     nothing and fails, saying what to run instead: the package manager is guessed from where
     the executable is (Cargo, Homebrew, winget, Scoop, Chocolatey, mise, asdf, Nix, Snap,

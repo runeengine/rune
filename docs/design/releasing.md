@@ -698,6 +698,9 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
   guessed from its path, and only named.
 - **Profiles before the executable**: the installer makes shell profiles read its `env.sh`. A
   line left there would fail in every new shell once that file is gone.
+- **Data goes by name**: of `~/.rune`, only what Rune writes is deleted, then the directory if
+  nothing is left. `RUNE_HOME` may name a directory that has other files. What Rune
+  newly keeps there has to be added to `uninstall.rs`.
 - **It follows dist's templates**: the paths and lines above are dist's own, not a documented
   format. When raising dist's version, compare `installer.sh.j2` and `installer.ps1.j2`, then
   install and uninstall once.

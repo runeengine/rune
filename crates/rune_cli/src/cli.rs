@@ -123,11 +123,13 @@ pub struct SelfArgs {
 
 #[derive(Subcommand)]
 pub enum SelfCommand {
-    /// Uninstall the rune command, if Rune's installer installed it; otherwise say how to.
-    /// Installed runtimes and mods are kept
+    /// Uninstall the rune command, if Rune's installer installed it; otherwise say how to
     Uninstall {
-        /// Do not ask before uninstalling
+        /// Do not ask: uninstall, and delete the runtimes, mods and registry tokens too
         #[arg(short, long)]
         yes: bool,
+        /// Keep the installed runtimes, mods and registry tokens
+        #[arg(long)]
+        keep_data: bool,
     },
 }

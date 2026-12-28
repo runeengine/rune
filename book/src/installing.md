@@ -18,7 +18,8 @@ rune self uninstall
 ```
 
 When Cargo or another package manager installed it, this removes nothing, and says which command
-does. Runtimes and mods stay in `~/.rune`: delete that directory if you no longer need them.
+does. Otherwise it also asks whether to delete the runtimes, mods and registry tokens in `~/.rune`;
+answer `n`, or pass `--keep-data`, to keep them.
 
 ## A runtime
 

@@ -81,8 +81,8 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub fn command(yes: bool) -> ExitCode {
-    match uninstall(yes) {
+pub fn command(yes: bool, keep_data: bool) -> ExitCode {
+    match uninstall(yes, keep_data) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -91,7 +91,9 @@ pub fn command(yes: bool) -> ExitCode {
     }
 }
 
-fn uninstall(yes: bool) -> Result<(), String> {
+/// Asks first, unless `yes`; what Rune keeps in its home directory goes too, unless `keep_data` or
+/// the answer is no.
+fn uninstall(yes: bool, keep_data: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("could not find this program: {e}"))?;
     let home = std::env::home_dir();
 
@@ -114,8 +116,29 @@ fn uninstall(yes: bool) -> Result<(), String> {
         return Err(not_ours(&exe, elsewhere.as_deref()));
     };
 
+    // Everything is asked before anything is removed.
+    let data = Data::find();
+    let mut delete_data = !keep_data;
     if !yes {
-        confirm(&exe)?;
+        if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+            return Err(
+                "not on a terminal to ask on: pass --yes to uninstall without asking".into(),
+            );
+        }
+        if !ask(&format!("Uninstall {}?", exe.display()), false) {
+            return Err("nothing was removed".into());
+        }
+        if let Some(data) = data.as_ref().filter(|data| !data.paths.is_empty())
+            && delete_data
+        {
+            delete_data = ask(
+                &format!(
+                    "Also delete the installed runtimes, mods and registry tokens in {}?",
+                    data.root.display()
+                ),
+                true,
+            );
+        }
     }
 
     // The profiles first: a line left there would fail in every new shell once the script it
@@ -156,18 +179,66 @@ fn uninstall(yes: bool) -> Result<(), String> {
     }
     let _ = std::fs::remove_dir(&config.path);
 
-    if let Ok(rune_home) = scribe::RuneHome::from_env() {
-        // Goes only if nothing else was ever put there.
-        let _ = std::fs::remove_dir(rune_home.root());
-        if rune_home.root().is_dir() {
-            println!(
-                "kept {}, with the installed runtimes, mods and registry tokens: delete it if you no \
-                 longer need them",
-                rune_home.root().display()
-            );
-        }
+    let Some(data) = data else {
+        return Ok(());
+    };
+    if delete_data {
+        data.delete()?;
+    }
+    // Goes only once nothing is left there, such as files that are not Rune's.
+    let _ = std::fs::remove_dir(&data.root);
+    if !data.root.exists() {
+        println!("removed {}", data.root.display());
+    } else if delete_data {
+        println!(
+            "kept {}: it has files that are not Rune's",
+            data.root.display()
+        );
+    } else {
+        println!("kept {}", data.root.display());
     }
     Ok(())
+}
+
+/// The Rune home directory, and what Rune put there.
+struct Data {
+    root: PathBuf,
+    /// Only what Rune writes, not the whole directory: `RUNE_HOME` can name one that has other
+    /// files too, even the user's home directory.
+    paths: Vec<PathBuf>,
+}
+
+impl Data {
+    /// `None` when there is no Rune home directory.
+    fn find() -> Option<Self> {
+        let home = scribe::RuneHome::from_env().ok()?;
+        let root = home.root().to_owned();
+        let paths = [
+            home.toolchains_dir(),
+            home.mods_dir(),
+            home.runs_dir(),
+            root.join("credentials.toml"),
+        ];
+        root.is_dir().then(|| Self {
+            paths: paths.into_iter().filter(|path| path.exists()).collect(),
+            root,
+        })
+    }
+
+    fn delete(&self) -> Result<(), String> {
+        for path in &self.paths {
+            // Linked toolchains are kept: symbolic links are removed, not followed.
+            let removed = if path.is_dir() && !path.is_symlink() {
+                std::fs::remove_dir_all(path)
+            } else {
+                std::fs::remove_file(path)
+            };
+            removed.map_err(|e| format!("could not remove {}: {e}", path.display()))?;
+        }
+        // Where the runs are kept.
+        let _ = std::fs::remove_dir(self.root.join("cache"));
+        Ok(())
+    }
 }
 
 /// Whether both paths lead to one file, through symbolic links too.
@@ -204,18 +275,23 @@ fn not_ours(exe: &Path, elsewhere: Option<&Path>) -> String {
     message
 }
 
-/// Asks on the terminal; an error unless the answer is yes.
-fn confirm(exe: &Path) -> Result<(), String> {
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
-        return Err("not on a terminal to ask on: pass --yes to uninstall without asking".into());
-    }
-    eprint!("Uninstall {}? [y/N] ", exe.display());
+/// Asks a yes or no question on the terminal; `default` is what an empty answer means. No answer
+/// at all, as when the input ends, is a no.
+fn ask(question: &str, default: bool) -> bool {
+    eprint!("{question} [{}] ", if default { "Y/n" } else { "y/N" });
     let _ = std::io::stderr().flush();
     let mut answer = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut answer);
+    match std::io::stdin().lock().read_line(&mut answer) {
+        Ok(0) | Err(_) => false,
+        Ok(_) => is_yes(&answer, default),
+    }
+}
+
+fn is_yes(answer: &str, default: bool) -> bool {
     match answer.trim().to_ascii_lowercase().as_str() {
-        "y" | "yes" => Ok(()),
-        _ => Err("nothing was removed".into()),
+        "" => default,
+        "y" | "yes" => true,
+        _ => false,
     }
 }
 
@@ -349,6 +425,13 @@ mod tests {
         // Lines of others, or changed by hand.
         assert_eq!(cleaned("# . \"$HOME/env.sh\"\n"), None);
         assert_eq!(cleaned(". \"$HOME/.cargo/env\"\n"), None);
+    }
+
+    #[test]
+    fn an_empty_answer_is_the_default() {
+        assert!(is_yes("\n", true) && !is_yes("\n", false));
+        assert!(is_yes("Yes\n", false) && is_yes("y\r\n", false));
+        assert!(!is_yes("n\n", true) && !is_yes("what\n", true));
     }
 
     #[test]
