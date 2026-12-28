@@ -55,6 +55,8 @@ pub enum Error {
     AlreadyStored { name: String, version: Version },
     /// The store does not hold this version of the mod.
     NotStored { name: String, version: Version },
+    /// The registry has no mod of this name.
+    NotPublished { name: String, registry: String },
     /// Some of a project's mods could not be resolved.
     Unresolved(Vec<Unresolved>),
     /// The project's `[project] rune` allows Rune versions some of its mods do not work
@@ -85,6 +87,9 @@ impl fmt::Display for Error {
             }
             Self::NotStored { name, version } => {
                 write!(f, "`{name}` {version} is not in the store")
+            }
+            Self::NotPublished { name, registry } => {
+                write!(f, "{registry} has no mod named `{name}`")
             }
             Self::Unresolved(mods) => {
                 write!(f, "could not resolve mods:")?;

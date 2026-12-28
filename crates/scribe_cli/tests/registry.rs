@@ -1,0 +1,171 @@
+//! The commands that talk to a registry, against a real server on a local port.
+
+use registry_core::{
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, issue_token,
+};
+use rmod_registry::{MemoryPackageStore, Registry, router};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+/// Starts a registry with in-memory stores and the accounts `alice` and `bob` on its own
+/// thread. Returns its URL and a token with every permission for each.
+fn start_registry() -> (String, [String; 2]) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async move {
+            let registry = Registry::new(
+                MemoryAccountStore::new(),
+                MemoryPackageStore::new(),
+                MemoryBlobStore::new(),
+            );
+            let accounts = &registry.accounts;
+            let now = jiff::Timestamp::now();
+            let token = async |login: &str| {
+                let identity = Identity {
+                    provider: "test".into(),
+                    subject: login.into(),
+                };
+                let user = accounts.sign_in(identity, login.into(), now).await.unwrap();
+                let grant = Grant::full();
+                let issued = issue_token(accounts, &user.id, "test".into(), grant, now, None);
+                issued.await.unwrap().1.as_str().to_owned()
+            };
+            let tokens = [token("alice").await, token("bob").await];
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            sender.send((url, tokens)).unwrap();
+            axum::serve(listener, router(Arc::new(registry)))
+                .await
+                .unwrap();
+        });
+    });
+    receiver.recv().unwrap()
+}
+
+/// Someone running `scribe`, with a Rune home of their own.
+struct Person<'a> {
+    home: &'a Path,
+    registry: &'a str,
+}
+
+impl Person<'_> {
+    /// Runs `scribe` with `args`, typing `input`. Returns whether it succeeded, its output
+    /// and its errors.
+    fn run(&self, args: &[&str], input: &str) -> (bool, String, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_scribe"))
+            .args(args)
+            .env("RUNE_HOME", self.home)
+            .env("RUNE_REGISTRY", self.registry)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Dropped at once, which ends the input. A command that reads none may have exited.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let output = child.wait_with_output().unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    }
+
+    fn succeed(&self, args: &[&str]) -> String {
+        let (success, stdout, stderr) = self.run(args, "");
+        assert!(success, "{args:?}: {stderr}");
+        stdout
+    }
+
+    fn fail(&self, args: &[&str]) -> String {
+        let (success, stdout, stderr) = self.run(args, "");
+        assert!(!success, "{args:?}: {stdout}");
+        stderr
+    }
+
+    fn login(&self, token: &str) {
+        let (success, _, stderr) = self.run(&["login"], token);
+        assert!(success, "{stderr}");
+    }
+}
+
+fn write_mod(dir: &Path, name: &str, version: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    let manifest = format!(
+        "[mod]\nname = \"{name}\"\nversion = \"{version}\"\ndescription = \"The {name} mod\"\n\
+         entry = \"{name}.wasm\"\n"
+    );
+    std::fs::write(dir.join("rmod.toml"), manifest).unwrap();
+    std::fs::write(dir.join(format!("{name}.wasm")), b"\0asm").unwrap();
+}
+
+#[test]
+fn publish_yank_owners_and_search() {
+    let (url, [alice_token, bob_token]) = start_registry();
+    let tmp = tempfile::tempdir().unwrap();
+    let [alice_home, bob_home, dir] = ["alice", "bob", "ui"].map(|name| tmp.path().join(name));
+    let ui = dir.to_str().unwrap();
+    let alice = Person {
+        home: &alice_home,
+        registry: &url,
+    };
+    let bob = Person {
+        home: &bob_home,
+        registry: &url,
+    };
+    write_mod(&dir, "ui", "1.0.0");
+
+    // Changes need a token, and say how to save one; reading does not.
+    for args in [
+        &["publish", ui][..],
+        &["yank", "ui", "1.0.0"],
+        &["owner", "add", "ui", "bob"],
+    ] {
+        let stderr = alice.fail(args);
+        let hint = format!("scribe login --registry {url}");
+        assert!(stderr.contains(&hint), "{stderr}");
+    }
+    assert_eq!(alice.succeed(&["search"]), "");
+    let stderr = alice.fail(&["owner", "list", "ui"]);
+    assert!(stderr.contains("has no mod named `ui`"), "{stderr}");
+    assert!(!stderr.contains("scribe login"), "{stderr}");
+
+    alice.login(&alice_token);
+    bob.login(&bob_token);
+    assert_eq!(
+        alice.succeed(&["publish", ui]),
+        format!("Published ui 1.0.0 to {url}\n")
+    );
+    let stderr = alice.fail(&["publish", ui]);
+    assert!(stderr.contains("already published"), "{stderr}");
+
+    // Owners.
+    write_mod(&dir, "ui", "1.1.0");
+    let stderr = bob.fail(&["publish", ui]);
+    assert!(stderr.contains("not an owner"), "{stderr}");
+    assert!(!stderr.contains("scribe login"), "{stderr}");
+    alice.succeed(&["owner", "add", "ui", "bob"]);
+    assert_eq!(bob.succeed(&["owner", "list", "ui"]), "alice\nbob\n");
+    bob.succeed(&["publish", ui]);
+    bob.succeed(&["owner", "remove", "ui", "alice"]);
+    assert_eq!(bob.succeed(&["owner", "list", "ui"]), "bob\n");
+    let stderr = bob.fail(&["owner", "remove", "ui", "bob"]);
+    assert!(stderr.contains("must keep an owner"), "{stderr}");
+
+    // Yanked versions are not the newest found.
+    assert_eq!(bob.succeed(&["search", "U"]), "ui 1.1.0 - The ui mod\n");
+    bob.succeed(&["yank", "ui", "1.1.0"]);
+    assert_eq!(bob.succeed(&["search"]), "ui 1.0.0 - The ui mod\n");
+    bob.succeed(&["yank", "ui", "1.1.0", "--undo"]);
+    assert_eq!(bob.succeed(&["search"]), "ui 1.1.0 - The ui mod\n");
+
+    let (success, stdout, stderr) = bob.run(&["search", "nothing"], "");
+    assert!(success);
+    assert_eq!((stdout.as_str(), stderr.as_str()), ("", "No mods found\n"));
+    let (_, stdout, stderr) = bob.run(&["search", "--page", "2"], "");
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("of 1 mods"), "{stderr}");
+}

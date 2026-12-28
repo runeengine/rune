@@ -4,7 +4,7 @@ Client for the [rmod registry](https://github.com/runeengine/rune/tree/main/crat
 [`rmod_api`](https://github.com/runeengine/rune/tree/main/crates/rmod_api).
 
 Used by [scribe](https://github.com/runeengine/rune/tree/main/crates/scribe) to read the index and download mods while installing the mods a
-`rune.toml` declares, and by tools to publish and yank.
+`rune.toml` declares, and to search, publish, yank and manage owners.
 
 ```rust
 use rmod_client::Client;

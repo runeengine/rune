@@ -5,6 +5,12 @@
 
 ## Unreleased
 
+### Added
+
+- The commands `publish`, `yank` (and `yank --undo`), `owner list`, `owner add`,
+  `owner remove` and `search`, as variants of `cli::ScribeCommand`.
+- `Error::NotPublished`.
+
 ## 0.1.0 - 2026-12-25
 
 ### Added

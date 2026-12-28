@@ -2,12 +2,14 @@
 
 use crate::{Error, ModOrigin, RuneHome};
 use clap::{Args, Subcommand};
+use rmod_api::{ErrorCode, SearchQuery};
+use rmod_client::Client;
 use rune_manifest::Lockfile;
 use semver::Version;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// Environment variable giving the registry `install` downloads from.
+/// Environment variable giving the registry that commands use when not told another.
 pub const REGISTRY_ENV: &str = "RUNE_REGISTRY";
 
 #[derive(Args)]
@@ -45,9 +47,81 @@ pub enum ScribeCommand {
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
     },
+    /// Publish a built mod to a registry, for good: a version can be yanked, but not replaced
+    /// or deleted
+    Publish {
+        /// Mod directory containing rmod.toml and its entry, already built. Defaults to the
+        /// current directory.
+        dir: Option<PathBuf>,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
+    /// Stop a published version from being picked by projects that do not have it yet. It can
+    /// still be downloaded by those whose rune.lock names it
+    Yank {
+        /// Name of the mod
+        name: String,
+        /// Version to yank
+        version: Version,
+        /// Let a yanked version be picked again
+        #[arg(long)]
+        undo: bool,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
+    /// Manage who may publish, yank and choose the owners of a mod
+    #[command(subcommand)]
+    Owner(OwnerCommand),
+    /// Search the mods of a registry by name
+    Search {
+        /// Part of the name. Lists every mod when left out.
+        query: Option<String>,
+        /// Page of the results, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        page: u32,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
     /// Manage the mod store shared by all projects (~/.rune/mods, or $RUNE_HOME/mods)
     #[command(subcommand)]
     Store(StoreCommand),
+}
+
+#[derive(Subcommand)]
+pub enum OwnerCommand {
+    /// List the owners of a mod
+    List {
+        /// Name of the mod
+        name: String,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
+    /// Make accounts of the registry owners of a mod
+    Add {
+        /// Name of the mod
+        name: String,
+        /// Logins of the accounts
+        #[arg(required = true, value_name = "LOGIN")]
+        logins: Vec<String>,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
+    /// Remove owners of a mod, which must keep at least one
+    Remove {
+        /// Name of the mod
+        name: String,
+        /// Logins of the accounts
+        #[arg(required = true, value_name = "LOGIN")]
+        logins: Vec<String>,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -90,9 +164,48 @@ pub fn run(args: &ScribeArgs) -> ExitCode {
                      {REGISTRY_ENV}; to use a local build, add it with `scribe store add <DIR>`"
                 );
             }
+            if let (Some(registry), Error::Registry(e)) = (changed_registry(&args.command), &e)
+                && (matches!(e, rmod_client::Error::NoToken)
+                    || e.code() == Some(ErrorCode::Unauthorized))
+            {
+                eprintln!(
+                    "note: save a token with `scribe login --registry {}`",
+                    registry.trim_end_matches('/')
+                );
+            }
             ExitCode::FAILURE
         }
     }
+}
+
+/// The registry `command` changes with the token `login` saved, if it is such a command.
+fn changed_registry(command: &ScribeCommand) -> Option<&str> {
+    match command {
+        ScribeCommand::Publish { registry, .. }
+        | ScribeCommand::Yank { registry, .. }
+        | ScribeCommand::Owner(
+            OwnerCommand::Add { registry, .. } | OwnerCommand::Remove { registry, .. },
+        ) => Some(registry),
+        _ => None,
+    }
+}
+
+/// A client for `registry` with the token `login` saved for it, or without one if there is
+/// none: requests that need it then fail before anything is sent.
+fn signed_in_client(registry: &str) -> Result<Client, Error> {
+    let client = Client::new(registry);
+    let credentials = RuneHome::from_env()?.credentials()?;
+    Ok(match credentials.token(registry) {
+        Some(token) => client.with_token(token),
+        None => client,
+    })
+}
+
+/// `text` from a registry on one line, without control characters, so that it cannot send
+/// escape sequences to the terminal.
+fn printable(text: &str) -> String {
+    let text = text.replace(|c: char| c.is_control(), " ");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn run_command(command: &ScribeCommand) -> Result<(), Error> {
@@ -108,7 +221,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
                 lock.as_ref(),
                 &store,
                 registry.as_deref(),
-                |url: &str| rmod_client::Client::new(url),
+                |url: &str| Client::new(url),
             )?;
             for module in &installed.downloaded {
                 println!(
@@ -167,7 +280,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
                 return Err(Error::Registry(rmod_client::Error::NoToken));
             }
             // Check the token before saving it.
-            let user = rmod_client::Client::new(registry)
+            let user = Client::new(registry)
                 .with_token(token)
                 .me()
                 .map_err(Error::Registry)?;
@@ -192,6 +305,69 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
                 );
             } else {
                 println!("No token saved for {}", registry.trim_end_matches('/'));
+            }
+            Ok(())
+        }
+        ScribeCommand::Publish { dir, registry } => {
+            let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
+            let package = crate::store::read_mod_dir(dir)?;
+            let published = signed_in_client(registry)?
+                .publish(&package.to_archive())
+                .map_err(Error::Registry)?;
+            println!(
+                "Published {} {} to {}",
+                printable(&published.name),
+                published.version,
+                registry.trim_end_matches('/')
+            );
+            Ok(())
+        }
+        ScribeCommand::Yank {
+            name,
+            version,
+            undo,
+            registry,
+        } => {
+            let client = signed_in_client(registry)?;
+            if *undo {
+                client.unyank(name, version).map_err(Error::Registry)?;
+                println!("Unyanked {name} {version}");
+            } else {
+                client.yank(name, version).map_err(Error::Registry)?;
+                println!("Yanked {name} {version}");
+            }
+            Ok(())
+        }
+        ScribeCommand::Owner(command) => run_owner(command),
+        ScribeCommand::Search {
+            query,
+            page,
+            registry,
+        } => {
+            let found = Client::new(registry)
+                .search(&SearchQuery {
+                    q: query.clone(),
+                    page: Some(*page),
+                })
+                .map_err(Error::Registry)?;
+            for hit in &found.mods {
+                let name = printable(&hit.name);
+                match hit.description.as_deref().map(printable) {
+                    Some(description) if !description.is_empty() => {
+                        println!("{name} {} - {description}", hit.newest_version);
+                    }
+                    _ => println!("{name} {}", hit.newest_version),
+                }
+            }
+            // Apart from the list, which may be read by another program.
+            let shown = found.mods.len() as u64;
+            if found.total == 0 {
+                eprintln!("No mods found");
+            } else if shown < found.total {
+                eprintln!(
+                    "Page {page}: {shown} of {} mods; see others with `--page N`",
+                    found.total
+                );
             }
             Ok(())
         }
@@ -224,5 +400,58 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             }
             Ok(())
         }
+    }
+}
+
+fn run_owner(command: &OwnerCommand) -> Result<(), Error> {
+    match command {
+        OwnerCommand::List { name, registry } => {
+            let owners = Client::new(registry)
+                .owners(name)
+                .map_err(Error::Registry)?
+                .ok_or_else(|| Error::NotPublished {
+                    name: name.clone(),
+                    registry: registry.trim_end_matches('/').to_owned(),
+                })?;
+            for user in owners.users {
+                println!("{}", printable(&user.login));
+            }
+        }
+        OwnerCommand::Add {
+            name,
+            logins,
+            registry,
+        } => {
+            signed_in_client(registry)?
+                .add_owners(name, &as_strs(logins))
+                .map_err(Error::Registry)?;
+            println!("{name} is now also owned by {}", logins.join(", "));
+        }
+        OwnerCommand::Remove {
+            name,
+            logins,
+            registry,
+        } => {
+            signed_in_client(registry)?
+                .remove_owners(name, &as_strs(logins))
+                .map_err(Error::Registry)?;
+            println!("{name} is no longer owned by {}", logins.join(", "));
+        }
+    }
+    Ok(())
+}
+
+fn as_strs(strings: &[String]) -> Vec<&str> {
+    strings.iter().map(String::as_str).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_from_registries_is_made_printable() {
+        assert_eq!(printable("A mod.\n\tFor UIs"), "A mod. For UIs");
+        assert_eq!(printable("\u{1b}[2Jgone\u{9b}2J"), "[2Jgone 2J");
     }
 }

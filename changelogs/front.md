@@ -5,6 +5,11 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+### Added
+
+- `rune scribe publish`, `yank`, `owner` and `search`, to publish mods to a registry, manage
+  them and find them.
+
 ## 0.1.2 - 2026-12-27
 
 ### Added
