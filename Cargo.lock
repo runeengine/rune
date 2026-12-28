@@ -7666,7 +7666,7 @@ dependencies = [
 
 [[package]]
 name = "runeengine_cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
  "runeengine_manifest",
