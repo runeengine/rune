@@ -20,7 +20,9 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 rune_manifest.workspace = true
+rmod.workspace = true
 rmod_client.workspace = true
+rpak.workspace = true
 rune_toolchain = { workspace = true, features = ["install"] }
 scribe = { workspace = true, features = ["cli"] }
 self-replace.workspace = true

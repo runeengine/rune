@@ -217,6 +217,7 @@ impl Data {
             home.toolchains_dir(),
             home.mods_dir(),
             home.runs_dir(),
+            home.rpaks_dir(),
             root.join("credentials.toml"),
         ];
         root.is_dir().then(|| Self {
@@ -235,7 +236,7 @@ impl Data {
             };
             removed.map_err(|e| format!("could not remove {}: {e}", path.display()))?;
         }
-        // Where the runs are kept.
+        // Where the runs and rpaks are kept.
         let _ = std::fs::remove_dir(self.root.join("cache"));
         Ok(())
     }

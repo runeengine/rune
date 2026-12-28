@@ -251,6 +251,18 @@ directory are the project's, passed on as given; the runtime makes them the `Pro
 (`bevy_rune`). Mods cannot read them yet: wasvy gives mods no WASI arguments, and the host
 API has no call for them.
 
+### Running an rpak
+
+`rune run game.rpak` runs it as a project directory, by the same contract, so runtimes know
+nothing of rpaks:
+
+- **Unpacked once**, to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, under another name until
+  all of it is there. Another build of the rpak gets a directory of its own. Nothing removes them
+  yet; they can be deleted while the rpak is not running.
+- **Its own mods**: those it bundles, checked against its `rune.toml` and `rune.lock` when it is
+  read. Nothing is resolved, downloaded or written to its `rune.lock`.
+- **Its toolchain** is picked, and remembered for `gc`, as for a project.
+
 ### In a browser
 
 A prototype, in no release yet: `rune run --web` starts `web/rune-rt-web` in the toolchain
@@ -848,7 +860,7 @@ take (the runtime's is the Rune version), so the
   [The front](releasing.md#the-front)).
 
 Crates not implemented yet say `publish = false` too, until they have something to offer:
-`runeengine_rpak`, `runeengine_rpak_client` and `runeengine_scribe_resolver`. A crate
+`runeengine_rpak_client` and `runeengine_scribe_resolver`. A crate
 published only to hold its name is the name squatting crates.io's usage policy forbids.
 Each is published in the change that gives it its first real content, by removing that
 line, and is then a [shared crate](#shared-crates) like the others of its row.
@@ -880,9 +892,10 @@ or re-export:
 | `runeengine_rmod_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
 | `runeengine_rmod` | `semver` (through types re-exported from `rmod_manifest`) |
 | `runeengine_rmod_client`, `runeengine_cli` | `semver` |
+| `runeengine_rpak` | None |
 | `runeengine_scribe` | `semver`, `serde`; `clap` with `cli` |
 
-- Crates not published yet (`rpak`, `rpak_client`, `scribe_resolver`) join the table when
+- Crates not published yet (`rpak_client`, `scribe_resolver`) join the table when
   they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.

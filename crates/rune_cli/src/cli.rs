@@ -49,7 +49,7 @@ pub enum Commands {
 
 #[derive(Args)]
 pub struct RunArgs {
-    /// Path of the project directory to run (relative or absolute).
+    /// Path of the project directory or rpak to run (relative or absolute).
     /// Defaults to the current directory.
     pub path: Option<PathBuf>,
 

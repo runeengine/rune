@@ -42,6 +42,7 @@ cargo run -p runeengine_rpak --example pack -- <project dir> <out.rpak>
 ## Status
 
 - Implemented, as a draft that will change: building, reading and checking archives in memory.
-- Not yet: a `rune` command that packs a project, and running an rpak natively. A prototype
-  runs them in a browser, see
+- `rune run <file>.rpak` runs one: it unpacks it with `Package::unpack` and runs the directory. A
+  prototype runs them in a browser, see
   [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web).
+- Not yet: a `rune` command that packs a project.

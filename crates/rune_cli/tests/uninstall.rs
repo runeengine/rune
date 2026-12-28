@@ -83,6 +83,7 @@ fn removes_what_the_installer_installed_and_the_data() {
     home.write(".rune/credentials.toml", "");
     home.write(".rune/toolchains/0.0.2/toolchain.toml", "");
     home.write(".rune/cache/runs/a/mods.toml", "");
+    home.write(".rune/cache/rpaks/a/rune.toml", "");
 
     // Without a terminal, it does not go on without being told to.
     let output = home.uninstall(&[]);

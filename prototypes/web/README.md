@@ -1,6 +1,6 @@
 # Running an rpak in a browser (prototype)
 
-What `rune run <file>.rpak` is to be natively, in a web page: it takes one rpak and runs it. It
+What `rune run <file>.rpak` is natively, in a web page: it takes one rpak and runs it. It
 tests whether this can work at all, and is not part of Rune's workspace, releases or CI.
 
 It is not the rpak app: choosing, downloading and isolating the games of others is up to the
@@ -22,7 +22,7 @@ await run(fileOrUrl, { canvas: "#game" });
 
 ## Running a project
 
-`rune run --web` runs a project directory in a browser. It takes a toolchain that has the web
+`rune run --web` runs a project directory, or an rpak, in a browser. It takes a toolchain that has the web
 runtime, which the build puts in `target/debug/web`, next to a local build of `rune-rt`. From the
 root of the repository:
 

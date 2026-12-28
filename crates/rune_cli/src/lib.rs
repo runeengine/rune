@@ -2,6 +2,7 @@ mod cli;
 mod mods;
 mod package_manager;
 mod pick;
+mod rpak;
 mod toolchain;
 mod uninstall;
 
@@ -12,7 +13,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// The project directory `rune run` was given: `path`, relative to the current directory, or
+/// The project directory or rpak `rune run` was given: `path`, relative to the current directory, or
 /// the current directory itself.
 fn project_dir(path: Option<&PathBuf>) -> Result<PathBuf, String> {
     let project_dir = match path {
@@ -22,10 +23,13 @@ fn project_dir(path: Option<&PathBuf>) -> Result<PathBuf, String> {
             std::env::current_dir().map_err(|e| format!("failed to get current directory: {e}"))?
         }
     };
-    if !project_dir.is_dir() {
-        return Err(format!("{} is not a directory", project_dir.display()));
+    if project_dir.is_dir() || (project_dir.is_file() && rpak::is_rpak(&project_dir)) {
+        return Ok(project_dir);
     }
-    Ok(project_dir)
+    Err(format!(
+        "{} is not a directory or an rpak (.rpak)",
+        project_dir.display()
+    ))
 }
 
 fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Override>) -> ExitCode {
@@ -41,6 +45,19 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         println!("Running: {}", project_dir.display());
     }
 
+    let bundled = !project_dir.is_dir();
+    let project_dir = if bundled {
+        match rpak::unpack(&project_dir) {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        project_dir
+    };
+
     let launch = Launch {
         project_dir,
         minimal: args.minimal,
@@ -48,7 +65,7 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         args: args.args.clone(),
         mods: None,
     };
-    toolchain::run(toolchain, &launch, args.offline, args.web)
+    toolchain::run(toolchain, &launch, bundled, args.offline, args.web)
 }
 
 /// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.

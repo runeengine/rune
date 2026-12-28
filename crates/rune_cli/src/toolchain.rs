@@ -321,12 +321,24 @@ fn pick_named(toolchains: &Toolchains, toolchain: &Override) -> Result<Option<To
 /// Runs `launch` with the toolchain `toolchain` names, or else with the one the project's
 /// `rune.toml` asks for (see [`crate::pick`]), as a separate process, and exits as it does.
 /// The project's mods are resolved first, downloading missing ones, and given to the runtime
-/// (see [`crate::mods`]). `offline` skips looking for a newer release and downloading mods.
+/// (see [`crate::mods`]); with `bundled`, for an unpacked rpak, they are the ones in it. `offline`
+/// skips looking for a newer release and downloading mods.
 /// `web` starts the toolchain's [`WEB_RUNTIME`] instead of its runtime.
-pub fn run(toolchain: Option<&Override>, launch: &Launch, offline: bool, web: bool) -> ExitCode {
+pub fn run(
+    toolchain: Option<&Override>,
+    launch: &Launch,
+    bundled: bool,
+    offline: bool,
+    web: bool,
+) -> ExitCode {
     // Before picking a toolchain, so that a project that cannot run installs nothing.
     let offline = offline || crate::pick::offline_from_env();
-    let mods = match crate::mods::resolve(&launch.project_dir, offline) {
+    let mods = if bundled {
+        crate::rpak::mods(&launch.project_dir)
+    } else {
+        crate::mods::resolve(&launch.project_dir, offline)
+    };
+    let mods = match mods {
         Ok(mods) => mods,
         Err(e) => {
             eprintln!("error: {e}");

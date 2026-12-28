@@ -7,6 +7,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ### Added
 
+- `rune run game.rpak` runs an rpak, with the mods it bundles. No command makes one yet, and the
+  format is a draft.
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
 

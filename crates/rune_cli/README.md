@@ -30,6 +30,10 @@ and the binary is `rune`.
     the cached index, if any, to skip yanked releases.
   - `RUNE_TOOLCHAIN_INSTALL` says whether it installs: `ask` (the default: on a terminal it
     asks, elsewhere it only says what is available), `always` or `never`.
+  - `PATH` can be an rpak (`game.rpak`) instead of a project directory. It is checked and
+    unpacked to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, once, and runs with the mods it
+    bundles: neither the mod store nor a registry is used. The directory is kept, and can be
+    deleted while the rpak is not running.
   - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-rt-web`,
     which no release does yet (see
     [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).

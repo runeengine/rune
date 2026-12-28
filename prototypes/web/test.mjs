@@ -118,9 +118,26 @@ async function unknownImportFails(rpak) {
   await page.close();
 }
 
-/** Runs a copy of the demo with `rune run --web`, changes it and reloads the page. */
+const repository = fileURLToPath(new URL("../..", import.meta.url));
+
+/** Starts `rune run --web` with `path`, and returns it with the address it says. */
+async function runWeb(path, home) {
+  // In a process group, which Ctrl+C would end as a whole.
+  const rune = spawn(join(repository, "target/debug/rune"), ["+0.0.3", "run", "--web", "--offline", path], {
+    detached: true,
+    env: { ...process.env, RUNE_HOME: home, RUNE_WEB_OPEN: "0" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let said = "";
+  rune.stdout.on("data", (data) => (said += data));
+  const address = () => said.match(/^Open (.*)$/m)?.[1];
+  await waitFor("the address", () => address() || rune.exitCode !== null, [said]);
+  assert.ok(address(), said);
+  return [rune, address()];
+}
+
+/** Runs a copy of the demo with `rune run --web`, changes it and reloads the page. Then its rpak. */
 async function runsFromTheCommandLine() {
-  const repository = fileURLToPath(new URL("../..", import.meta.url));
   execFileSync("cargo", ["build", "--quiet", "--locked", "-p", "runeengine_cli"], { cwd: repository });
   const dir = mkdtempSync(join(tmpdir(), "rune-web-"));
   let rune;
@@ -139,24 +156,15 @@ async function runsFromTheCommandLine() {
     const rmod = join(project, "mods/spinner/rmod.toml");
     writeFileSync(rmod, readFileSync(rmod, "utf8").replace('rune = "0.0.3"', 'rune = "0.0.2"'));
 
-    // In a process group, which Ctrl+C would end as a whole.
-    rune = spawn(join(repository, "target/debug/rune"), ["+0.0.3", "run", "--web", "--offline", project], {
-      detached: true,
-      env: { ...process.env, RUNE_HOME: join(dir, "home"), RUNE_WEB_OPEN: "0" },
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    let said = "";
-    rune.stdout.on("data", (data) => (said += data));
-    const address = () => said.match(/^Open (.*)$/m)?.[1];
-    await waitFor("the address", () => address() || rune.exitCode !== null, [said]);
-    assert.ok(address(), said);
+    let address;
+    [rune, address] = await runWeb(project, join(dir, "home"));
 
-    const first = await runs(address());
+    const first = await runs(address);
     assert.deepEqual(first.prepared.cached, { files: false, mods: 0 });
     await first.page.close();
 
     writeFileSync(join(project, "assets/note.txt"), "changed");
-    const second = await runs(address(), "changed");
+    const second = await runs(address, "changed");
     assert.deepEqual(second.prepared.cached, { files: false, mods: 1 });
     const kept = await second.page.evaluate(async () => {
       const root = await navigator.storage.getDirectory();
@@ -169,7 +177,7 @@ async function runsFromTheCommandLine() {
     await second.page.close();
 
     writeFileSync(manifest, "not a manifest");
-    const broken = await open(address());
+    const broken = await open(address);
     const text = () => broken.page.textContent("#message");
     await waitFor("an error", async () => (await text()).startsWith("error"), broken.log);
     assert.match(await text(), /500 .*rune\.toml|500 .*TOML/);
@@ -177,13 +185,21 @@ async function runsFromTheCommandLine() {
 
     // Another site that made its name lead here.
     const status = await new Promise((resolve, reject) =>
-      request(new URL("project.rpak", address()), { headers: { host: "example.com" } }, (r) =>
+      request(new URL("project.rpak", address), { headers: { host: "example.com" } }, (r) =>
         resolve(r.resume().statusCode),
       )
         .on("error", reject)
         .end(),
     );
     assert.equal(status, 403);
+    process.kill(-rune.pid);
+
+    [rune, address] = await runWeb(
+      fileURLToPath(new URL("www/hello_web.rpak", import.meta.url)),
+      join(dir, "home"),
+    );
+    const { page } = await runs(address);
+    await page.close();
   } finally {
     if (rune?.exitCode === null) process.kill(-rune.pid);
     rmSync(dir, { recursive: true, force: true });

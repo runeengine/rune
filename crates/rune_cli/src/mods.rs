@@ -4,6 +4,8 @@
 
 use rune_manifest::{LOCK_FILE_NAME, Lockfile, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
+use scribe::ResolvedMod;
+use semver::VersionReq;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -67,7 +69,14 @@ pub fn resolve(project_dir: &Path, offline: bool) -> Result<ModList, String> {
     };
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    let requirement = manifest.project.rune.as_ref();
+    list(manifest.project.rune.as_ref(), resolved)
+}
+
+/// The mod list of `resolved`, the mods of a project with `requirement`, if all of them fit it.
+pub fn list(
+    requirement: Option<&VersionReq>,
+    resolved: Vec<ResolvedMod>,
+) -> Result<ModList, String> {
     let incompatible = scribe::incompatible_mods(requirement, &resolved);
     if !incompatible.is_empty() {
         return Err(scribe::Error::Incompatible {
