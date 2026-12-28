@@ -30,3 +30,9 @@ opt-level = "s"
 lto = "thin"
 # Not all of it: wasm-bindgen reads which wasm features are used, then drops the names itself.
 strip = "debuginfo"
+
+# What is meant for others (`bundle --dist`): smaller, and slow to build.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

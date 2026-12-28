@@ -1,4 +1,5 @@
 // Serves www on localhost, where browsers allow OPFS without HTTPS: node serve.mjs [port]
+// As a site would, it sends a file compressed if there is a `.br` of it (`bundle --dist`).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
@@ -13,7 +14,12 @@ export function serve(port) {
     if (path.endsWith("/")) path += "index.html";
     try {
       // Normalized from the root, so that no `..` leads out of it.
-      const data = await readFile(join(root, normalize(path)));
+      const file = join(root, normalize(path));
+      const brotli = /\bbr\b/.test(request.headers["accept-encoding"] ?? "");
+      const compressed = brotli && (await readFile(`${file}.br`).catch(() => undefined));
+      const data = compressed || (await readFile(file));
+      if (compressed) response.setHeader("content-encoding", "br");
+      response.setHeader("vary", "accept-encoding");
       response.setHeader("content-type", types[extname(path)] ?? "application/octet-stream");
       response.end(data);
     } catch {

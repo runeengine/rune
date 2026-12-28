@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,6 +107,23 @@ async function stdWorks(rpak) {
     ...["read", "write", "list", "tcp", "udp", "lookup"].map((what) => `std: ${what} true`),
     "std: exits",
   ]);
+  await page.close();
+}
+
+/** Compares what the browser gets, compressed, with the files: those of `bundle --dist`. */
+async function compressedFilesMatch() {
+  const names = ["runtime_bg.wasm", "compiler_bg.wasm", "front_bg.wasm", "runtime.js"];
+  const { page } = await open("");
+  for (const name of names) {
+    const file = readFileSync(new URL(`www/pkg/${name}`, import.meta.url));
+    const [encoding, hash] = await page.evaluate(async (name) => {
+      const response = await fetch(`pkg/${name}`);
+      const hash = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
+      return [response.headers.get("content-encoding"), Array.from(new Uint8Array(hash))];
+    }, name);
+    assert.equal(encoding, "br", name);
+    assert.deepEqual(Buffer.from(hash), createHash("sha256").update(file).digest(), name);
+  }
   await page.close();
 }
 
@@ -239,6 +257,11 @@ try {
   assert.deepEqual(second.prepared.cached, { files: true, mods: 1 });
   console.log(`second run: ready in ${second.prepared.seconds} s, from OPFS`);
   await second.page.close();
+
+  if (existsSync(new URL("www/pkg/runtime_bg.wasm.br", import.meta.url))) {
+    await compressedFilesMatch();
+    console.log("compressed files: match");
+  }
 
   await interfaceWorks(interfaceRpak);
   console.log("interface: works");

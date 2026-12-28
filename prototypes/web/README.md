@@ -13,6 +13,11 @@ node test.mjs        # in Chromium, with Playwright
 node bench.mjs       # the same: measures mods
 ```
 
+`cargo run -p bundle -- --dist` builds what a site should serve: smaller, but it takes minutes
+longer. It also puts each file in `www/pkg` there compressed with brotli, as `<file>.br`. A site has to
+send that with `Content-Encoding: br` and the `Content-Type` of the file itself (`application/wasm`),
+as `serve.mjs` does.
+
 Building takes only Rust, with rustup. The scripts, for work on the prototype, take Node.js.
 
 ```js
@@ -84,7 +89,10 @@ natively.
 Measured on one Linux machine, in Chromium, with the picture drawn in software.
 
 - A mod runs in a browser and moves what Bevy draws, with WebGL 2.
-- Sizes, gzipped: runtime 7.3 MB, compiler 1.9 MB (only fetched to compile a mod), front 0.2 MB.
+- Sizes, with `--dist` and brotli: runtime 3.8 MB (22.8 MB unpacked), compiler 1.3 MB (only
+  fetched to compile a mod), front 0.1 MB. Without `--dist`, gzipped, the runtime is 7.3 MB (33.4 MB).
+- What made it smaller is LTO of all crates. `wasm-opt` did not help: on the runtime built without
+  `--dist`, `-Os` and `-Oz` took minutes, and what they wrote was no smaller once compressed.
 - Starting the demo, served from the same machine: 0.8 s the first time, 0.4 s from OPFS.
 
 **Why jco.** The other way tried was wasmtime's interpreter, Pulley, inside the runtime. It needed

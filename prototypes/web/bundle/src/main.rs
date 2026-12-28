@@ -3,11 +3,15 @@
 //! repository by default, as `web`.
 //!
 //! ```sh
-//! cargo run -p bundle [toolchain directory]
+//! cargo run -p bundle -- [--dist] [toolchain directory]
 //! ```
+//!
+//! With `--dist` the wasm modules are smaller, and everything in `www/pkg` is there compressed
+//! too, for a site to serve (`<file>.br`). It takes minutes longer.
 //!
 //! Needs rustup. Run it again after a change.
 
+use brotli::enc::BrotliEncoderParams;
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::ffi::OsStr;
@@ -22,7 +26,20 @@ const BROWSER: &str = "wasm32-unknown-unknown";
 const MOD: &str = "wasm32-wasip2";
 
 fn main() -> ExitCode {
-    match build(std::env::args_os().nth(1).map(PathBuf::from)) {
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    let dist = args.first().is_some_and(|arg| arg == "--dist");
+    if dist {
+        args.remove(0);
+    }
+    if args.len() > 1
+        || args
+            .iter()
+            .any(|arg| arg.to_string_lossy().starts_with('-'))
+    {
+        eprintln!("usage: bundle [--dist] [toolchain directory]");
+        return ExitCode::FAILURE;
+    }
+    match build(args.pop().map(PathBuf::from), dist) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -31,7 +48,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn build(toolchain: Option<PathBuf>) -> Result<()> {
+fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("");
     let root = web.join("../..");
     let toolchain = match toolchain {
@@ -43,6 +60,7 @@ fn build(toolchain: Option<PathBuf>) -> Result<()> {
 
     run("rustup", ["target", "add", BROWSER, MOD])?;
 
+    let profile = if dist { "dist" } else { "release" };
     let pkg = Path::new("www/pkg");
     remove(pkg)?;
     // One at a time: built together, each would get the features the others turn on.
@@ -50,14 +68,15 @@ fn build(toolchain: Option<PathBuf>) -> Result<()> {
         cargo([
             "build",
             "--locked",
-            "--release",
+            "--profile",
+            profile,
             "--target",
             BROWSER,
             "-p",
             name,
         ])?;
         Bindgen::new()
-            .input_path(format!("target/{BROWSER}/release/{name}.wasm"))
+            .input_path(format!("target/{BROWSER}/{profile}/{name}.wasm"))
             .web(true)?
             .typescript(false)
             .remove_name_section(true)
@@ -120,6 +139,10 @@ fn build(toolchain: Option<PathBuf>) -> Result<()> {
         copy(&Path::new("www").join(name), &www.join(name))?;
     }
     println!("installed {}", installed.display());
+    // Not in the toolchain, which serves this machine only.
+    if dist {
+        compress(pkg)?;
+    }
     Ok(())
 }
 
@@ -181,6 +204,57 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Puts `<file>.br` next to each file in `dir`.
+fn compress(dir: &Path) -> Result<()> {
+    let files = files(dir)?;
+    // Each on a thread: the largest takes as long as all others together.
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = files
+            .iter()
+            .map(|path| scope.spawn(|| compress_file(path).map_err(|e| at(path, e).to_string())))
+            .collect();
+        for (path, thread) in files.iter().zip(threads) {
+            let (from, to) = thread.join().expect("compressing does not panic")?;
+            let (from, to) = (from as f64 / 1e6, to as f64 / 1e6);
+            println!("{}: {from:.2} MB, compressed {to:.2} MB", path.display());
+        }
+        Ok(())
+    })
+}
+
+/// Returns the size before and after.
+fn compress_file(path: &Path) -> std::io::Result<(usize, usize)> {
+    let data = fs::read(path)?;
+    let mut compressed = Vec::new();
+    let params = BrotliEncoderParams {
+        quality: 11,
+        // The most every browser takes.
+        lgwin: 24,
+        size_hint: data.len(),
+        ..Default::default()
+    };
+    brotli::BrotliCompress(&mut data.as_slice(), &mut compressed, &params)?;
+    let mut name = path.as_os_str().to_owned();
+    name.push(".br");
+    fs::write(name, &compressed)?;
+    Ok((data.len(), compressed.len()))
+}
+
+/// The files in `dir` and below, sorted.
+fn files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.extend(files(&path)?);
+        } else {
+            found.push(path);
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// Removes a directory this has built before, if it is there.
