@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Rune</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #222; color: #ddd; font: 16px sans-serif; }
+    #screen { position: fixed; inset: 0; }
+    #message { position: fixed; inset: auto 0 0; padding: 1em; white-space: pre-wrap; }
+  </style>
+  <div id="screen"><canvas id="game"></canvas></div>
+  <div id="message">Drop an .rpak here, or choose one: <input type="file" accept=".rpak" /></div>
+  <script type="module">
+    import { run } from "./rune-web.js";
+
+    const message = document.querySelector("#message");
+    let started = false;
+
+    async function open(rpak) {
+      if (started) return;
+      started = true;
+      message.textContent = "Loading...";
+      const begin = performance.now();
+      try {
+        const prepared = await run(rpak, { canvas: "#game" });
+        const seconds = ((performance.now() - begin) / 1000).toFixed(2);
+        message.textContent = `${prepared.name}: ready in ${seconds} s`;
+        document.title = prepared.name;
+        window.prepared = { ...prepared, seconds };
+      } catch (e) {
+        message.textContent = `error: ${e.message}`;
+        started = false;
+        throw e;
+      }
+    }
+
+    document.querySelector("input").onchange = (e) => open(e.target.files[0]);
+    document.ondragover = (e) => e.preventDefault();
+    document.ondrop = (e) => {
+      e.preventDefault();
+      if (e.dataTransfer.files.length > 0) open(e.dataTransfer.files[0]);
+    };
+    // Only of this site: a link must not make the page run an rpak from anywhere.
+    const link = new URLSearchParams(location.search).get("rpak");
+    if (link !== null) {
+      const url = new URL(link, location.href);
+      if (url.origin === location.origin) open(url);
+      else message.textContent = "error: the rpak must be on this site";
+    }
+  </script>
+</html>

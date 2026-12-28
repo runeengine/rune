@@ -1,0 +1,8 @@
+[project]
+name = "hello_web"
+version = "0.1.0"
+description = "Text that turns, moved by a mod: run in a browser by the prototype"
+rune = "0.0.3"
+
+[mods]
+spinner = { path = "mods/spinner" }

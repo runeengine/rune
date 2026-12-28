@@ -1,0 +1,29 @@
+// Serves www on localhost, where browsers allow OPFS without HTTPS: node serve.mjs [port]
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("www", import.meta.url));
+const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+
+export function serve(port) {
+  const server = createServer(async (request, response) => {
+    let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    if (path.endsWith("/")) path += "index.html";
+    try {
+      // Normalized from the root, so that no `..` leads out of it.
+      const data = await readFile(join(root, normalize(path)));
+      response.setHeader("content-type", types[extname(path)] ?? "application/octet-stream");
+      response.end(data);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const server = await serve(Number(process.argv[2] ?? 8080));
+  console.log(`http://localhost:${server.address().port}/?rpak=hello_web.rpak`);
+}

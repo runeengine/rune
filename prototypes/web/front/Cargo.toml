@@ -1,0 +1,16 @@
+[package]
+name = "front"
+description = "Reads and checks rpaks, in a browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+js-sys.workspace = true
+rpak = { package = "runeengine_rpak", path = "../../../crates/rpak" }
+semver = "1"
+wasm-bindgen.workspace = true
