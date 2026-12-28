@@ -163,6 +163,7 @@ rune toolchain link dev ./target/debug   # a local build, for engine development
 rune +0.4 run                        # use another version once
 rune run -- --level 2                # arguments for the project
 rune run --offline                   # do not look for a newer release this time
+rune self uninstall                  # remove the front, if its installer installed it
 ```
 
 ## The rpak app

@@ -9,6 +9,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 - `rune scribe publish`, `yank`, `owner` and `search`, to publish mods to a registry, manage
   them and find them.
+- `rune self uninstall` removes a `rune` that Rune's installer installed, and what the installer
+  added to `PATH`. It asks whether to delete runtimes, mods and registry tokens too. For one
+  installed another way, it says how to uninstall it instead.
 
 ## 0.1.2 - 2026-12-27
 

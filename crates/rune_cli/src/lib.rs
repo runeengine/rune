@@ -1,10 +1,12 @@
 mod cli;
 mod mods;
+mod package_manager;
 mod pick;
 mod toolchain;
+mod uninstall;
 
 use clap::Parser;
-use cli::{Cli, Commands, GlobalOptions, RunArgs};
+use cli::{Cli, Commands, GlobalOptions, RunArgs, SelfCommand};
 use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -81,5 +83,8 @@ pub fn main() -> ExitCode {
         }
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
+        Commands::SelfCommand(args) => match args.command {
+            SelfCommand::Uninstall { yes, keep_data } => uninstall::command(yes, keep_data),
+        },
     }
 }
