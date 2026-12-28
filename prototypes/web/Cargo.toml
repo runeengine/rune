@@ -1,7 +1,7 @@
 # A prototype, apart from Rune's workspace: it is not part of its releases.
 [workspace]
 resolver = "3"
-members = ["bundle", "compiler", "front", "jco", "runtime", "server"]
+members = ["bundle", "compiler", "front", "runtime", "server", "wasvy_web"]
 exclude = ["bench", "demo"]
 
 [workspace.package]
@@ -12,13 +12,13 @@ publish = false
 
 [workspace.dependencies]
 bevy = { version = "=0.20.1", default-features = false }
-jco = { path = "jco" }
 js-sys = "0.3"
 # The version `bundle` has the other half of.
 wasm-bindgen = "=0.2.131"
 wasm-bindgen-futures = "0.4"
 # Without the `wasvy` crate over it, which always turns on devtools: a server.
 wasvy_runtime = { version = "=0.0.11", default-features = false, features = ["serde_json"] }
+wasvy_web = { path = "wasvy_web" }
 
 # What `bundle` does itself is slow without, and only it is built so.
 [profile.dev]

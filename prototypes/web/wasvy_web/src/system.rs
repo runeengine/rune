@@ -140,7 +140,7 @@ impl ModSystemBuild for Factory {
         let system = (LocalBuilder(input), host::params(builders))
             .build_state(world)
             .build_system(run)
-            .with_name(format!("jco[{mod_name}]::{}", self.name));
+            .with_name(format!("wasvy_web[{mod_name}]::{}", self.name));
         Ok(Box::new(IntoSystem::into_system(system)))
     }
 }

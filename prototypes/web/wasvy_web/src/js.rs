@@ -4,7 +4,7 @@ use crate::host::Host;
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
-#[wasm_bindgen(raw_module = "./jco/js/host.js")]
+#[wasm_bindgen(raw_module = "./wasvy_web/js/host.js")]
 extern "C" {
     pub fn init(host: Host);
 

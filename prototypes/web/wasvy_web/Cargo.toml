@@ -1,5 +1,5 @@
 [package]
-name = "jco"
+name = "wasvy_web"
 description = "Runs wasvy mods with the browser's own wasm engine, compiled by jco"
 version.workspace = true
 edition.workspace = true

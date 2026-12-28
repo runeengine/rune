@@ -4023,21 +4023,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jco"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "bevy",
- "error-collection",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasvy_runtime",
-]
-
-[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6084,12 +6069,12 @@ version = "0.0.0"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
- "jco",
  "js-sys",
  "runeengine",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasvy_runtime",
+ "wasvy_web",
  "web-sys",
 ]
 
@@ -7707,6 +7692,21 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wasvy_macros",
+ "wasvy_runtime",
+]
+
+[[package]]
+name = "wasvy_web"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "error-collection",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasvy_runtime",
 ]
 

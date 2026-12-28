@@ -7,12 +7,12 @@ mod files;
 mod timing;
 
 use files::FilesReader;
-use jco::JcoLoaderPlugin;
 use js_sys::Array;
 use rune::{ModSource, RunOptions, Rune};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
+use wasvy_web::WebLoaderPlugin;
 use web_sys::File;
 
 /// The assets directory, and that of mods, as `FilesReader` knows them.
@@ -50,7 +50,7 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
         .with_dir_reader(move |dir| Box::new(reader.of(dir)))
         .with_canvas(canvas)
         .app()?
-        .add_plugins((JcoLoaderPlugin, timing::plugin))
+        .add_plugins((WebLoaderPlugin, timing::plugin))
         .run();
     Ok(())
 }
