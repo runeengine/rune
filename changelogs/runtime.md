@@ -5,6 +5,10 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ## Unreleased
 
+### Removed
+
+- Archives for macOS, for now: 0.0.2 stays the newest runtime there.
+
 ## 0.0.2 - 2026-12-26
 
 ### Added

@@ -195,8 +195,11 @@ jobs:
             container: fedora:44
           - name: Windows
             runner: windows-2025
-          - name: macOS
-            runner: xcode-27
+          # Left out until GitHub reliably assigns the runner: jobs are cancelled after waiting
+          # 15 minutes for one, which fails CI and so holds back releases. Put it back then, with
+          # the rest of "macOS is paused" in docs/design/releasing.md.
+          # - name: macOS
+          #   runner: xcode-27
     env: &test-env
       MACOSX_DEPLOYMENT_TARGET: "27.0"
     steps: &test-steps

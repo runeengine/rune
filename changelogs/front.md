@@ -5,6 +5,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+### Removed
+
+- Archives for macOS, for now: build `rune` from source there.
+
 ## 0.1.3 - 2026-12-28
 
 ### Added

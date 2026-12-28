@@ -1,4 +1,4 @@
-# Builds the Rune runtime for every target, signs it, and publishes it: archives on the GitHub
+# Builds the Rune runtime for every target (but macOS for now), signs it, and publishes it: archives on the GitHub
 # release v<version>, its crates on crates.io, and the signed index on gh-pages. Design:
 # docs/design/releasing.md.
 #
@@ -183,10 +183,11 @@ jobs:
           - target: aarch64-pc-windows-msvc
             runner: windows-11-arm
             exe: rune-rt.exe
-          # The Xcode 27 image: macOS 27 and its SDK.
-          - target: aarch64-apple-darwin
-            runner: xcode-27
-            exe: rune-rt
+          # The Xcode 27 image: macOS 27 and its SDK. Left out until GitHub reliably assigns
+          # the runner, since a job without one fails the release. Put it back then.
+          # - target: aarch64-apple-darwin
+          #   runner: xcode-27
+          #   exe: rune-rt
           # glibc 2.43 comes from the container, so the runner's does not matter. Moves to
           # Ubuntu 26.04 runners, without a container, once GitHub offers them.
           - target: x86_64-unknown-linux-gnu
