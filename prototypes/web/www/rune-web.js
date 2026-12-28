@@ -10,13 +10,19 @@
  * returns what `start` needs.
  *
  * @param {Blob | string | URL} rpak
+ * @param {{ development?: boolean }} [options] `development` is for `rune run --web`, which has
+ *   already picked the version of Rune: it is not checked again, and what was kept of the project
+ *   before it changed is removed.
  * @returns {Promise<{ name: string, assets: [string, File][], mods: [string, File][],
  *   cached: { files: boolean, mods: number } }>}
  */
-export async function prepare(rpak) {
+export async function prepare(rpak, { development = false } = {}) {
   if (!(rpak instanceof Blob)) {
     const response = await fetch(rpak);
-    if (!response.ok) throw new Error(`${rpak}: ${response.status} ${response.statusText}`);
+    if (!response.ok) {
+      const reason = (await response.text()) || response.statusText;
+      throw new Error(`${rpak}: ${response.status} ${reason}`);
+    }
     rpak = await response.blob();
   }
   const worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
@@ -25,7 +31,7 @@ export async function prepare(rpak) {
       worker.onmessage = ({ data }) =>
         data.error === undefined ? resolve(data.prepared) : reject(new Error(data.error));
       worker.onerror = (e) => reject(new Error(e.message || "the worker did not start"));
-      worker.postMessage(rpak);
+      worker.postMessage({ rpak, development });
     });
   } finally {
     worker.terminate();
@@ -41,7 +47,7 @@ export async function start(prepared, { canvas }) {
 }
 
 export async function run(rpak, options) {
-  const prepared = await prepare(rpak);
+  const prepared = await prepare(rpak, options);
   const runtime = await start(prepared, options);
   return { ...prepared, runtime };
 }

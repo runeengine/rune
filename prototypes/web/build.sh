@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Builds the prototype: the wasm modules and glue in www/pkg, and the demo's rpak.
+# Builds the prototype: the wasm modules and glue in www/pkg, and the demo's rpak. Then it puts
+# what `rune run --web` starts in the toolchain directory given, target/debug by default, as `web`.
 # Needs rustup and Node.js. Run it again after a change; `node serve.mjs` serves www.
 set -euo pipefail
+if [ $# -gt 0 ]; then set -- "$(realpath "$1")"; fi
 cd "$(dirname "$0")"
 root=../..
+toolchain=${1:-$root/target/debug}
 
 rustup target add wasm32-unknown-unknown wasm32-wasip2
 
@@ -41,3 +44,10 @@ cargo build --locked --release --target wasm32-wasip2 --manifest-path demo/spinn
 cp demo/spinner/target/wasm32-wasip2/release/spinner.wasm demo/hello_web/mods/spinner/
 cargo run --quiet --manifest-path $root/Cargo.toml -p runeengine_rpak --example pack -- \
   demo/hello_web www/hello_web.rpak
+
+cargo build --locked --release -p rune-rt-web
+mkdir -p "$toolchain/web"
+cp target/release/rune-rt-web "$toolchain/web/"
+rm -rf "$toolchain/web/www"
+mkdir "$toolchain/web/www"
+cp -r www/index.html www/*.js www/pkg "$toolchain/web/www/"

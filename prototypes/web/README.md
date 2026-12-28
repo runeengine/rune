@@ -8,7 +8,7 @@ page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh
 ./build.sh           # the first build takes several minutes
-node serve.mjs       # then open the address it prints
+node serve.mjs       # then open the address it prints: the demo
 node test.mjs        # in Chromium, with Playwright
 node bench.mjs       # the same: measures mods
 ```
@@ -17,6 +17,30 @@ node bench.mjs       # the same: measures mods
 import { run } from "./rune-web.js";
 await run(fileOrUrl, { canvas: "#game" });
 ```
+
+## Running a project
+
+`rune run --web` runs a project directory in a browser. It takes a toolchain that has the web
+runtime, which `build.sh` puts in `target/debug/web`, next to a local build of `rune-rt`. From the
+root of the repository:
+
+```sh
+cargo build -p runeengine_runtime --features dev
+prototypes/web/build.sh
+cargo run -p runeengine_cli -- toolchain link dev target/debug
+cargo run -p runeengine_cli -- +dev run --web path/to/project
+```
+
+`rune` picks the toolchain and resolves the mods as for a window, then starts `web/rune-rt-web`
+(`server`) of the toolchain in place of `rune-rt`, by the same contract. That packs the project as
+an rpak, serves it with the page at `http://127.0.0.1:7863`, on this machine only, and opens it.
+
+- Reloading the page packs the project again, so it shows changed assets and rebuilt mods. Mods
+  added to `rune.toml` need `rune run --web` again.
+- It runs until Ctrl+C, whether or not a page is open.
+- When the port is taken it uses any other, where the browser has no compiled mods kept.
+- `RUNE_WEB_OPEN=0` leaves opening the page to you.
+- Arguments for the project (`-- ARGS...`) and `--minimal` are refused. `--debug` does nothing.
 
 ## How it works
 

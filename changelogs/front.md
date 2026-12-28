@@ -5,6 +5,11 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ## Unreleased
 
+### Added
+
+- `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
+  runtime, which no release has yet.
+
 ### Removed
 
 - Archives for macOS, for now: build `rune` from source there.

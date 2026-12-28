@@ -48,7 +48,7 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         args: args.args.clone(),
         mods: None,
     };
-    toolchain::run(toolchain, &launch, args.offline)
+    toolchain::run(toolchain, &launch, args.offline, args.web)
 }
 
 /// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.

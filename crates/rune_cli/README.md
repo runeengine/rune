@@ -5,7 +5,7 @@ and the binary is `rune`.
 
 ## Commands
 
-- `rune [+TOOLCHAIN] run [PATH] [--minimal] [--offline] [-- ARGS...]`: runs the Rune project
+- `rune [+TOOLCHAIN] run [PATH] [--minimal | --web] [--offline] [-- ARGS...]`: runs the Rune project
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
   passed on to the runtime as given; mods cannot read them yet.
@@ -30,6 +30,9 @@ and the binary is `rune`.
     the cached index, if any, to skip yanked releases.
   - `RUNE_TOOLCHAIN_INSTALL` says whether it installs: `ask` (the default: on a terminal it
     asks, elsewhere it only says what is available), `always` or `never`.
+  - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-rt-web`,
+    which no release does yet (see
+    [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
 - `rune scribe <command>`: mod package management. The commands are defined in

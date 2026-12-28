@@ -57,6 +57,11 @@ pub struct RunArgs {
     #[arg(long)]
     pub minimal: bool,
 
+    /// Run in a browser instead of a window (experimental: no release of the runtime can yet,
+    /// only a local build)
+    #[arg(long, conflicts_with_all = ["minimal", "args"])]
+    pub web: bool,
+
     /// Do not look for a newer runtime release nor download missing mods (also
     /// RUNE_OFFLINE=1)
     #[arg(long)]

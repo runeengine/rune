@@ -2,7 +2,12 @@
 // Needs Playwright, and ./build.sh to have been run.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { pack } from "./bench/pack.mjs";
 import { serve } from "./serve.mjs";
@@ -15,12 +20,12 @@ const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] })
 const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
 
 /** Opens a page and records what it logs. */
-async function open(path) {
+async function open(path, base = url) {
   const page = await context.newPage();
   const log = [];
   page.on("console", (message) => log.push(message.text()));
   page.on("pageerror", (error) => log.push(`uncaught: ${error.message}`));
-  await page.goto(url + path);
+  await page.goto(new URL(path, base).href);
   return { page, log };
 }
 
@@ -32,8 +37,8 @@ async function waitFor(what, check, log) {
   throw new Error(`timed out waiting for ${what}\n${log.join("\n")}`);
 }
 
-async function runs() {
-  const { page, log } = await open("?rpak=hello_web.rpak");
+async function runs(path = "?rpak=hello_web.rpak", expected = note) {
+  const { page, log } = await open(path);
   await waitFor("the mod", () => log.some((l) => l.includes("Hello from spinner!")), log);
   // The mod turns its text, so the picture has to keep changing.
   const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: 800, height: 500 } });
@@ -54,7 +59,7 @@ async function runs() {
     const texts = assets.map(async ([path, file]) => [path, await file.text()]);
     return { cached, seconds, assets: await Promise.all(texts) };
   });
-  assert.deepEqual(prepared.assets, [["note.txt", note]]);
+  assert.deepEqual(prepared.assets, [["note.txt", expected]]);
   return { page, prepared };
 }
 
@@ -78,6 +83,78 @@ async function interfaceWorks(rpak) {
   assert.deepEqual(said, ["interface: changed", "interface: found 2"], log.join("\n"));
   assert.deepEqual(log.filter((l) => /uncaught|panicked|ERROR/.test(l)), []);
   await page.close();
+}
+
+/** Runs a copy of the demo with `rune run --web`, changes it and reloads the page. */
+async function runsFromTheCommandLine() {
+  const repository = fileURLToPath(new URL("../..", import.meta.url));
+  execFileSync("cargo", ["build", "--quiet", "--locked", "-p", "runeengine_cli"], { cwd: repository });
+  const dir = mkdtempSync(join(tmpdir(), "rune-web-"));
+  let rune;
+  try {
+    const toolchain = join(dir, "home/toolchains/0.0.3");
+    mkdirSync(toolchain, { recursive: true });
+    writeFileSync(join(toolchain, "toolchain.toml"),
+      'version = "0.0.3"\ncontracts = [1]\nexecutable = "rune-rt"\n');
+    symlinkSync(join(repository, "target/debug/web"), join(toolchain, "web"));
+    const project = join(dir, "project");
+    cpSync(new URL("demo/hello_web", import.meta.url), project, { recursive: true });
+    // As natively, the toolchain that is named runs it whatever it asks for.
+    const manifest = join(project, "rune.toml");
+    const toml = readFileSync(manifest, "utf8").replace('rune = "0.0.3"', 'rune = "0.0.2"');
+    writeFileSync(manifest, toml);
+    const rmod = join(project, "mods/spinner/rmod.toml");
+    writeFileSync(rmod, readFileSync(rmod, "utf8").replace('rune = "0.0.3"', 'rune = "0.0.2"'));
+
+    // In a process group, which Ctrl+C would end as a whole.
+    rune = spawn(join(repository, "target/debug/rune"), ["+0.0.3", "run", "--web", "--offline", project], {
+      detached: true,
+      env: { ...process.env, RUNE_HOME: join(dir, "home"), RUNE_WEB_OPEN: "0" },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    let said = "";
+    rune.stdout.on("data", (data) => (said += data));
+    const address = () => said.match(/^Open (.*)$/m)?.[1];
+    await waitFor("the address", () => address() || rune.exitCode !== null, [said]);
+    assert.ok(address(), said);
+
+    const first = await runs(address());
+    assert.deepEqual(first.prepared.cached, { files: false, mods: 0 });
+    await first.page.close();
+
+    writeFileSync(join(project, "assets/note.txt"), "changed");
+    const second = await runs(address(), "changed");
+    assert.deepEqual(second.prepared.cached, { files: false, mods: 1 });
+    const kept = await second.page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const rpaks = await (await root.getDirectoryHandle("rune")).getDirectoryHandle("rpaks");
+      let count = 0;
+      for await (const _ of rpaks.keys()) count += 1;
+      return count;
+    });
+    assert.equal(kept, 1);
+    await second.page.close();
+
+    writeFileSync(manifest, "not a manifest");
+    const broken = await open(address());
+    const text = () => broken.page.textContent("#message");
+    await waitFor("an error", async () => (await text()).startsWith("error"), broken.log);
+    assert.match(await text(), /500 .*rune\.toml|500 .*TOML/);
+    await broken.page.close();
+
+    // Another site that made its name lead here.
+    const status = await new Promise((resolve, reject) =>
+      request(new URL("project.rpak", address()), { headers: { host: "example.com" } }, (r) =>
+        resolve(r.resume().statusCode),
+      )
+        .on("error", reject)
+        .end(),
+    );
+    assert.equal(status, 403);
+  } finally {
+    if (rune?.exitCode === null) process.kill(-rune.pid);
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** `archive` with `from` replaced by `to`, of the same length, in the file at `path`. */
@@ -106,6 +183,9 @@ try {
 
   await interfaceWorks(interfaceRpak);
   console.log("interface: works");
+
+  await runsFromTheCommandLine();
+  console.log("rune run --web: works");
 
   const rpak = readFileSync(new URL("www/hello_web.rpak", import.meta.url));
   await fails(Buffer.from("not an rpak"), /invalid rpak archive/);

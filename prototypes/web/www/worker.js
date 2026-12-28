@@ -12,15 +12,18 @@ import build from "./pkg/build.js";
 /** Written last: a directory without it was left half written. */
 const DONE = ".prepared.json";
 
-self.onmessage = async ({ data: rpak }) => {
+self.onmessage = async ({ data: { rpak, development } }) => {
   try {
-    self.postMessage({ prepared: await prepare(rpak) });
+    self.postMessage({ prepared: await prepare(rpak, development) });
   } catch (e) {
     self.postMessage({ error: e?.message ?? String(e) });
   }
 };
 
-async function prepare(rpak) {
+async function prepare(rpak, development) {
+  const version = development ? undefined : build.rune;
+  // What the files were checked for.
+  const checked = development ? "development" : build.id;
   const archive = new Uint8Array(await rpak.arrayBuffer());
   const id = hex(await crypto.subtle.digest("SHA-256", archive));
   const root = await (
@@ -35,9 +38,10 @@ async function prepare(rpak) {
     const cached = { files: info !== undefined, mods: 0 };
     let project;
     // The checks depend on the version, so files kept by another build are checked again.
-    if (info?.build !== build.id) {
-      project = await openRpak(archive);
-      info = await unpack(rpaks, id, project);
+    if (info?.checked !== checked) {
+      project = await openRpak(archive, version);
+      info = await unpack(rpaks, id, project, checked);
+      if (development) await removeOthers(rpaks, id, info);
     }
 
     const mods = [];
@@ -46,7 +50,7 @@ async function prepare(rpak) {
       if (file) {
         cached.mods += 1;
       } else {
-        project ??= await openRpak(archive);
+        project ??= await openRpak(archive, version);
         const { component } = project.mods.find((module) => module.hash === hash);
         await writeFile(compiled, [hash], await compile(name, component));
         file = await readFile(compiled, [hash]);
@@ -63,17 +67,29 @@ async function prepare(rpak) {
   });
 }
 
-async function openRpak(archive) {
+async function openRpak(archive, version) {
   await initFront();
-  return open(archive, build.rune);
+  return open(archive, version);
 }
 
-async function unpack(rpaks, id, project) {
+/** Removes what else is kept of the project in development `info` is of: it was changed since. */
+async function removeOthers(rpaks, id, { name, checked }) {
+  const others = [];
+  for await (const other of rpaks.keys()) if (other !== id) others.push(other);
+  for (const other of others) {
+    const info = await readInfo(rpaks, other);
+    if (info?.name === name && info.checked === checked) {
+      await rpaks.removeEntry(other, { recursive: true });
+    }
+  }
+}
+
+async function unpack(rpaks, id, project, checked) {
   await rpaks.removeEntry(id, { recursive: true }).catch(ignoreMissing);
   const dir = await rpaks.getDirectoryHandle(id, { create: true });
   for (const { path, data } of project.files) await writeFile(dir, path.split("/"), data);
   const info = {
-    build: build.id,
+    checked,
     name: project.name,
     mods: project.mods.map(({ name, hash }) => ({ name, hash })),
     assets: project.files

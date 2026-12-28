@@ -6,16 +6,16 @@ use rpak::{Limits, Package};
 use semver::{Version, VersionReq};
 use wasm_bindgen::prelude::*;
 
-/// Reads the rpak `archive` and checks that Rune `version` can run it.
+/// Reads the rpak `archive` and checks that Rune `version` can run it, if one is given.
 ///
 /// Returns `{ name, files: [{ path, data }], mods: [{ name, hash, component }] }`. The mods are
 /// in the order they are loaded, and their components, still to be compiled, not in `files`.
 #[wasm_bindgen]
-pub fn open(archive: &[u8], version: &str) -> Result<Object, JsError> {
-    let version: Version = version.parse()?;
+pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> {
+    let version: Option<Version> = version.map(|version| version.parse()).transpose()?;
     let package = Package::from_archive(archive, Limits::default())?;
     let project = &package.manifest().project;
-    check("the project", project.rune.as_ref(), &version)?;
+    check("the project", project.rune.as_ref(), version.as_ref())?;
 
     let entries: Vec<String> = package.mods().map(Package::entry_path).collect();
     let files = Array::new();
@@ -32,7 +32,7 @@ pub fn open(archive: &[u8], version: &str) -> Result<Object, JsError> {
     for module in package.mods() {
         let name = &module.manifest().module.name;
         let compat = module.manifest().compat.rune.as_ref();
-        check(&format!("mod `{name}`"), compat, &version)?;
+        check(&format!("mod `{name}`"), compat, version.as_ref())?;
         mods.push(&object(&[
             ("name", name.into()),
             ("hash", module.content_hash().to_string().into()),
@@ -46,11 +46,15 @@ pub fn open(archive: &[u8], version: &str) -> Result<Object, JsError> {
     ]))
 }
 
-fn check(what: &str, requirement: Option<&VersionReq>, version: &Version) -> Result<(), JsError> {
-    match requirement {
-        Some(requirement) if !requirement.matches(version) => Err(JsError::new(&format!(
-            "{what} needs Rune `{requirement}`, but this runtime is {version}"
-        ))),
+fn check(
+    what: &str,
+    requirement: Option<&VersionReq>,
+    version: Option<&Version>,
+) -> Result<(), JsError> {
+    match requirement.zip(version) {
+        Some((requirement, version)) if !requirement.matches(version) => Err(JsError::new(
+            &format!("{what} needs Rune `{requirement}`, but this runtime is {version}"),
+        )),
         _ => Ok(()),
     }
 }

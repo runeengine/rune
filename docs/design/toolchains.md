@@ -251,6 +251,18 @@ directory are the project's, passed on as given; the runtime makes them the `Pro
 (`bevy_rune`). Mods cannot read them yet: wasvy gives mods no WASI arguments, and the host
 API has no call for them.
 
+### In a browser
+
+A prototype, in no release yet: `rune run --web` starts `web/rune-rt-web` in the toolchain
+directory in place of the runtime, by the same contract. It serves the project to a browser, with
+a build of the runtime for it (see [`prototypes/web`](../../prototypes/web)).
+
+- **In the toolchain, not the front**: the browser's runtime is as much of one version as the
+  native one, and so is the rpak format between the two. The front only learns the option.
+- **Only linked toolchains have it**, once built. Releasing it means adding it to the archives, or
+  as one of its own that is only downloaded for `--web`: it is the same on every platform but for
+  the small server.
+
 ### Resolving mods
 
 The front resolves mods and gives the runtime the result, as cargo does for rustc: the
