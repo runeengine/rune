@@ -7,8 +7,9 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ### Added
 
-- `bevy_rune` builds for browsers (`wasm32-unknown-unknown`), without a loader of mods: the app adds
-  it. `RunePluginBuilder::dir_reader` reads assets and mods from elsewhere than the file system.
+- `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`), without a loader of
+  mods: `Rune::app` gives the app to add one to. `Rune::with_dir_reader` reads assets and mods from
+  elsewhere than the file system.
 
 ### Fixed
 

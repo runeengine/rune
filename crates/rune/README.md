@@ -12,7 +12,7 @@ let options = RunOptions {
     project_dir: "path/to/project".into(), // assets are loaded from `<project_dir>/assets`
     ..Default::default()
 };
-Rune::new().with_options(options).run();
+Rune::new().with_options(options).run()?;
 ```
 
 Relative project paths are resolved against the current directory. `RunOptions` also selects
@@ -24,6 +24,25 @@ resolves its mods first, as the `rune` front does (with scribe) before starting 
 
 The Bevy setup itself lives in [`bevy_rune`](https://github.com/runeengine/rune/tree/main/crates/bevy_rune); this crate turns run options into
 that plugin and starts the app.
+
+## In a browser
+
+It builds for `wasm32-unknown-unknown` too. There is no file system there, so `with_dir_reader`
+says what reads the assets directory and each mod's, and `with_canvas` what to draw in. Nothing
+loads mods by itself: `app()` gives the app before it runs, to add the plugin that does.
+
+```rust
+Rune::new()
+    .with_options(options)
+    .with_dir_reader(|dir| Box::new(reader_of(dir)))
+    .with_canvas("#game")
+    .app()?
+    .add_plugins(ModLoader)
+    .run();
+```
+
+[`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web) does this. With a
+reader, whether the project and its mods are there is not checked first.
 
 ## Examples
 

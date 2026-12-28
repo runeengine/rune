@@ -6,11 +6,10 @@
 mod files;
 mod timing;
 
-use bevy::prelude::*;
-use bevy_rune::{ModSource, RunePlugin};
 use files::FilesReader;
 use jco::JcoLoaderPlugin;
 use js_sys::Array;
+use rune::{ModSource, RunOptions, Rune};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
@@ -41,14 +40,17 @@ pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError
     let files: HashMap<PathBuf, File> = assets.chain(mods).collect();
     let reader = FilesReader::new(files);
 
-    let plugin = RunePlugin::builder()
-        .canvas(canvas)
-        .asset_dir(ASSETS_DIR.into())
-        .mods(sources)
-        .dir_reader(move |dir| Box::new(reader.of(dir)))
-        .build();
-    App::new()
-        .add_plugins((plugin, JcoLoaderPlugin, timing::plugin))
+    let options = RunOptions {
+        project_dir: PathBuf::new(),
+        mods: sources,
+        ..Default::default()
+    };
+    Rune::new()
+        .with_options(options)
+        .with_dir_reader(move |dir| Box::new(reader.of(dir)))
+        .with_canvas(canvas)
+        .app()?
+        .add_plugins((JcoLoaderPlugin, timing::plugin))
         .run();
     Ok(())
 }

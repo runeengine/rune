@@ -6020,6 +6020,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "runeengine"
+version = "0.0.3"
+dependencies = [
+ "bevy",
+ "bevy_rune",
+ "log",
+]
+
+[[package]]
 name = "runeengine_manifest"
 version = "0.1.0"
 dependencies = [
@@ -6074,10 +6083,10 @@ name = "runtime"
 version = "0.0.0"
 dependencies = [
  "bevy",
- "bevy_rune",
  "console_error_panic_hook",
  "jco",
  "js-sys",
+ "runeengine",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasvy_runtime",

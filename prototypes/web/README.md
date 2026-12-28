@@ -64,7 +64,7 @@ an rpak, serves it with the page at `http://127.0.0.1:7863`, on this machine onl
 |---|---|
 | `rune`, the front | `www/rune-web.js`, and `front/js/worker.js` with `front` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
-| `rune-rt` | `runtime`: `bevy_rune`, as natively, built for `wasm32-unknown-unknown` |
+| `rune-rt` | `runtime`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
 
 1. The worker checks the rpak, with the `rpak` crate, and that the project and its mods work with

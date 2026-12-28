@@ -11,10 +11,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 bevy.workspace = true
-bevy_rune = { path = "../../../crates/bevy_rune", features = ["image_formats", "render"] }
 console_error_panic_hook = "0.1"
 jco.workspace = true
 js-sys.workspace = true
+rune = { package = "runeengine", path = "../../../crates/rune", features = ["image_formats", "render"] }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 wasvy_runtime.workspace = true
