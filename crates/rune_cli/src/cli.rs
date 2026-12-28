@@ -38,6 +38,8 @@ pub struct Cli {
 pub enum Commands {
     /// Run a Rune project
     Run(RunArgs),
+    /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
+    Pack(PackArgs),
     /// Manage mods declared in rune.toml
     Scribe(scribe::cli::ScribeArgs),
     /// Manage the Rune runtimes installed or linked side by side
@@ -70,6 +72,21 @@ pub struct RunArgs {
     /// Arguments to pass to the project, after `--`
     #[arg(last = true)]
     pub args: Vec<OsString>,
+}
+
+#[derive(Args)]
+pub struct PackArgs {
+    /// Path of the project directory to pack. Defaults to the current directory.
+    pub path: Option<PathBuf>,
+
+    /// File to write, replaced if it exists. Defaults to <NAME>-<VERSION>.rpak in the current
+    /// directory
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+
+    /// Do not download missing mods (also RUNE_OFFLINE=1)
+    #[arg(long)]
+    pub offline: bool,
 }
 
 #[derive(Args)]

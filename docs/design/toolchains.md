@@ -97,8 +97,8 @@ every version the requirement allows must be one each mod's `compat.rune` allows
 project may run with any of them (a project without a requirement allows every version, so
 only mods without `compat.rune` fit it). `scribe install` (and `rune scribe install`) only
 picks mod versions that fit, picks a locked version again once it no longer does, and fails
-when a mod cannot fit (a `path` mod, or one with no fitting version), naming it; building or
-publishing an rpak will check the same.
+when a mod cannot fit (a `path` mod, or one with no fitting version), naming it; `rune pack`
+checks the same, and publishing an rpak will.
 
 ### Newer releases
 

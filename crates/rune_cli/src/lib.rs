@@ -7,10 +7,10 @@ mod toolchain;
 mod uninstall;
 
 use clap::Parser;
-use cli::{Cli, Commands, GlobalOptions, RunArgs, SelfCommand};
+use cli::{Cli, Commands, GlobalOptions, PackArgs, RunArgs, SelfCommand};
 use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// The project directory or rpak `rune run` was given: `path`, relative to the current directory, or
@@ -68,6 +68,26 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
     toolchain::run(toolchain, &launch, bundled, args.offline, args.web)
 }
 
+fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
+    let project_dir = args.path.as_deref().unwrap_or(Path::new("."));
+    match rpak::pack(project_dir, args.output.as_deref(), args.offline) {
+        Ok((path, size)) => {
+            if !global.quiet {
+                let size = match size as f64 / 1000.0 {
+                    kb if kb < 1000.0 => format!("{kb:.1} kB"),
+                    kb => format!("{:.1} MB", kb / 1000.0),
+                };
+                println!("packed {} ({size})", path.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.
 fn take_toolchain(args: &mut Vec<OsString>) -> Result<Option<Override>, String> {
     let Some(arg) = args.get(1) else {
@@ -98,6 +118,7 @@ pub fn main() -> ExitCode {
             eprintln!("error: +TOOLCHAIN only applies to `rune run`");
             ExitCode::FAILURE
         }
+        Commands::Pack(args) => pack_command(&cli.global, args),
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
         Commands::SelfCommand(args) => match args.command {

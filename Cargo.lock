@@ -7796,7 +7796,6 @@ dependencies = [
  "flate2",
  "runeengine_manifest",
  "runeengine_rmod",
- "runeengine_scribe",
  "tar",
  "tempfile",
 ]

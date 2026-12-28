@@ -33,16 +33,12 @@ assets/...                     the project's assets
 - It caps how much an archive may expand to (`Limits`), since archives come from anyone.
 - Archives are built deterministically, as [rmod](https://github.com/runeengine/rune/tree/main/crates/rmod)'s are.
 
-`Package::from_project_dir` packs a project directory. To do so from the command line, with its mods resolved as `rune run` does:
-
-```sh
-cargo run -p runeengine_rpak --example pack -- <project dir> <out.rpak>
-```
+`Package::from_project_dir` packs a project directory and its mods, resolved by the caller.
 
 ## Status
 
 - Implemented, as a draft that will change: building, reading and checking archives in memory.
+- `rune pack` makes one of a project.
 - `rune run <file>.rpak` runs one: it unpacks it with `Package::unpack` and runs the directory. A
   prototype runs them in a browser, see
   [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web).
-- Not yet: a `rune` command that packs a project.

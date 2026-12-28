@@ -100,8 +100,8 @@ fn build(toolchain: Option<PathBuf>) -> Result<()> {
     let mut pack = Command::new(env!("CARGO"));
     pack.args(["run", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
-        .args(["-p", "runeengine_rpak", "--example", "pack", "--"])
-        .args(["demo/hello_web", "www/hello_web.rpak"]);
+        .args(["-p", "runeengine_cli", "--", "pack", "--offline"])
+        .args(["demo/hello_web", "--output", "www/hello_web.rpak"]);
     check(&mut pack)?;
 
     cargo(["build", "--locked", "--release", "-p", "rune-rt-web"])?;

@@ -39,6 +39,11 @@ and the binary is `rune`.
     [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
+- `rune pack [PATH] [--output FILE] [--offline]`: packs the project in `PATH` (default: the
+  current directory) into an [rpak](https://github.com/runeengine/rune/tree/main/crates/rpak),
+  `<name>-<version>.rpak` in the current directory by default, replacing the one there. It has
+  the project's `rune.toml`, `rune.lock`, `assets` (every file in it) and mods, which have to be
+  built, and are resolved, downloaded and checked as `rune run` does.
 - `rune scribe <command>`: mod package management. The commands are defined in
   [`scribe`](https://github.com/runeengine/rune/tree/main/crates/scribe) and shared with the standalone `scribe` binary.
 - `rune toolchain <command>`: runtimes kept side by side under `~/.rune/toolchains` (or

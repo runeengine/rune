@@ -21,9 +21,9 @@ export function pack(feature) {
   writeFileSync(join(mod, "rmod.toml"),
     `[mod]\nname = "bench"\nversion = "0.1.0"\ndescription = "Measured"\nentry = "bench.wasm"\n`);
   writeFileSync(join(project, "rune.toml"),
-    `[project]\nname = "${feature}"\nversion = "0.1.0"\n\n[mods]\nbench = { path = "mods/bench" }\n`);
+    `[project]\nname = "${feature}"\nversion = "0.1.0"\nrune = ">=0.0.1"\n\n[mods]\nbench = { path = "mods/bench" }\n`);
   const rpak = `${project}.rpak`;
   run("run", "--quiet", "--manifest-path", join(root, "../../../Cargo.toml"),
-    "-p", "runeengine_rpak", "--example", "pack", "--", project, rpak);
+    "-p", "runeengine_cli", "--", "pack", "--offline", project, "--output", rpak);
   return rpak;
 }
