@@ -78,9 +78,12 @@ function instance(id) {
   );
 }
 
-/** The name jco gives the export `name`: `my-system` is `mySystem`. */
+/**
+ * The name jco gives the export `name`: `my-system` is `mySystem`. The compiler makes names
+ * lowercase before jco gets them, so `my-HTTP-system` is `myHttpSystem`.
+ */
 function exportName(name) {
-  return name.replace(/-(.)/g, (_, letter) => letter.toUpperCase());
+  return name.toLowerCase().replace(/-(.)/g, (_, letter) => letter.toUpperCase());
 }
 
 function message(e) {

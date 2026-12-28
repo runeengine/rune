@@ -2377,6 +2377,7 @@ dependencies = [
  "js-component-bindgen",
  "serde_json",
  "wasm-bindgen",
+ "wasmparser 0.263.0",
 ]
 
 [[package]]

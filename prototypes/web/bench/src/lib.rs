@@ -17,7 +17,7 @@ wit_bindgen::generate!({
             export idle: func(commands: commands);
             export move-all: func(query: query);
             export prepare: func(commands: commands);
-            export change: func(query: query, commands: commands);
+            export change-ALL: func(query: query, commands: commands);
             export check: func(commands: commands, query: query);
             include wasvy:ecs/guest@0.0.11;
         }
@@ -95,7 +95,7 @@ impl Guest for Bench {
         commands.spawn(&[state("20")]).try_despawn();
     }
 
-    fn change(query: Query, commands: Commands) {
+    fn change_all(query: Query, commands: Commands) {
         while let Some(result) = query.iter() {
             let component = result.component(0);
             assert_eq!(component.get(), b"1");
@@ -134,7 +134,8 @@ fn setup_interface(app: App) {
     prepare.add_commands();
     app.add_systems(&Schedule::ModStartup, &[&prepare]);
 
-    let change = System::new("change");
+    // Names can have words in capitals, which jco itself fails on.
+    let change = System::new("change-ALL");
     change.add_query(&[
         QueryFor::With(MARKER.to_owned()),
         QueryFor::Mut(STATE.to_owned()),

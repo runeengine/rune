@@ -125,10 +125,8 @@ where it is cheap, and `wasvy_jco` does the same, so that mods work alike. With 
 systems it would add up: keeping the instance took a run from 0.36 ms to 0.07 ms in a test outside
 Bevy. But a mod could then keep state between runs, which it cannot natively.
 
-What `wasvy_jco` does not do:
-
-- It fails on names with capitals, such as `my-HTTP-system`.
-- Methods that a host adds to wasvy's interface are not supported, only the interface itself.
+What `wasvy_jco` does not do: methods that a host adds to wasvy's interface are not supported, only
+the interface itself.
 
 Not tried: browsers other than Chromium, a real GPU, input, sound, large projects, and calling
 methods of components (`invoke`).
