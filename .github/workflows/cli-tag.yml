@@ -1,0 +1,108 @@
+# Releases the front: signs and pushes the tag cli/v<version>, and starts cli-release.yml on it,
+# which builds and publishes the executables. Design: docs/design/releasing.md#releasing-the-front.
+#
+# Started by hand ("Run workflow") on main, once crates.yml has published runeengine_cli. The
+# version is the one in its manifest, and the commit the one the crate was published from.
+
+name: Release the front
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-tag
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # CI's runs on the commit
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: bash .github/scripts/install-rust.sh
+
+      - name: Read the version, and the commit it was published from
+        id: version
+        run: |
+          version=$(cargo pkgid -p runeengine_cli | sed 's/.*[@#]//')
+          commit=$(bash .github/scripts/front-commit.sh "$version")
+          echo "rune $version, published from $commit"
+          {
+            echo "version=$version"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check that CI passed on main
+        run: bash .github/scripts/check-ci.sh main "$COMMIT"
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+      - name: Check that it is not released yet
+        run: |
+          released=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if grep -Fxq "cli/v$VERSION" <<<"$released"; then
+            echo "::error::cli/v$VERSION is already released: raise the version of runeengine_cli first"
+            exit 1
+          fi
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  tag:
+    name: Sign the tag
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Holds the key. Deploys from main and release branches only, after a reviewer approves: the
+    # only approval of the front's release.
+    environment: release
+    permissions:
+      contents: write # the tag
+      actions: write # starts cli-release.yml
+    env:
+      TAG: cli/v${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.check.outputs.version }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign and push the tag
+        run: bash .github/scripts/sign-release-tag.sh "$TAG" "$COMMIT" "rune $VERSION"
+        env:
+          RUNE_TAG_KEY: ${{ secrets.RUNE_TAG_KEY }}
+
+      # Also when it existed already.
+      - name: Check the tag's signature
+        run: bash .github/scripts/check-release-tag.sh "$TAG" "$COMMIT"
+
+      # On the tag, so that it runs what the tag holds, and may deploy to `cloudflare`.
+      - name: Start the release
+        run: |
+          gh workflow run cli-release.yml --ref "$TAG" -f "tag=$TAG"
+          echo "Started [cli-release.yml]($GITHUB_SERVER_URL/$GH_REPO/actions/workflows/cli-release.yml) on \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"

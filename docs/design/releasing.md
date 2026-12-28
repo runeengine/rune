@@ -6,6 +6,7 @@ Status: in use from 0.0.2, the first runtime released; 0.0.1 is on crates.io alo
 [`crates.yml`](../../.github/workflows/crates.yml),
 [`yank.yml`](../../.github/workflows/yank.yml),
 [`check-key.yml`](../../.github/workflows/check-key.yml),
+[`cli-tag.yml`](../../.github/workflows/cli-tag.yml),
 [`cli-release.yml`](../../.github/workflows/cli-release.yml),
 [`cli-check.yml`](../../.github/workflows/cli-check.yml) and
 [`ci.yml`](../../.github/workflows/ci.yml); the repository settings they rely on (see
@@ -96,8 +97,8 @@ default, so that a run started by mistake publishes nothing.
   other crates of that release (see [Crate versions](toolchains.md#crate-versions)). The
   workflow takes no version input, so the version released and the version built can never
   differ; it passes the version it read to `package-runtime`.
-- The tag `v<version>` is [signed by the maintainer](#signing-the-tag) once every build has
-  passed, just before they approve `release`. A failed build therefore leaves no tag behind,
+- The tag `v<version>` is [signed and pushed](#signing-the-tag) by the job `release`, once every
+  build has passed and a maintainer has approved it. A failed build therefore leaves no tag behind,
   which matters because no tag can be moved or deleted.
 - It refuses to start when the tag already exists, or the published index already lists the
   version (`publish-index` refuses that too, but only at the end, after every build).
@@ -111,28 +112,52 @@ again.
 
 ### Signing the tag
 
-A release's tag is annotated and signed with the maintainer's own GPG key.
+A release's tag is annotated and signed in CI, with a GPG key used for nothing else. The job that
+holds the key waits for the approval of the environment `release`, and then:
 
-1. Start the workflow, and wait until every build has passed and `release` asks for approval.
-2. Sign the tag on the commit that was built, and push it. The run's summary has the commands,
-   with the version and the commit filled in:
+1. [`sign-release-tag.sh`](../../.github/scripts/sign-release-tag.sh) signs the tag on the
+   commit that was built, checks it, since it could not be taken back, and pushes it. A tag that
+   exists already, when the job is run again, is left as it is.
+2. [`check-release-tag.sh`](../../.github/scripts/check-release-tag.sh) reads the tag back from
+   GitHub, and fails unless it is on that commit and signed by the key whose fingerprint
+   [`release-tag-signer.sh`](../../.github/scripts/release-tag-signer.sh) holds.
+
+- **Why signed in CI**: signed by hand, as up to `cli/v0.1.3`, every release stopped for commands
+  and a passphrase on the maintainer's machine.
+- **What it costs**: the signature now says that the release was approved in `release`, no longer
+  that the maintainer's machine was there too. Someone who took over the maintainer's GitHub
+  account could approve, and so sign. The environment's reviewer is what protects tags.
+- **A key of its own**, not the maintainer's personal one, nor a subkey of it: if it leaks, it is
+  removed from the account and replaced, and nothing else was signed with it. While it is on the
+  account, whoever holds it can sign commits that GitHub shows as verified by the maintainer.
+- **No passphrase**: it would be stored beside the key, for the same jobs to read.
+
+To make the key, or replace it, on the maintainer's machine:
+
+1. Make it, in a directory of its own. The email is one that is verified on the GitHub account,
+   or its `users.noreply.github.com` address; GitHub shows tags as verified only then.
 
    ```sh
-   git fetch origin
-   git tag -s v0.0.2 <commit> -m "Rune 0.0.2"
-   git push origin v0.0.2
+   export GNUPGHOME=$(mktemp -d)
+   gpg --batch --passphrase '' --quick-generate-key "<name> <<email>>" ed25519 sign never
+   gpg --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10 }'
+   gpg --armor --export
    ```
 
-3. Approve `release`. It first runs
-   [`check-release-tag.sh`](../../.github/scripts/check-release-tag.sh), which fails unless the
-   tag is on the built commit and signed by the key whose fingerprint the script holds. If the
-   tag was forgotten, push it and use "Re-run failed jobs".
+2. Add the public key, the last command's output, to the account (Settings, SSH and GPG keys).
+   Keys that signed earlier tags stay there, unless they leaked, so that those stay verified.
+3. Set the private key as the secret `RUNE_TAG_KEY` of the environment `release`, then delete the
+   directory. There is no backup: a key that is lost is replaced.
 
-- **Why not signed by CI**: the key would have to be in the `release` environment and, for
-  GitHub to show the tag as verified, on a maintainer's account, where a leak would let others
-  sign as them. Signed by hand, the key never leaves the maintainer's machine.
-- **Changing who signs**: the account and the fingerprint are in the script. A change to them
-  is made on `main` and brought over to maintained lines like a fix.
+   ```sh
+   gpg --batch --export-secret-keys | base64 | tr -d '\n' |
+     gh secret set RUNE_TAG_KEY --env release --repo runeengine/rune
+   gpgconf --kill all && rm -rf "$GNUPGHOME" && unset GNUPGHOME
+   ```
+
+4. Put the fingerprint, printed in the first step, in `release-tag-signer.sh`: on `main`, and
+   brought over to maintained lines like a fix.
+5. Run [`check-key`](#checking-the-key).
 
 ## Jobs
 
@@ -278,22 +303,23 @@ A release takes longer, which is fine for something done a few times a month.
 
 ### release
 
-Runs in the protected environment `release`, the only place the signing key exists:
+Runs in the protected environment `release`, the only place the signing keys exist:
 
-- **Environment**: deployment only from release branches (and `main`, for `yank` and `check-key`), and a
+- **Environment**: deployment only from release branches (and `main`, for `yank`, `check-key` and `cli-tag`), and a
   required reviewer approves each run, after the builds have succeeded and before anything is
   signed. While the project has one maintainer, they approve their own runs: the approval is
   a last look before signing, not a second person.
-- **Secrets**: `RUNE_DIST_KEY`, the encrypted `index.key` (base64), and
+- **Secrets**: `RUNE_TAG_KEY`, the [key for tags](#signing-the-tag); `RUNE_DIST_KEY`, the encrypted `index.key` (base64), and
   `RUNE_DIST_KEY_PASSWORD`. The key is written to a temporary file for the signing step and
   removed after it. The backup key is never here (see
   [Signing](toolchains.md#signing)).
-- **Permissions**: `contents: write` (the release), plus `id-token: write` and
+- **Permissions**: `contents: write` (the tag and the release), plus `id-token: write` and
   `attestations: write` for build provenance.
 
 Steps:
 
-1. Checks [the tag's signature](#signing-the-tag), then downloads every build's `dist/`, and
+1. [Signs and pushes the tag](#signing-the-tag), before anything is built, since that runs the
+   build scripts of dependencies; then downloads every build's `dist/`, and
    checks out `gh-pages` into `site/`.
 2. `cargo xtask publish-index --fragments dist --current site --key <key> --official`: refuses
    a key that is not one of those built into fronts, checks the published index as a front
@@ -480,17 +506,19 @@ A dry run never sees the real key, so it cannot tell whether the environment hol
 one, and a release only finds out once every target is built. The workflow `check-key`,
 started by hand on `main` and approved like a release, reads the key and its password in the
 `release` environment and checks that the key is one of those built into fronts
-(`cargo xtask check-key`). It signs nothing, has no permission to write, and prints only the
-public key. It is run before the first release, and whenever the secrets change.
+(`cargo xtask check-key`). It also signs a tag that it never pushes with the [key for
+tags](#signing-the-tag), and checks it as a release does. It has no permission to write, and
+prints only the public key. It is run before the first release, and whenever the secrets change.
 
 ## Setting up the repository
 
 The workflows rely on settings made by hand, once:
 
-- **Environment `release`**: deployment branches `release/v*`, and `main` for `yank` and `check-key`; the
+- **Environment `release`**: deployment branches `release/v*`, and `main` for `yank`, `check-key` and `cli-tag`; the
   maintainer as required reviewer, with "Prevent self-review" off so that they can approve
   their own runs; secrets `RUNE_DIST_KEY` (the primary's encrypted `index.key`, base64:
-  `base64 -w0 index.key`) and `RUNE_DIST_KEY_PASSWORD`, tried with
+  `base64 -w0 index.key`), `RUNE_DIST_KEY_PASSWORD`, and `RUNE_TAG_KEY` (see [Signing the
+  tag](#signing-the-tag)), tried with
   [`check-key`](#checking-the-key) once set. No other environment or repository
   secret holds them.
 - **Environment `crates`**: deployment branches `release/v*`, and `main` for `crates.yml`; the
@@ -651,8 +679,8 @@ build jobs, which then run in an environment of their own.
 
 The `rune` command is released with [dist](https://github.com/axodotdev/cargo-dist) (formerly
 cargo-dist). [`cli-release.yml`](../../.github/workflows/cli-release.yml) is generated by it from
-[`dist-workspace.toml`](../../dist-workspace.toml), and starts when a tag `cli/v<version>` is
-pushed:
+[`dist-workspace.toml`](../../dist-workspace.toml), and started on a tag `cli/v<version>` by
+[`cli-tag.yml`](../../.github/workflows/cli-tag.yml):
 
 ```text
 GitHub Releases, tag cli/v<version>         immutable once published
@@ -671,30 +699,30 @@ machine would then download again (see [Crate versions](toolchains.md#crate-vers
 1. Raise the version of `runeengine_cli`, date its section in
    [`changelogs/front.md`](../../changelogs/front.md), and merge that into `main`.
 2. Publish the crate with [`crates.yml`](#publishing-the-front-and-shared-crates).
-3. Sign the tag on the commit it was published from, and push it. Nothing asks for an approval
-   after this:
-
-   ```sh
-   git fetch origin
-   git tag -s cli/v0.1.2 <commit> -m "rune 0.1.2"
-   git push origin cli/v0.1.2
-   ```
+3. Start [`cli-tag.yml`](../../.github/workflows/cli-tag.yml) on `main`, and approve it. It
+   [signs the tag](#signing-the-tag) on the commit the crate was published from, pushes it, and
+   starts `cli-release.yml` on it, which asks for no other approval.
 
 4. Once it is published, `dist.runeengine.org/install.sh` and `install.ps1`, which the README and
    the [book](../../book/src/installing.md) give, are changed to it (see [The
    domain](#the-domain)). If only that job fails, use "Re-run failed jobs", or raise the version
    in the targets of the two Redirect Rules by hand: until then they give the version before.
 
+- **Started by `cli-tag.yml`, not by the tag** (`dispatch-releases`): GitHub starts no workflow for
+  a tag that another pushes with its own token, but does when asked to. Pushing with a deploy key
+  instead would take one more secret that can write to the repository.
 - **The tag comes first**, unlike [the runtime's](#starting-a-release), since that is how dist
   works. A build that fails for a passing reason goes on with "Re-run failed jobs". When only a
   new commit can fix it, the version is given up and the next one released, since no tag can be
-  moved.
+  moved. If `cli-release.yml` was never started, run `cli-tag.yml` again: it uses the tag that
+  exists.
 - **Trying it before**: every pull request runs `dist plan`, which also fails when the workflow is
   not what `dist-workspace.toml` generates, but builds nothing. After a change to how the
   front is built, add `pr-run-mode = "upload"` there in the pull request, run `dist generate`,
   and remove both before merging: every target is then built, and published nowhere.
 - **The tag is checked** by [`cli-check.yml`](../../.github/workflows/cli-check.yml), a job of ours
-  that dist calls: signed by the maintainer, on a commit CI passed on in `main`, which is the
+  that dist calls: the one the run is on, signed by the [key for
+  tags](#signing-the-tag), on a commit CI passed on in `main`, which is the
   one the crate was published from. If it fails, nothing is published. It has to be one of
   `local-artifacts-jobs`: a failure in `plan-jobs` skips the builds, and dist's publishing job
   takes skipped for passed, so it would publish a release without them.
