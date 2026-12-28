@@ -16,6 +16,7 @@ const DEFAULT_DIR_NAME: &str = ".rune";
 /// ├── mods/<name>/<version>/<id>/   mods installed from registries, shared by all projects
 /// ├── toolchains/                  runtimes of each Rune version (see `rune_toolchain`)
 /// ├── cache/runs/<project>/         what `rune run` last gave the runtime for each project
+/// ├── cache/rpaks/<hash>/           rpaks `rune run` ran, unpacked
 /// └── credentials.toml             API tokens of registries, written by `scribe login`
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +62,12 @@ impl RuneHome {
     /// the resolved mod list. Rewritten on every run; safe to delete.
     pub fn runs_dir(&self) -> PathBuf {
         self.root.join("cache").join("runs")
+    }
+
+    /// Directory where `rune run` unpacks rpaks, each by the hash of its archive. Safe to delete
+    /// while none is running.
+    pub fn rpaks_dir(&self) -> PathBuf {
+        self.root.join("cache").join("rpaks")
     }
 
     /// The API tokens saved by `scribe login`.
