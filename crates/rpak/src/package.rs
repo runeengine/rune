@@ -84,6 +84,30 @@ impl Package {
         })
     }
 
+    /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
+    /// assets, and `mods`, its resolved mods.
+    pub fn from_project_dir(
+        dir: impl AsRef<Path>,
+        mods: impl IntoIterator<Item = rmod::Package>,
+    ) -> Result<Self, Error> {
+        let dir = dir.as_ref();
+        let read = |name| {
+            let path = dir.join(name);
+            std::fs::read_to_string(&path).map_err(|source| Error::Io { path, source })
+        };
+        let manifest_toml = read(MANIFEST_FILE_NAME)?;
+        let lock_toml = match read(LOCK_FILE_NAME) {
+            Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
+            lock => Some(lock?),
+        };
+        let mut assets = BTreeMap::new();
+        let assets_dir = dir.join(ASSETS_DIR);
+        if assets_dir.is_dir() {
+            read_assets(&assets_dir, "", &mut assets)?;
+        }
+        Self::new(manifest_toml, lock_toml, mods, assets)
+    }
+
     /// Reads an rpak archive, checking that it holds a valid `rune.toml`, the mods it
     /// declares and nothing that does not belong in an rpak, within `limits`.
     pub fn from_archive(archive: &[u8], limits: Limits) -> Result<Self, Error> {
@@ -347,4 +371,28 @@ impl<R: Read> Read for LimitedReader<'_, R> {
         self.remaining -= n as u64;
         Ok(n)
     }
+}
+
+/// Adds the files in `dir` and below to `assets`, by their path after `prefix`.
+fn read_assets(
+    dir: &Path,
+    prefix: &str,
+    assets: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), Error> {
+    let error = |path: &Path, source| Error::Io {
+        path: path.to_owned(),
+        source,
+    };
+    for entry in std::fs::read_dir(dir).map_err(|e| error(dir, e))? {
+        let path = entry.map_err(|e| error(dir, e))?.path();
+        let name = path.file_name().and_then(|name| name.to_str());
+        let name = name.ok_or_else(|| error(&path, io::Error::other("the name is not UTF-8")))?;
+        if path.is_dir() {
+            read_assets(&path, &format!("{prefix}{name}/"), assets)?;
+        } else {
+            let data = std::fs::read(&path).map_err(|e| error(&path, e))?;
+            assets.insert(format!("{prefix}{name}"), data);
+        }
+    }
+    Ok(())
 }

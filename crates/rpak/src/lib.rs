@@ -6,17 +6,24 @@
 //! neither a registry nor a mod store.
 //!
 //! A [`Package`] is held in memory: this crate is also used where there is no file system,
-//! such as in a browser. The format is a draft and will change.
+//! such as in a browser. Only
+//! [`Package::from_project_dir`] reads files. The format is a draft and will change.
 
 mod package;
 
 pub use package::{ARCHIVE_EXTENSION, ASSETS_DIR, Limits, MODS_DIR, Package};
 
 use std::fmt;
+use std::path::PathBuf;
 
 /// Error returned when a package cannot be built or read.
 #[derive(Debug)]
 pub enum Error {
+    /// A file or directory of the project could not be read.
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     /// The package's `rune.toml` is invalid.
     Manifest(rune_manifest::Error),
     /// The package's `rune.lock` is invalid.
@@ -34,6 +41,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Self::Manifest(source) => source.fmt(f),
             Self::Lockfile(source) => source.fmt(f),
             Self::Mod { name, source } => write!(f, "mod `{name}`: {source}"),
@@ -49,6 +57,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Io { source, .. } => Some(source),
             Self::Manifest(source) => Some(source),
             Self::Lockfile(source) => Some(source),
             Self::Mod { source, .. } => Some(source),

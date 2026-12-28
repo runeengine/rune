@@ -151,3 +151,23 @@ fn rejects_an_archive_that_expands_too_much() {
     let err = Package::from_archive(&package().to_archive(), limits).unwrap_err();
     assert!(matches!(err, Error::TooLarge { limit: 1024 }), "{err}");
 }
+
+#[test]
+fn a_project_directory_is_packed_with_its_assets_and_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = Package::from_project_dir(dir.path(), mods()).unwrap_err();
+    assert!(missing.to_string().contains("rune.toml"), "{missing}");
+
+    std::fs::write(dir.path().join("rune.toml"), PROJECT).unwrap();
+    std::fs::create_dir_all(dir.path().join("assets/img")).unwrap();
+    std::fs::write(dir.path().join("assets/img/a.png"), "png").unwrap();
+    // Not part of a package.
+    std::fs::write(dir.path().join("notes.txt"), "notes").unwrap();
+    let from_dir = || Package::from_project_dir(dir.path(), mods());
+    assert_eq!(from_dir().unwrap(), package());
+
+    let lock = lock(module("physics", "1.2.3", "").content_hash());
+    std::fs::write(dir.path().join("rune.lock"), &lock).unwrap();
+    let locked = Package::new(PROJECT.to_owned(), Some(lock), mods(), assets()).unwrap();
+    assert_eq!(from_dir().unwrap(), locked);
+}
