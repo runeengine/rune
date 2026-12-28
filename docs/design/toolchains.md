@@ -473,7 +473,8 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
   older versions may run releases, but are neither tested nor supported. 26H1, which only
   ships on some new Arm machines and cannot move to 26H2, is newer and is supported.
 - **macOS**: macOS 27 runs only on Apple silicon, so there is no Intel (`x86_64`) build;
-  Intel Macs stop at macOS 26. GitHub's Intel runners end in 2027 anyway.
+  Intel Macs stop at macOS 26. GitHub's Intel runners end in 2027 anyway. Releases are not
+  built for macOS [for now](releasing.md#macos-is-paused).
 - **Raising the minimum** drops machines that ran a release before, so it is done only in a
   minor (or major) release, never in a patch release (see [Compatibility between
   releases](#compatibility-between-releases)). A project pinned to an older line keeps the
@@ -481,8 +482,9 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
 
 ### Building
 
-- CI (GitHub Actions) builds a matrix of targets: Windows x64 and arm64, macOS arm64, Linux
-  x64 and arm64 (see [Supported platforms](#supported-platforms)).
+- CI (GitHub Actions) builds a matrix of targets: Windows x64 and arm64, Linux x64
+  and arm64, and macOS arm64, which is [paused](releasing.md#macos-is-paused) (see [Supported
+  platforms](#supported-platforms)).
 - With `--profile dist` and without the runtime's `dev` feature, which is off by default:
   `rune` has no default features, and crates turn `dev` on only when asked (`--features dev`,
   for local builds of the runtime).

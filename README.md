@@ -13,7 +13,7 @@ and starts it.
 
 ## Installing
 
-Install the `rune` command. On Linux and macOS:
+Install the `rune` command. On Linux:
 
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://dist.runeengine.org/install.sh | sh
@@ -27,7 +27,8 @@ powershell -ExecutionPolicy Bypass -c "irm https://dist.runeengine.org/install.p
 
 It is installed in `~/.rune/bin`, which is added to `PATH`: open a new terminal to use it.
 
-To build it from source instead, with [Rust](https://rustup.rs/) 1.100 or newer:
+To build it from source instead, as is needed on macOS for now, with
+[Rust](https://rustup.rs/) 1.100 or newer:
 
 ```sh
 cargo install --locked --git https://github.com/runeengine/rune runeengine_cli
@@ -47,6 +48,9 @@ Runtimes are built for:
 | Windows | x64, Arm | Windows 11 26H2 |
 | macOS | Apple silicon | macOS 27 |
 | Linux | x64, Arm | glibc 2.43 (Fedora 44, Ubuntu 26.04) |
+
+New versions of the runtime and of `rune` are not built for macOS for now: 0.0.2 is the newest
+runtime there.
 
 ## Running a project
 

@@ -25,7 +25,7 @@ GitHub Pages that fronts read.
 
 ```text
 GitHub Releases, tag v<version>             immutable once published
-├── rune-runtime-<version>-<target>.tar.gz           × 5 targets
+├── rune-runtime-<version>-<target>.tar.gz           × 4 targets
 └── rune-runtime-<version>-<target>.tar.gz.minisig
 
 crates.io                                  a version can be yanked, never replaced
@@ -137,7 +137,7 @@ A release's tag is annotated and signed with the maintainer's own GPG key.
 ## Jobs
 
 ```text
-check ──► build (matrix, 5 targets, no secrets) ──► release (environment `release`)
+check ──► build (matrix, 4 targets, no secrets) ──► release (environment `release`)
       ──► crates (environment `crates`) ──► index
 ```
 
@@ -177,16 +177,11 @@ check ──► build (matrix, 5 targets, no secrets) ──► release (environ
 - **Test**: `cargo test --workspace --locked`, after building the wasm mod the runtime's
   minimal-mode test loads (components are not committed). On Linux (in the same `fedora:44`
   container as release builds) and Windows x64, and for `main` and release branches (pushes
-  to them and pull requests into them) also on Linux Arm and
-  Windows Arm. Pull requests into other branches skip the Arm runners, which are slower and
-  scarcer: an Arm-only failure there shows up once the branch's pull request into `main` is
-  opened. A release needs CI to have passed on the push to its release branch, so every
-  target but macOS is tested before it is released.
-- **No tests on macOS for now**: GitHub does not reliably assign the `xcode-27` runner, and a
-  job it cancels for want of one fails CI, which holds back releases. Until it does, the
-  matrix entry in `ci.yml` is commented out, and a macOS-only failure of the tests goes
-  unnoticed unless they are run on a Mac. Releases are still built on that runner, where
-  `package-runtime --check` starts the runtime.
+  to them and pull requests into them) also on Linux Arm and Windows Arm; not on macOS [for
+  now](#macos-is-paused). Pull requests into other branches skip the Arm runners, which are
+  slower and scarcer: an Arm-only failure there shows up once the branch's pull request into
+  `main` is opened. A release needs CI to have passed on the push to its release branch, so
+  every target is tested before it is released.
 
 Unlike release builds, it uses a cache (`Swatinem/rust-cache`): what it builds is never
 published. Each job has a time limit (30 minutes for lint, 60 for a test job, where a cold
@@ -208,6 +203,22 @@ dependencies, the test mod's lockfile included; CI tests them like any other. It
 release only once it has been out for a week, so that a compromised one is more likely to
 have been pulled first. Dependabot does not update the actionlint image (named by digest in
 `ci.yml`), the zizmor version given to its action, or cargo-deny: those are raised by hand.
+
+### macOS is paused
+
+GitHub does not reliably assign the `xcode-27` runner: a job that gets none is cancelled after
+15 minutes, which fails CI or the release it belongs to. So until it does, nothing runs on
+macOS: no tests, and no builds of the runtime or the front. That is acceptable while Rune is at
+0.0.x.
+
+- **What macOS users get**: `rune toolchain install` picks the newest version with an archive for
+  their machine, so runtime 0.0.2 stays installable. `install.sh` gives the newest front, and
+  fails on macOS once that one has no archive for it: the README and the book say to build the
+  front from source there. A failure of the tests only on macOS goes unnoticed.
+- **To resume**: uncomment the macOS entries in `ci.yml`, `release.yml` and
+  `dist-workspace.toml` (then run `dist generate`), and undo what the README, the book,
+  [Supported platforms](toolchains.md#supported-platforms) and this document say of it. Versions
+  released in between stay without macOS: a published version is never added to.
 
 ### Checking crates
 
@@ -238,7 +249,7 @@ One job per target, each on a native runner, so that nothing is cross-compiled a
 |---|---|---|
 | `x86_64-pc-windows-msvc` | `windows-2025` | |
 | `aarch64-pc-windows-msvc` | `windows-11-arm` | |
-| `aarch64-apple-darwin` | `xcode-27` (macOS 27, with Xcode 27 and its SDK) | `MACOSX_DEPLOYMENT_TARGET=27.0` |
+| `aarch64-apple-darwin` | `xcode-27` (macOS 27, with Xcode 27 and its SDK) | [Paused](#macos-is-paused). `MACOSX_DEPLOYMENT_TARGET=27.0` |
 | `x86_64-unknown-linux-gnu` | `ubuntu-24.04`, in a `fedora:44` container | glibc 2.43 comes from the container, not the runner |
 | `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm`, in a `fedora:44` container | same |
 
@@ -506,7 +517,7 @@ The workflows rely on settings made by hand, once:
   [`ci.yml`](../../.github/workflows/ci.yml) and
   [`pull-request.yml`](../../.github/workflows/pull-request.yml) to pass, by the names of
   their jobs: renaming one means changing the ruleset too. `Test (macOS)` is not required,
-  and [does not run for now](#ci).
+  and [does not run for now](#macos-is-paused).
 - **Branch ruleset** on every branch but the names
   [`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches) allows: creating blocked, with an empty
   bypass list. Matching names by regular expression takes GitHub Enterprise, so the allowed
@@ -645,8 +656,8 @@ pushed:
 
 ```text
 GitHub Releases, tag cli/v<version>         immutable once published
-├── runeengine_cli-<target>.tar.xz (.zip on Windows), and its .sha256    × 5 targets
-├── runeengine_cli-installer.sh             Linux and macOS
+├── runeengine_cli-<target>.tar.xz (.zip on Windows), and its .sha256    × 4 targets
+├── runeengine_cli-installer.sh             Linux
 ├── runeengine_cli-installer.ps1            Windows
 └── sha256.sum, dist-manifest.json
 ```
