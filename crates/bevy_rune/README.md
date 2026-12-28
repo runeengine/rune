@@ -24,7 +24,7 @@ let plugin = RunePlugin::builder()
 It builds for `wasm32-unknown-unknown` too, with WebGL 2. Three things differ there:
 
 - Mods have no wasmtime to run in: it adds wasvy's runtime only, and the app adds a plugin that
-  loads mods, such as the `wasvy_web` crate of
+  loads mods, such as the `wasvy_jco` crate of
   [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web).
 - There is no file system: `RunePluginBuilder::dir_reader` gives the readers of the assets
   directory and of each mod's. It works natively as well.

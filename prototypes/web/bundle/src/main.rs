@@ -92,10 +92,10 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         Path::new("front/js/worker.js"),
         &pkg.join("front/worker.js"),
     )?;
-    let host = pkg.join("runtime/wasvy_web/js");
+    let host = pkg.join("runtime/wasvy_jco/js");
     fs::create_dir_all(&host)?;
     for name in ["host.js", "wasi.js"] {
-        copy(&Path::new("wasvy_web/js").join(name), &host.join(name))?;
+        copy(&Path::new("wasvy_jco/js").join(name), &host.join(name))?;
     }
 
     let rune = version(&root.join("crates/rune/Cargo.toml"))?;

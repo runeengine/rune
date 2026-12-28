@@ -6003,8 +6003,8 @@ dependencies = [
  "runeengine",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasvy_jco",
  "wasvy_runtime",
- "wasvy_web",
  "web-sys",
 ]
 
@@ -7636,6 +7636,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d5f298ec37491f6f9a986add237fc8b8c8d608a43541f368aadb11c2f34898e"
 
 [[package]]
+name = "wasvy_jco"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasvy_runtime",
+]
+
+[[package]]
 name = "wasvy_macros"
 version = "0.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7691,20 +7705,6 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wasvy_macros",
- "wasvy_runtime",
-]
-
-[[package]]
-name = "wasvy_web"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "bevy",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "wasvy_runtime",
 ]
 

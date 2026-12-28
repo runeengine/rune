@@ -83,13 +83,13 @@ only from the compiler here. They are JavaScript, run as a module from a `blob:`
 a content security policy has to allow.
 
 [jco](https://github.com/bytecodealliance/jco) needs a host for the interface of wasvy: the
-`wasvy_web` crate, with its `js/host.js`, in place of `wasvy_wasm`, which runs mods with wasmtime.
+`wasvy_jco` crate, with its `js/host.js`, in place of `wasvy_wasm`, which runs mods with wasmtime.
 It is written against the public API of `wasvy_runtime`, so that no crate has to be patched.
 
 `compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser. With
 the options it sets, it compiles mods to the same bytes as jco's npm package.
 
-`wasvy_web/js/wasi.js` is the WASI (preview 2) mods import, mostly for their standard library. As
+`wasvy_jco/js/wasi.js` is the WASI (preview 2) mods import, mostly for their standard library. As
 natively, mods have no arguments, environment variables, files or HTTP. Unlike natively, their
 input is empty and they have no network: `std::net` returns errors. What a mod prints goes to the
 console, a line at a time. `std::thread::sleep` stops the whole page, as it stops the game
@@ -117,14 +117,14 @@ has it). Per frame, from `bench.mjs`:
 | A system with 1 million steps of integer math and memory access | 6.3 ms | 37 ms |
 
 Part of the difference with 200 entities is not the engine: wasvy_wasm starts the query over for
-each result, which `wasvy_web` does not.
+each result, which `wasvy_jco` does not.
 
 **An instance for each run of a system** is what most of the 0.5 ms is for. wasvy does so natively,
-where it is cheap, and `wasvy_web` does the same, so that mods work alike. With many small
+where it is cheap, and `wasvy_jco` does the same, so that mods work alike. With many small
 systems it would add up: keeping the instance took a run from 0.36 ms to 0.07 ms in a test outside
 Bevy. But a mod could then keep state between runs, which it cannot natively.
 
-What `wasvy_web` does not do:
+What `wasvy_jco` does not do:
 
 - It fails on names with capitals, such as `my-HTTP-system`.
 - Methods that a host adds to wasvy's interface are not supported, only the interface itself.

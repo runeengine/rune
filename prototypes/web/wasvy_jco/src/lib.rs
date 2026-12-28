@@ -20,20 +20,20 @@ use std::sync::Arc;
 use wasvy_runtime::asset::ModAsset;
 
 /// Adds the loader of mods for [`wasvy_runtime`], whose plugin has to be added first.
-pub struct WebLoaderPlugin;
+pub struct JcoLoaderPlugin;
 
-impl Plugin for WebLoaderPlugin {
+impl Plugin for JcoLoaderPlugin {
     fn build(&self, app: &mut App) {
         js::init(host::Host);
-        app.register_asset_loader(WebLoader);
+        app.register_asset_loader(JcoLoader);
     }
 }
 
 /// Loads what `../compiler` made of a mod. Anything else runs as part of the page.
 #[derive(TypePath)]
-struct WebLoader;
+struct JcoLoader;
 
-impl AssetLoader for WebLoader {
+impl AssetLoader for JcoLoader {
     type Asset = ModAsset;
     type Settings = ();
     type Error = anyhow::Error;

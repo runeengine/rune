@@ -16,5 +16,5 @@ rune = { package = "runeengine", path = "../../../crates/rune", features = ["ima
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 wasvy_runtime.workspace = true
-wasvy_web.workspace = true
+wasvy_jco.workspace = true
 web-sys = { version = "0.3", features = ["Blob", "File", "Performance", "Window"] }

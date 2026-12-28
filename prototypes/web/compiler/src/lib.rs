@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 /// The version of the interface the runtime implements.
 const ECS: &str = "0.0.11";
 
-/// Compiles the component `wasm` to one file, for `load` in `../wasvy_web/js/host.js`.
+/// Compiles the component `wasm` to one file, for `load` in `../wasvy_jco/js/host.js`.
 #[wasm_bindgen]
 pub fn compile(wasm: &[u8]) -> Result<Vec<u8>, JsError> {
     let options = TranspileOpts::builder()
