@@ -61,4 +61,4 @@ is written as a `.gitignore`, with paths from the project directory:
 - `rune pack` makes one of a project.
 - `rune run <file>.rpak` runs one: it unpacks it with `Package::unpack` and runs the directory. A
   prototype runs them in a browser, see
-  [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web).
+  [`docs/design/web.md`](https://github.com/runeengine/rune/blob/main/docs/design/web.md).

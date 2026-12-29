@@ -1,5 +1,5 @@
 //! `cargo xtask-web`: builds what runs Rune in browsers, then tests and measures it in one. See
-//! `prototypes/web`.
+//! `docs/design/web.md`.
 //!
 //! What this needs is only built with the feature `web`, which the alias in `.cargo/config.toml`
 //! turns on.
@@ -89,9 +89,9 @@ fn demo() -> PathBuf {
     repository().join("examples/projects/hello_web")
 }
 
-/// Where the mods that are measured are.
-fn prototype() -> PathBuf {
-    repository().join("prototypes/web")
+/// The crate of the mods that are measured and tested.
+fn bench_mod() -> PathBuf {
+    repository().join("crates/xtask/mods/bench")
 }
 
 /// What was built.

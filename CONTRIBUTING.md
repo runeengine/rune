@@ -27,7 +27,7 @@
    in [`examples`](examples/README.md), whose `.wasm` is not committed: a test of
    the runtime loads one. Unless `PATH` has a `tsc` of version 7 or
    later, the compiler of TypeScript, it installs one in `.tools` of the clone, for the
-   [web prototype](prototypes/web/README.md#building). It can be run again at any time.
+   [web prototype](docs/design/web.md#building). It can be run again at any time.
 
 Before opening a pull request, run what CI does:
 

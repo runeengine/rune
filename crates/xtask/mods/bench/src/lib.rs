@@ -23,8 +23,8 @@ wit_bindgen::generate!({
         }
     ",
     path: [
-        "../../../examples/projects/hello_web/mods/spinner/wit/deps/bevy-ecs.wit",
-        "../../../examples/projects/hello_web/mods/spinner/wit/deps/wasvy-ecs.wit",
+        "../../../../examples/projects/hello_web/mods/spinner/wit/deps/bevy-ecs.wit",
+        "../../../../examples/projects/hello_web/mods/spinner/wit/deps/wasvy-ecs.wit",
     ],
     world: "rune:bench/bench",
     generate_all,

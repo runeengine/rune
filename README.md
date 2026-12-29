@@ -107,8 +107,8 @@ rpaks.
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up a clone, and how branches and commits are
-named. The design is in [`docs/design`](docs/design): [toolchains](docs/design/toolchains.md)
-and [releasing](docs/design/releasing.md).
+named. The design is in [`docs/design`](docs/design): [toolchains](docs/design/toolchains.md),
+[releasing](docs/design/releasing.md) and [running in browsers](docs/design/web.md).
 
 ## License
 

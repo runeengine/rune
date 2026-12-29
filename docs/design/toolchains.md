@@ -272,7 +272,7 @@ nothing of rpaks:
 
 A prototype, in no release yet: `rune run --web` starts `web/rune-web-server` in the
 toolchain directory in place of the runtime, by the same contract. It serves the project to a
-browser, with a build of the runtime for it (see [`prototypes/web`](../../prototypes/web)).
+browser, with a build of the runtime for it (see [Running an rpak in a browser](web.md)).
 
 - **In the toolchain, not the front**: the browser's runtime is as much of one version as the
   native one, and so is the rpak format between the two. The front only learns the option.
@@ -625,7 +625,7 @@ older registries for a while.
 Every crate writes its version in its own manifest. Every crate is published on crates.io,
 or will be once it is implemented, except the runtime, apps, the registries and the
 library they share (see [Before publishing](#before-publishing)), the crates of the [web
-prototype](../../prototypes/web), and `xtask`, which only serves this repository. The
+prototype](web.md), and `xtask`, which only serves this repository. The
 crates are versioned by what they are released as, since the front, runtimes and
 registries move at different speeds:
 
@@ -665,7 +665,7 @@ one release's. Nothing in Cargo keeps the crates of a release equal; a check in 
 - **Where releases are named**: each crate says which release it belongs to, in its own
   manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`, `rpak_app`
   or `registries`, or `own` for the [shared crates](#shared-crates) and those of the [web
-  prototype](../../prototypes/web), which are not released. That is the one list.
+  prototype](web.md), which are not released. That is the one list.
   `cargo-release` will group crates too (`shared-version = "<release>"`, see
   [Publishing](#publishing)); once it is configured, the check is to compare its groups
   with this list instead of keeping a second one by hand.

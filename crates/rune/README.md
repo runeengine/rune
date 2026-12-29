@@ -41,7 +41,7 @@ Rune::new()
     .run();
 ```
 
-[`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web) does this. With a
+The [web prototype](https://github.com/runeengine/rune/blob/main/docs/design/web.md) does this. With a
 reader, whether the project and its mods are there is not checked first.
 
 ## Examples
