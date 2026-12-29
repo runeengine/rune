@@ -42,7 +42,7 @@ and the binary is `rune`.
     `rune rpak` removes it.
   - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-web-server`,
     which no release does yet (see
-    [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).
+    [`docs/design/web.md`](https://github.com/runeengine/rune/blob/main/docs/design/web.md)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
 - `rune pack [PATH] [--output FILE] [--offline]`: packs the project in `PATH` (default: the

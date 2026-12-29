@@ -224,8 +224,7 @@ jobs:
       - name: Build the test mod
         run: |
           rustup target add wasm32-wasip2
-          cargo run -p runeengine_rmod --example build_mod --locked -- minimal_mod \
-            --out crates/rune/examples/minimal_run/projects/hello_world/mods/minimal_mod
+          cargo --locked xtask build-mod examples/mods/minimal_mod
 
       - name: Test
         run: cargo test --workspace --locked

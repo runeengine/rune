@@ -8,6 +8,7 @@
 //! Needs rustup. Run it again after a change.
 
 use super::script;
+use crate::build_mod::{self, build_mod};
 use crate::{Result, hex};
 use brotli::enc::BrotliEncoderParams;
 use sha2::{Digest, Sha256};
@@ -19,7 +20,6 @@ use std::process::Command;
 use wasm_bindgen_cli_support::Bindgen;
 
 const BROWSER: &str = "wasm32-unknown-unknown";
-const MOD: &str = "wasm32-wasip2";
 
 /// What is built, as a site serves it.
 pub const WWW: &str = "target/web/www";
@@ -35,7 +35,7 @@ pub fn run(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     // Paths below are relative to here.
     std::env::set_current_dir(root)?;
 
-    execute("rustup", ["target", "add", BROWSER, MOD])?;
+    execute("rustup", ["target", "add", BROWSER, build_mod::TARGET])?;
 
     let profile = if dist { "wasm-dist" } else { "wasm" };
     let www = Path::new(WWW);
@@ -110,25 +110,10 @@ pub fn run(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         &types.join("prepared.d.ts"),
     )?;
 
-    let spinner = "prototypes/web/demo/spinner/Cargo.toml";
-    cargo([
-        "build",
-        "--locked",
-        "--release",
-        "--target",
-        MOD,
-        "--manifest-path",
-        spinner,
-    ])?;
-    copy(
-        &Path::new("prototypes/web/demo/spinner/target")
-            .join(MOD)
-            .join("release/spinner.wasm"),
-        Path::new("prototypes/web/demo/hello_web/mods/spinner/spinner.wasm"),
-    )?;
+    build_mod(root, Path::new("examples/projects/hello_web/mods/spinner"))?;
     let mut pack = Command::new(env!("CARGO"));
     pack.args(["run", "--quiet", "--locked", "-p", "runeengine_cli", "--"])
-        .args(["pack", "--offline", "prototypes/web/demo/hello_web"])
+        .args(["pack", "--offline", "examples/projects/hello_web"])
         .arg("--output")
         .arg(www.join("hello_web.rpak"));
     check(&mut pack)?;

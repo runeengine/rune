@@ -1,4 +1,4 @@
-//! Mod of the web prototype's demo: spawns text and turns it every frame.
+//! Mod of `hello_web`: spawns text and turns it every frame.
 
 use serde_json::{Value, json};
 

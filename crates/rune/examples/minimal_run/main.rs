@@ -1,11 +1,11 @@
-//! Runs one of the Rune projects in `crates/rune/examples/minimal_run/projects`.
+//! Runs one of the Rune projects in `examples/projects` of the repository.
 //!
 //! ```sh
 //! cargo run -p runeengine --example minimal_run                        # runs `hello_world`
 //! cargo run -p runeengine --example minimal_run -- <PROJECT> [--minimal] [--debug]
 //! ```
 //!
-//! `<PROJECT>` is the name of a directory in `projects` and defaults to `hello_world`.
+//! `<PROJECT>` is the name of a directory there and defaults to `hello_world`.
 //! `--minimal` runs without window/rendering and `--debug` turns on debug mode.
 //!
 //! The library resolves no mods: like the `rune` front, the example resolves them with scribe
@@ -18,19 +18,16 @@ use std::process::ExitCode;
 const DEFAULT_PROJECT: &str = "hello_world";
 
 fn projects_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("examples")
-        .join("minimal_run")
-        .join("projects")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/projects")
 }
 
-/// Names of the directories in `projects`, sorted.
+/// Names of the projects there, sorted.
 fn available_projects() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(projects_dir())
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| entry.path().is_dir())
+        .filter(|entry| entry.path().join("rune.toml").is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     names.sort();

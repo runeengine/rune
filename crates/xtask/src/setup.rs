@@ -1,38 +1,20 @@
 //! `cargo xtask setup`: what a fresh clone needs before working on it, as listed in
 //! `CONTRIBUTING.md`. Running it again changes nothing.
 
-use crate::{Result, tsc};
+use crate::{Result, build_mod, tsc};
 use std::path::Path;
 use std::process::Command;
 
 const HOOKS: &str = ".githooks";
-
-/// Where the runtime's minimal-mode test looks for the mod it loads.
-const TEST_MOD: &str = "crates/rune/examples/minimal_run/projects/hello_world/mods/minimal_mod";
 
 /// Sets up the clone at `root`.
 pub fn setup(root: &Path) -> Result<()> {
     turn_on_hooks(root)?;
     // What CI checks code with, and the target mods are built for.
     run(root, "rustup", &["component", "add", "rustfmt", "clippy"])?;
-    run(root, "rustup", &["target", "add", "wasm32-wasip2"])?;
-    // Its .wasm is not committed.
-    run(
-        root,
-        "cargo",
-        &[
-            "run",
-            "--package",
-            "runeengine_rmod",
-            "--example",
-            "build_mod",
-            "--locked",
-            "--",
-            "minimal_mod",
-            "--out",
-            TEST_MOD,
-        ],
-    )?;
+    run(root, "rustup", &["target", "add", build_mod::TARGET])?;
+    // Not committed. A test of the runtime loads one of them.
+    build_mod::build_mods(root, &[])?;
     tsc::install(root)
 }
 

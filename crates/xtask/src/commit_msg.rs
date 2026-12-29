@@ -365,6 +365,8 @@ fn kind_of(path: &str) -> Kind {
         Kind::Other
     } else if parts[0] == "docs" || name.ends_with(".md") || name.starts_with("LICENSE") {
         Kind::Docs
+    } else if parts[0] == "examples" {
+        Kind::Other
     } else if path.starts_with("crates/xtask/") {
         Kind::Xtask
     } else if parts[0] == ".cargo"
@@ -596,6 +598,15 @@ mod tests {
         let crates = ["rmod", "rmod_api", "rmod_client", "xtask"].map(str::to_owned);
         let changes: Vec<Change> = paths.iter().map(|path| change(path)).collect();
         check(message, &crates, &changes)
+    }
+
+    #[test]
+    fn examples_say_nothing_about_the_type() {
+        let mod_dir = "examples/mods/minimal_mod";
+        for file in ["Cargo.toml", "src/lib.rs", "rmod.toml"] {
+            assert_eq!(kind_of(&format!("{mod_dir}/{file}")), Kind::Other, "{file}");
+        }
+        assert_eq!(kind_of("examples/README.md"), Kind::Docs);
     }
 
     #[track_caller]

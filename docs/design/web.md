@@ -4,8 +4,9 @@ What `rune run <file>.rpak` is natively, in a web page: it takes one rpak and ru
 tests whether this can work at all, and is not part of Rune's releases.
 
 Its crates are with the others, in `crates`: `rpak_web`, `rune_runtime_web`, `rune_web_server`,
-`wasvy_jco` and `wasvy_jco_compiler`. What builds and tests them is in `xtask`, behind its feature
-`web`. Here are the demo and the mods that are measured.
+`wasvy_jco` and `wasvy_jco_compiler`. What builds and tests them is in [`xtask`](../../crates/xtask),
+behind its feature `web`, with the mods that are measured in its `mods/bench`. The demo is
+[`examples/projects/hello_web`](../../examples/projects/hello_web).
 
 It is not the rpak app: choosing, downloading and isolating the games of others is up to the
 page that uses it. As with `rune run`, the rpak is trusted.
@@ -54,7 +55,7 @@ the same directory again does.
 
 ## Building
 
-Building takes only Rust, with rustup: `bundle` makes JavaScript of the TypeScript here by leaving
+Building takes only Rust, with rustup: `bundle` makes JavaScript of the TypeScript by leaving
 out the types, with `oxc`, which jco is made of too. It does not check them.
 
 The crates for browsers are empty on other targets, so that builds and tests of the whole workspace

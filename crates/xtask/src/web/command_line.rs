@@ -2,7 +2,7 @@
 
 use super::browser::Browser;
 use super::test::{Cached, demo_note, open_message, runs, runs_with};
-use super::{Result, output, prototype, repository, same, www};
+use super::{Result, demo, output, repository, same, www};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -42,7 +42,7 @@ pub async fn works(browser: &Browser, version: &str) -> Result<()> {
         format!("version = \"{version}\"\ncontracts = [1]\nexecutable = \"rune-rt\"\n"),
     )?;
     let project = dir.path().join("project");
-    copy_dir(&prototype().join("demo/hello_web"), &project)?;
+    copy_dir(&demo(), &project)?;
     // As natively, the toolchain that is named runs it whatever it asks for.
     let manifest = project.join("rune.toml");
     for path in [&manifest, &project.join("mods/spinner/rmod.toml")] {

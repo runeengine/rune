@@ -46,6 +46,9 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
 - `setup`: prepare a fresh clone, as
   [`CONTRIBUTING.md`](https://github.com/runeengine/rune/blob/main/CONTRIBUTING.md#setting-up-a-clone)
   says. Hooks the clone already has (`core.hooksPath`) are kept.
+- `build-mod [<dir>...]`: build mods written in Rust into their mod directories, where `rmod.toml`
+  is next to `Cargo.toml`. By default, all those in
+  [`examples`](https://github.com/runeengine/rune/tree/main/examples). `setup` does it too.
 - `install-tsc`: the part of `setup` that installs `tsc`, the compiler of TypeScript, in `.tools`.
 - `yank --version <v> [--undo] --current <dir> --key <key> [--out <dir>]`: mark a published
   version yanked, or no longer.
@@ -80,7 +83,7 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
 ## For browsers
 
 `cargo xtask-web`, another alias, turns on the feature `web` and builds, tests and measures the
-[web prototype](https://github.com/runeengine/rune/tree/main/prototypes/web): `bundle`, `test`,
+[web prototype](https://github.com/runeengine/rune/blob/main/docs/design/web.md): `bundle`, `test`,
 `bench`, `serve` and `types`. What only this depends on is not built for the tasks above.
 
 ## A local mirror

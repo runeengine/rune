@@ -4,7 +4,7 @@ description = "Runs wasvy mods with the browser's own wasm engine, compiled by j
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
-# Part of the web prototype (see prototypes/web), which is not released.
+# Part of the web prototype (see docs/design/web.md), which is not released.
 publish = false
 license.workspace = true
 repository.workspace = true

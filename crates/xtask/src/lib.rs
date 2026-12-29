@@ -10,8 +10,11 @@
 //! for the hooks in `.githooks`, and `pr-message`, `language` and `check-versions` check pull
 //! requests, what is written and the versions of crates, for CI.
 //!
+//! `build-mod` builds the mods in `examples`.
+//!
 //! `web`, with the feature of that name, builds and tests what runs Rune in browsers.
 
+pub mod build_mod;
 pub mod commit_msg;
 pub mod index;
 pub mod language;

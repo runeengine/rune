@@ -11,22 +11,6 @@ This crate owns the package format: building and unpacking archives. The mod man
 manifests without the packaging dependencies. Like [`rpak`](https://github.com/runeengine/rune/tree/main/crates/rpak), this crate must stay
 free of server, network and UI dependencies.
 
-## Examples
-
-- `build_mod`: builds a mod in `examples/build_mod/mods`, chosen by name (default
-  `minimal_mod`), into a mod directory: `rmod.toml` plus the wasm component named by its
-  `mod.entry`. Each mod there is a standalone crate (outside the workspace) written with
-  [wasvy](https://github.com/wasvy-org/wasvy); `minimal_mod` logs a message and spawns an
-  entity when it is loaded.
-
-  ```sh
-  rustup target add wasm32-wasip2
-  cargo run -p runeengine_rmod --example build_mod
-  # Also write the mod directory used by the rune `minimal_run` example:
-  cargo run -p runeengine_rmod --example build_mod -- minimal_mod \
-      --out crates/rune/examples/minimal_run/projects/hello_world/mods/minimal_mod
-  ```
-
 ## Archives
 
 An rmod archive (`<name>-<version>.rmod`) is a gzip-compressed tar holding exactly two

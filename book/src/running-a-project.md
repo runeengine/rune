@@ -39,5 +39,7 @@ entity. In a clone
 `cargo xtask setup`, which also builds the mod:
 
 ```sh
-rune run crates/rune/examples/minimal_run/projects/hello_world
+rune run examples/projects/hello_world
 ```
+
+Its mod is not in the project, but in `examples/mods`. [`examples`](https://github.com/runeengine/rune/tree/main/examples) has more.

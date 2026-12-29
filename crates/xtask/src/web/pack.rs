@@ -1,13 +1,13 @@
-//! Builds the mod in `bench` and an rpak with it.
+//! Builds the mod in `mods/bench` and an rpak with it.
 
-use super::{Result, output, prototype, repository};
+use super::{Result, bench_mod, output, repository};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
 /// The path of an rpak with the mod that has `feature`.
 pub fn pack(feature: &str) -> Result<PathBuf> {
-    let bench = prototype().join("bench");
+    let bench = bench_mod();
     output(
         Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--locked", "--release"])

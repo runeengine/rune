@@ -1,4 +1,4 @@
-# Builds the runtime for browsers (prototypes/web) and runs projects on it in Chromium.
+# Builds the runtime for browsers (docs/design/web.md) and runs projects on it in Chromium.
 #
 # Apart from ci.yml, which releases wait for: the prototype is in none of them, so its failure
 # must not hold one back. Nor is it required of pull requests; it shows when a change to the
@@ -10,7 +10,6 @@ name: Web
 on:
   pull_request:
     paths: &paths
-      - "prototypes/web/**"
       # What it is built from, or tested with.
       - "crates/bevy_rune/**"
       - "crates/rmod/**"
@@ -28,6 +27,7 @@ on:
       - "crates/wasvy_jco/**"
       - "crates/wasvy_jco_compiler/**"
       - "crates/xtask/**"
+      - "examples/projects/hello_web/**"
       - .cargo/config.toml
       - Cargo.toml
       - Cargo.lock
@@ -87,7 +87,7 @@ jobs:
 
       - name: Check formatting
         run: |
-          for manifest in prototypes/web/{bench,demo/spinner}/Cargo.toml; do
+          for manifest in {crates/xtask/mods/bench,examples/projects/hello_web/mods/spinner}/Cargo.toml; do
             cargo fmt --manifest-path "$manifest" --check
           done
 
