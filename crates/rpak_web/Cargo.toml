@@ -1,0 +1,26 @@
+[package]
+name = "runeengine_rpak_web"
+description = "Reads and checks rpaks, in a browser"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Part of the web prototype (see prototypes/web), which is not released.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for browsers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
+[target.'cfg(target_family = "wasm")'.dependencies]
+js-sys.workspace = true
+rpak.workspace = true
+semver.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

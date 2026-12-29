@@ -1,0 +1,30 @@
+[package]
+name = "runeengine_runtime_web"
+description = "Runs a prepared Rune project, in a browser"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Part of the web prototype (see prototypes/web), which is not released.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for browsers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
+[target.'cfg(target_family = "wasm")'.dependencies]
+bevy.workspace = true
+js-sys.workspace = true
+rune = { workspace = true, features = ["image_formats", "render"] }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+wasvy_runtime.workspace = true
+wasvy_jco.workspace = true
+web-sys = { workspace = true, features = ["Blob", "File", "Performance", "Window"] }
+
+[lints]
+workspace = true

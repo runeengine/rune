@@ -1,0 +1,27 @@
+{
+  // For the TypeScript of the crates for browsers, which `cargo xtask-web bundle` makes JavaScript
+  // of. It does not read this: `cargo xtask-web types` checks the types with it, after that.
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": [],
+    "strict": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    // Each file is built by itself, by leaving out its types.
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    // Imports by path are of the files next to each other once built.
+    "rootDirs": ["crates/rune_web_server/www", "crates/rpak_web/ts", "target/web/types", "target/web/types/pkg"],
+    // What is imported at a path with a hash, and so only by its type.
+    "paths": {
+      "compiler": ["./target/web/types/pkg/compiler.d.ts"],
+      "runtime": ["./target/web/types/pkg/runtime.d.ts"]
+    }
+  }
+}

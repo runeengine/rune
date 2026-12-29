@@ -8,17 +8,41 @@ publish = false
 license.workspace = true
 repository.workspace = true
 
+[features]
+# `cargo xtask-web`. Off by default, so that the Git hooks do not wait for what it is built from.
+web = [
+    "dep:brotli",
+    "dep:chromiumoxide",
+    "dep:futures",
+    "dep:oxc",
+    "dep:regex",
+    "dep:tempfile",
+    "dep:tiny_http",
+    "dep:tokio",
+    "dep:wasm-bindgen-cli-support",
+]
+
 [dependencies]
+brotli = { workspace = true, optional = true }
+chromiumoxide = { workspace = true, optional = true }
 clap.workspace = true
 flate2.workspace = true
+futures = { workspace = true, optional = true }
 minisign.workspace = true
+# The version jco uses, so that there is one to build.
+oxc = { version = "0.161.0", default-features = false, features = ["codegen", "isolated_declarations", "semantic", "transformer"], optional = true }
+regex = { workspace = true, optional = true }
 rune_toolchain = { workspace = true, features = ["index"] }
 semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
 sha2.workspace = true
 tar.workspace = true
+tempfile = { workspace = true, optional = true }
+tiny_http = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["macros", "rt-multi-thread", "time"] }
 toml.workspace = true
+wasm-bindgen-cli-support = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The round-trip test installs what it publishes, as a front does.

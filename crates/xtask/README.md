@@ -46,6 +46,7 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
 - `setup`: prepare a fresh clone, as
   [`CONTRIBUTING.md`](https://github.com/runeengine/rune/blob/main/CONTRIBUTING.md#setting-up-a-clone)
   says. Hooks the clone already has (`core.hooksPath`) are kept.
+- `install-tsc`: the part of `setup` that installs `tsc`, the compiler of TypeScript, in `.tools`.
 - `yank --version <v> [--undo] --current <dir> --key <key> [--out <dir>]`: mark a published
   version yanked, or no longer.
 - `keygen --out <dir> [--unencrypted]`: a new signing key, `index.key` (encrypted with
@@ -75,6 +76,12 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
 - `pr-message --base <commit>`: check the title and description of a pull request, in
   `PR_TITLE` and `PR_BODY`, the same way, against what changes from `<commit>` to `HEAD`. Run
   by [`pull-request.yml`](https://github.com/runeengine/rune/blob/main/.github/workflows/pull-request.yml).
+
+## For browsers
+
+`cargo xtask-web`, another alias, turns on the feature `web` and builds, tests and measures the
+[web prototype](https://github.com/runeengine/rune/tree/main/prototypes/web): `bundle`, `test`,
+`bench`, `serve` and `types`. What only this depends on is not built for the tasks above.
 
 ## A local mirror
 
