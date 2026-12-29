@@ -5,7 +5,8 @@ tests whether this can work at all, and is not part of Rune's releases.
 
 Its crates are with the others, in `crates`: `rpak_web`, `rune_runtime_web`, `rune_web_server`,
 `wasvy_jco` and `wasvy_jco_compiler`. What builds and tests them is in `xtask`, behind its feature
-`web`. Here are the demo and the mods that are measured.
+`web`. Here are the mods that are measured. The demo is
+[`examples/projects/hello_web`](../../examples/projects/hello_web).
 
 It is not the rpak app: choosing, downloading and isolating the games of others is up to the
 page that uses it. As with `rune run`, the rpak is trusted.

@@ -84,7 +84,12 @@ fn repository() -> &'static Path {
         .expect("this crate is in `crates`")
 }
 
-/// The demo, and the mods that are measured.
+/// The project that is run.
+fn demo() -> PathBuf {
+    repository().join("examples/projects/hello_web")
+}
+
+/// Where the mods that are measured are.
 fn prototype() -> PathBuf {
     repository().join("prototypes/web")
 }

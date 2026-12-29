@@ -22,7 +22,10 @@ wit_bindgen::generate!({
             include wasvy:ecs/guest@0.0.11;
         }
     ",
-    path: ["../demo/spinner/wit/deps/bevy-ecs.wit", "../demo/spinner/wit/deps/wasvy-ecs.wit"],
+    path: [
+        "../../../examples/projects/hello_web/mods/spinner/wit/deps/bevy-ecs.wit",
+        "../../../examples/projects/hello_web/mods/spinner/wit/deps/wasvy-ecs.wit",
+    ],
     world: "rune:bench/bench",
     generate_all,
 });

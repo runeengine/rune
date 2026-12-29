@@ -22,8 +22,7 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 #[test]
 fn minimal_mode_runs_mods() {
     let project_dir = std::path::absolute(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../rune/examples/minimal_run/projects/hello_world"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/projects/hello_world"),
     )
     .unwrap();
     let temp = tempfile::tempdir().unwrap();
@@ -32,7 +31,7 @@ fn minimal_mode_runs_mods() {
         mods: vec![LaunchMod {
             id: "minimal_mod".into(),
             version: "0.1.0".parse().unwrap(),
-            dir: project_dir.join("mods").join("minimal_mod"),
+            dir: project_dir.join("../../mods/minimal_mod"),
             entry: "minimal_mod.wasm".into(),
         }],
     }

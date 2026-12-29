@@ -46,16 +46,15 @@ reader, whether the project and its mods are there is not checked first.
 
 ## Examples
 
-- `minimal_run`: runs a project in `examples/minimal_run/projects`, chosen by name
-  (default `hello_world`). `--minimal` runs headless and `--debug` turns on debug mode.
+- `minimal_run`: runs a project in
+  [`examples/projects`](https://github.com/runeengine/rune/tree/main/examples/projects) of the
+  repository, chosen by name (default `hello_world`). `--minimal` runs headless and `--debug` turns on debug mode.
 
-  `hello_world` loads the local mod in `mods/minimal_mod`, resolved by the example with
-  scribe, as the front does. Build its component first with the
-  rmod `build_mod` example (the `.wasm` is not committed):
+  `hello_world` loads the local mod in `examples/mods/minimal_mod`, resolved by the example with
+  scribe, as the front does. Build its component first (the `.wasm` is not committed):
 
   ```sh
-  cargo run -p runeengine_rmod --example build_mod -- minimal_mod \
-      --out crates/rune/examples/minimal_run/projects/hello_world/mods/minimal_mod
+  cargo xtask build-mod
   cargo run -p runeengine --example minimal_run
   cargo run -p runeengine --example minimal_run -- hello_world --minimal
   ```

@@ -3,7 +3,7 @@
 use super::browser::{Browser, Page};
 use super::pack::pack;
 use super::site::Site;
-use super::{Result, command_line, export, prototype, same, www};
+use super::{Result, command_line, demo, export, same, www};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -147,9 +147,7 @@ pub async fn runs_with<'a>(
 }
 
 pub fn demo_note() -> Result<String> {
-    Ok(fs::read_to_string(
-        prototype().join("demo/hello_web/assets/note.txt"),
-    )?)
+    Ok(fs::read_to_string(demo().join("assets/note.txt"))?)
 }
 
 /// Compares what the browser gets, compressed, with the files: those of `bundle --dist`.

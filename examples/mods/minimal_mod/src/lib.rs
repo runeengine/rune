@@ -1,10 +1,10 @@
 //! Minimal Rune mod built with [wasvy](https://github.com/wasvy-org/wasvy).
 //!
 //! Compiles to a wasm component that logs a message and spawns an empty entity when it is
-//! loaded. Build it with the `build_mod` example of the `rmod` crate:
+//! loaded. In a clone of Rune, build it with:
 //!
 //! ```sh
-//! cargo run -p runeengine_rmod --example build_mod -- minimal_mod
+//! cargo xtask build-mod examples/mods/minimal_mod
 //! ```
 
 wit_bindgen::generate!({

@@ -89,8 +89,8 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn parses_build_mod_example() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/build_mod/mods/minimal_mod");
+    fn parses_minimal_mod_example() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mods/minimal_mod");
         let manifest = Manifest::from_mod_dir(dir).unwrap();
         assert_eq!(manifest.module.name, "minimal_mod");
     }

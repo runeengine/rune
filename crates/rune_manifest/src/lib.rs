@@ -214,14 +214,13 @@ mod tests {
 
     #[test]
     fn parses_hello_world_example_project() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../rune/examples/minimal_run/projects/hello_world");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/projects/hello_world");
         let manifest = Manifest::from_project_dir(dir).unwrap();
 
         assert_eq!(manifest.project.name, "hello_world");
         assert_eq!(
             manifest.mods["minimal_mod"].path(),
-            Some(Path::new("mods/minimal_mod"))
+            Some(Path::new("../../mods/minimal_mod"))
         );
     }
 

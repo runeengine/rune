@@ -46,6 +46,9 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
 - `setup`: prepare a fresh clone, as
   [`CONTRIBUTING.md`](https://github.com/runeengine/rune/blob/main/CONTRIBUTING.md#setting-up-a-clone)
   says. Hooks the clone already has (`core.hooksPath`) are kept.
+- `build-mod [<dir>...]`: build mods written in Rust into their mod directories, where `rmod.toml`
+  is next to `Cargo.toml`. By default, all those in
+  [`examples`](https://github.com/runeengine/rune/tree/main/examples). `setup` does it too.
 - `install-tsc`: the part of `setup` that installs `tsc`, the compiler of TypeScript, in `.tools`.
 - `yank --version <v> [--undo] --current <dir> --key <key> [--out <dir>]`: mark a published
   version yanked, or no longer.

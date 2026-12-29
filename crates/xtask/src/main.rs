@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use xtask::commit_msg::Report;
 use xtask::index::{self, KEY_PASSWORD_ENV, SigningKey};
-use xtask::{commit_msg, language, package, pre_commit, pre_push, setup, tsc, versions};
+use xtask::{build_mod, commit_msg, language, package, pre_commit, pre_push, setup, tsc, versions};
 
 /// Release tasks: packaging runtimes and publishing their signed index. Also checks commits
 /// and their messages.
@@ -19,8 +19,14 @@ struct Cli {
 #[derive(Subcommand)]
 enum Task {
     /// Prepare a fresh clone: turn on the Git hooks, add the Rust components and target CI
-    /// uses, build the mod a test of the runtime loads, and install tsc
+    /// uses, build the mods in examples, and install tsc
     Setup,
+    /// Build mods written in Rust into their mod directories: by default, all those in
+    /// examples
+    BuildMod {
+        /// Mod directories, with the rmod.toml and the crate of each
+        dirs: Vec<PathBuf>,
+    },
     /// Install tsc 7, the compiler of TypeScript, in .tools of the clone, unless PATH has it
     InstallTsc,
     /// Pack a built rune-rt into a toolchain archive, with its index entry (<archive>.json)
@@ -152,6 +158,7 @@ fn main() -> ExitCode {
 fn run(task: Task) -> xtask::Result<()> {
     match task {
         Task::Setup => setup::setup(commit_msg::root()?.as_ref())?,
+        Task::BuildMod { dirs } => build_mod::build_mods(commit_msg::root()?.as_ref(), &dirs)?,
         #[cfg(feature = "web")]
         Task::Web { task } => xtask::web::run(task)?,
         Task::InstallTsc => tsc::install(commit_msg::root()?.as_ref())?,

@@ -68,8 +68,10 @@ entity. In a clone [set up](CONTRIBUTING.md#setting-up-a-clone) with `cargo xtas
 also builds the mod:
 
 ```sh
-rune run crates/rune/examples/minimal_run/projects/hello_world
+rune run examples/projects/hello_world
 ```
+
+Its mod is not in the project, but in `examples/mods`. [`examples`](examples/README.md) has more.
 
 A project's `rune.toml` looks like this:
 
@@ -85,7 +87,7 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 
 - [`rune_cli`](crates/rune_cli): every command of `rune`.
 - [`rune_manifest`](crates/rune_manifest): the format of `rune.toml` and `rune.lock`.
-- [`rmod`](crates/rmod): what a mod is made of, and an example that builds one.
+- [`rmod`](crates/rmod): what a mod is made of. There are [examples](examples/README.md) of mods.
 
 ## What works
 
