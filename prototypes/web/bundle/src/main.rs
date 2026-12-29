@@ -1,15 +1,17 @@
-//! Builds the prototype: the wasm modules and glue in `www/pkg`, and the demo's rpak. Then it
-//! puts what `rune run --web` starts in the toolchain directory given, `target/debug` of the
+//! Builds the prototype in `target/www`: the page, the wasm modules and glue in its `pkg`, and the
+//! demo's rpak. Then it puts what `rune run --web` starts in the toolchain directory given, `target/debug` of the
 //! repository by default, as `web`.
 //!
 //! ```sh
 //! cargo run -p bundle -- [--dist] [toolchain directory]
 //! ```
 //!
-//! With `--dist` the wasm modules are smaller, and everything in `www/pkg` is there compressed
+//! With `--dist` the wasm modules are smaller, and everything in `pkg` is there compressed
 //! too, for a site to serve (`<file>.br`). It takes minutes longer.
 //!
 //! Needs rustup. Run it again after a change.
+
+mod script;
 
 use brotli::enc::BrotliEncoderParams;
 use sha2::{Digest, Sha256};
@@ -24,6 +26,11 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const BROWSER: &str = "wasm32-unknown-unknown";
 const MOD: &str = "wasm32-wasip2";
+
+/// What is built, as a site serves it.
+const WWW: &str = "target/www";
+/// The types of what is built, for tsconfig.json: `<name>/<name>.d.ts`, and `build.d.ts`.
+const TYPES: &str = "target/types/pkg";
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -61,8 +68,11 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     run("rustup", ["target", "add", BROWSER, MOD])?;
 
     let profile = if dist { "dist" } else { "release" };
-    let pkg = Path::new("www/pkg");
-    remove(pkg)?;
+    let www = Path::new(WWW);
+    let pkg = &www.join("pkg");
+    let types = Path::new(TYPES);
+    remove(www)?;
+    remove(types)?;
     // One at a time: built together, each would get the features the others turn on.
     for (package, name) in [
         ("runeengine_rpak_web", "rpak"),
@@ -83,19 +93,28 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
             .input_path(format!("target/{BROWSER}/{profile}/{package}.wasm"))
             .out_name(name)
             .web(true)?
-            .typescript(false)
+            .typescript(true)
             .remove_name_section(true)
             .omit_default_module_path(false)
             .generate(pkg.join(name))?;
+        // Only the names without hashes are known when types are checked.
+        let dir = types.join(name);
+        fs::create_dir_all(&dir)?;
+        let file = format!("{name}.d.ts");
+        fs::rename(pkg.join(name).join(&file), dir.join(&file))?;
+        fs::remove_file(pkg.join(name).join(format!("{name}_bg.wasm.d.ts")))?;
     }
-    copy(
-        Path::new("rpak_web/js/worker.js"),
+    script::build(
+        Path::new("rpak_web/ts/worker.ts"),
         &pkg.join("rpak/worker.js"),
     )?;
     let host = pkg.join("runtime/wasvy_jco/js");
     fs::create_dir_all(&host)?;
-    for name in ["host.js", "wasi.js"] {
-        copy(&Path::new("wasvy_jco/js").join(name), &host.join(name))?;
+    for name in ["host", "wasi"] {
+        script::build(
+            &Path::new("wasvy_jco/ts").join(format!("{name}.ts")),
+            &host.join(format!("{name}.js")),
+        )?;
     }
 
     let rune = version(&root.join("crates/rune/Cargo.toml"))?;
@@ -112,6 +131,10 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
              runtime: \"{runtime}\",\n}};\n"
         ),
     )?;
+    fs::write(types.join("build.d.ts"), BUILD_TYPES)?;
+    let page = Path::new("rune_web_server/www");
+    copy(&page.join("index.html"), &www.join("index.html"))?;
+    script::build(&page.join("rune-web.ts"), &www.join("rune-web.js"))?;
 
     let spinner = "demo/spinner/Cargo.toml";
     cargo([
@@ -133,7 +156,8 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     pack.args(["run", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
         .args(["-p", "runeengine_cli", "--", "pack", "--offline"])
-        .args(["demo/hello_web", "--output", "www/hello_web.rpak"]);
+        .args(["demo/hello_web", "--output"])
+        .arg(www.join("hello_web.rpak"));
     check(&mut pack)?;
 
     cargo([
@@ -151,11 +175,12 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         &installed.join(&server),
     )
     .map_err(|e| format!("{e}\nIf `rune run --web` is running, stop it first."))?;
-    let www = installed.join("www");
-    remove(&www)?;
-    copy_dir(pkg, &www.join("pkg"))?;
+    let page = installed.join("www");
+    remove(&page)?;
+    // All but the demo.
+    copy_dir(pkg, &page.join("pkg"))?;
     for name in ["index.html", "rune-web.js"] {
-        copy(&Path::new("www").join(name), &www.join(name))?;
+        copy(&www.join(name), &page.join(name))?;
     }
     println!("installed {}", installed.display());
     // Not in the toolchain, which serves this machine only.
@@ -164,6 +189,23 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     }
     Ok(())
 }
+
+/// The types of `build.js`.
+const BUILD_TYPES: &str = r#"export interface Build {
+  /** The version of Rune. */
+  rune: string;
+  /** Tells this build from others with the same version. */
+  id: string;
+  /** What mods compiled by this build are kept by. */
+  jco: string;
+  /** The directories in `pkg`. */
+  rpak: string;
+  compiler: string;
+  runtime: string;
+}
+declare const build: Build;
+export default build;
+"#;
 
 fn cargo<const N: usize>(args: [&str; N]) -> Result<()> {
     run(env!("CARGO"), args)

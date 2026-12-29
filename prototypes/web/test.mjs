@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { pack } from "./bench/pack.mjs";
 import { serve } from "./serve.mjs";
-import build from "./www/pkg/build.js";
+import build from "./target/www/pkg/build.js";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const note = readFileSync(new URL("demo/hello_web/assets/note.txt", import.meta.url), "utf8");
@@ -20,7 +20,7 @@ const server = await serve(0);
 const url = `http://localhost:${server.address().port}/`;
 /** Whether it was built with `--dist`. */
 const compressed = existsSync(
-  new URL(`www/pkg/${build.runtime}/runtime_bg.wasm.br`, import.meta.url),
+  new URL(`target/www/pkg/${build.runtime}/runtime_bg.wasm.br`, import.meta.url),
 );
 /** The paths browsers asked for. */
 let asked = [];
@@ -128,7 +128,7 @@ async function compressedFilesMatch() {
   ];
   const { page } = await open("");
   for (const name of names) {
-    const file = readFileSync(new URL(`www/pkg/${name}`, import.meta.url));
+    const file = readFileSync(new URL(`target/www/pkg/${name}`, import.meta.url));
     const [encoding, hash] = await page.evaluate(async (name) => {
       const response = await fetch(`pkg/${name}`);
       const hash = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
@@ -233,7 +233,7 @@ async function runsFromTheCommandLine() {
     process.kill(-rune.pid);
 
     [rune, address] = await runWeb(
-      fileURLToPath(new URL("www/hello_web.rpak", import.meta.url)),
+      fileURLToPath(new URL("target/www/hello_web.rpak", import.meta.url)),
       join(dir, "home"),
     );
     const { page } = await runs(address);
@@ -300,7 +300,7 @@ try {
   await runsFromTheCommandLine();
   console.log("rune run --web: works");
 
-  const rpak = readFileSync(new URL("www/hello_web.rpak", import.meta.url));
+  const rpak = readFileSync(new URL("target/www/hello_web.rpak", import.meta.url));
   await fails(Buffer.from("not an rpak"), /invalid rpak archive/);
   await fails(
     edited(rpak, "rune.toml", 'rune = ">=0.0.1"', 'rune = ">=9.0.1"'),

@@ -5,19 +5,21 @@
 // Mods are called synchronously, and so is everything here. Functions fail as WIT says by
 // throwing the error, and return `undefined` for `none`.
 
-const denied = () => {
+const denied = (): never => {
   throw "access-denied";
 };
 
 /** Ready once `performance.now()` is past `at`. Only clocks take time here. */
 class Pollable {
+  readonly at: number;
+
   constructor(at = 0) {
     this.at = at;
   }
-  ready() {
+  ready(): boolean {
     return performance.now() >= this.at;
   }
-  block() {
+  block(): void {
     // As natively, the game stands still meanwhile. The main thread cannot wait in another way.
     while (!this.ready());
   }
@@ -27,71 +29,73 @@ class Pollable {
 class Network {}
 
 class IoError {
-  toDebugString() {
+  toDebugString(): string {
     return "error";
   }
 }
 
 /** Always at its end. */
 class InputStream {
-  read() {
+  read(_length: bigint): Uint8Array {
     throw { tag: "closed" };
   }
-  blockingRead() {
-    return this.read();
+  blockingRead(length: bigint): Uint8Array {
+    return this.read(length);
   }
-  skip() {
-    return this.read();
+  skip(_length: bigint): bigint {
+    throw { tag: "closed" };
   }
-  blockingSkip() {
-    return this.read();
+  blockingSkip(length: bigint): bigint {
+    return this.skip(length);
   }
-  subscribe() {
+  subscribe(): Pollable {
     return new Pollable();
   }
 }
 
 /** Writes to the console, which only takes whole lines: flushing has to wait for the end of one. */
 class OutputStream {
-  constructor(log) {
+  private readonly log: (line: string) => void;
+  private line = "";
+  private readonly decoder = new TextDecoder();
+
+  constructor(log: (line: string) => void) {
     this.log = log;
-    this.line = "";
-    this.decoder = new TextDecoder();
   }
-  checkWrite() {
+  checkWrite(): bigint {
     return 1n << 20n;
   }
-  write(data) {
+  write(data: Uint8Array): void {
     const lines = (this.line + this.decoder.decode(data, { stream: true })).split("\n");
-    this.line = lines.pop();
+    this.line = lines.pop()!;
     for (const line of lines) this.log(line);
   }
   /** Writes what is left once the mod returns. */
-  end() {
+  end(): void {
     const line = this.line + this.decoder.decode();
     this.line = "";
     if (line !== "") this.log(line);
   }
-  blockingWriteAndFlush(data) {
+  blockingWriteAndFlush(data: Uint8Array): void {
     this.write(data);
   }
-  flush() {}
-  blockingFlush() {}
-  writeZeroes(length) {
+  flush(): void {}
+  blockingFlush(): void {}
+  writeZeroes(length: bigint): void {
     this.write(new Uint8Array(Number(length)));
   }
-  blockingWriteZeroesAndFlush(length) {
+  blockingWriteZeroesAndFlush(length: bigint): void {
     this.writeZeroes(length);
   }
-  splice(from, length) {
+  splice(from: InputStream, length: bigint): bigint {
     const data = from.read(length);
     this.write(data);
     return BigInt(data.length);
   }
-  blockingSplice(from, length) {
+  blockingSplice(from: InputStream, length: bigint): bigint {
     return this.splice(from, length);
   }
-  subscribe() {
+  subscribe(): Pollable {
     return new Pollable();
   }
 }
@@ -100,25 +104,25 @@ const stdout = new OutputStream((line) => console.log(line));
 const stderr = new OutputStream((line) => console.error(line));
 
 /** To be called when a mod returns: writes what it left without the end of a line. */
-export function flush() {
+export function flush(): void {
   stdout.end();
   stderr.end();
 }
 
-function exit(status) {
+function exit(status: number): never {
   throw new Error(`the mod exited with status ${status}`);
 }
 
 /** Nanoseconds, of a clock that does not go back. */
-function now() {
+function now(): bigint {
   return BigInt(Math.round(performance.now() * 1e6));
 }
 
-function after(nanoseconds) {
+function after(nanoseconds: bigint): Pollable {
   return new Pollable(performance.now() + Number(nanoseconds) / 1e6);
 }
 
-function randomBytes(length) {
+function randomBytes(length: bigint): Uint8Array {
   const data = new Uint8Array(Number(length));
   // No more at once.
   const MAX = 65536;
@@ -126,7 +130,7 @@ function randomBytes(length) {
   return data;
 }
 
-function randomU64() {
+function randomU64(): bigint {
   return crypto.getRandomValues(new BigUint64Array(1))[0];
 }
 
@@ -137,7 +141,7 @@ export const wasi = {
     initialCwd: () => undefined,
   },
   "wasi:cli/exit": {
-    exit: (result) => exit(result.tag === "ok" ? 0 : 1),
+    exit: (result: { tag: "ok" | "err" }) => exit(result.tag === "ok" ? 0 : 1),
     exitWithCode: exit,
   },
   "wasi:cli/stdin": { getStdin: () => new InputStream() },
@@ -153,7 +157,7 @@ export const wasi = {
     now,
     resolution: () => 1_000_000n,
     subscribeDuration: after,
-    subscribeInstant: (instant) => after(instant - now()),
+    subscribeInstant: (instant: bigint) => after(instant - now()),
   },
   "wasi:clocks/wall-clock": {
     now: () => {
@@ -169,7 +173,7 @@ export const wasi = {
   "wasi:io/error": { Error: IoError },
   "wasi:io/poll": {
     Pollable,
-    poll: (pollables) => {
+    poll: (pollables: Pollable[]): Uint32Array => {
       if (pollables.length === 0) throw new Error("nothing to wait for");
       new Pollable(Math.min(...pollables.map(({ at }) => at))).block();
       return Uint32Array.from(pollables.keys()).filter((i) => pollables[i].ready());

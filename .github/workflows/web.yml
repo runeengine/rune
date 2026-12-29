@@ -112,6 +112,11 @@ jobs:
           npx playwright install --with-deps chromium
         working-directory: prototypes/web
 
+      # After the build, which writes the types of what is Rust.
+      - name: Check types
+        run: npm run types
+        working-directory: prototypes/web
+
       - name: Test
         run: node test.mjs "$RUNNER_TEMP/screenshot.png"
         working-directory: prototypes/web

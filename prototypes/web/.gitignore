@@ -1,6 +1,5 @@
 /node_modules
 /target
-/www/pkg
 /demo/*/target
 *.rpak
 /bench/target

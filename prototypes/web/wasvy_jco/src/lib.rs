@@ -1,7 +1,7 @@
 //! Runs wasvy mods with the browser's own wasm engine: a replacement for `wasvy_wasm`, which
 //! runs them with wasmtime.
 //!
-//! `../compiler` turns a mod into JavaScript and core wasm with jco. `js/host.js` runs that
+//! `../compiler` turns a mod into JavaScript and core wasm with jco. `ts/host.ts` runs that
 //! and gives it wasvy's interface, for which it calls [`host::Host`] here.
 //!
 //! What mods can tell apart is kept as in `wasvy_wasm`, such as a new instance for each run of a
@@ -58,7 +58,7 @@ impl AssetLoader for JcoLoader {
     }
 }
 
-/// A mod in `js/host.js`, by its id there.
+/// A mod in `ts/host.ts`, by its id there.
 struct Module(u32);
 
 impl Drop for Module {

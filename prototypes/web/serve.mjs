@@ -1,11 +1,11 @@
-// Serves www on localhost, where browsers allow OPFS without HTTPS: node serve.mjs [port]
+// Serves target/www on localhost, where browsers allow OPFS without HTTPS: node serve.mjs [port]
 // As a site would, it sends a file compressed if there is a `.br` of it (`bundle --dist`).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("www", import.meta.url));
+const root = fileURLToPath(new URL("target/www", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 
 export function serve(port) {

@@ -11,7 +11,7 @@ use wasmparser::{Parser, Payload};
 /// The version of the interface the runtime implements.
 const ECS: &str = "0.0.11";
 
-/// Compiles the component `wasm` to one file, for `load` in `../wasvy_jco/js/host.js`.
+/// Compiles the component `wasm` to one file, for `load` in `../wasvy_jco/ts/host.ts`.
 #[wasm_bindgen]
 pub fn compile(wasm: &[u8]) -> Result<Vec<u8>, JsError> {
     let options = TranspileOpts::builder()
@@ -34,7 +34,7 @@ pub fn compile(wasm: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 /// The component `wasm` with the names of the functions it exports in lowercase, as `exportName` in
-/// `host.js` expects them: jco panics on names with capitals, such as `my-HTTP-system`.
+/// `host.ts` expects them: jco panics on names with capitals, such as `my-HTTP-system`.
 ///
 /// Two names of a component cannot differ only in case, so they stay apart.
 fn lowercase_exports(wasm: &[u8]) -> wasmparser::Result<Vec<u8>> {

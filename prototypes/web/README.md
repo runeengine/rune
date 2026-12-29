@@ -7,28 +7,32 @@ It is not the rpak app: choosing, downloading and isolating the games of others 
 page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh
-cargo run -p bundle  # builds it, which takes several minutes the first time
+cargo run -p bundle  # builds it in target/www, which takes several minutes the first time
 node serve.mjs       # then open the address it prints: the demo
+npm run types        # checks the types of the TypeScript, once it is built
 node test.mjs        # in Chromium, with Playwright
 node bench.mjs       # the same: measures mods
 ```
 
 `cargo run -p bundle -- --dist` builds what a site should serve: smaller, but it takes minutes
-longer. It also puts each file in `www/pkg` there compressed with brotli, as `<file>.br`. A site has
+longer. It also puts each file in `pkg` there compressed with brotli, as `<file>.br`. A site has
 to send that with `Content-Encoding: br` and the `Content-Type` of the file itself
 (`application/wasm`), as `serve.mjs` does.
 
 What is built is kept by browsers, so that it is downloaded once. `rpak-<hash>`, `compiler-<hash>`
-and `runtime-<hash>` in `www/pkg` are named by their contents: a site sends what is in them with
+and `runtime-<hash>` in `pkg` are named by their contents: a site sends what is in them with
 `Cache-Control: public, max-age=31536000, immutable`, and the rest (`index.html`, `rune-web.js` and
 `pkg/build.js`, which says what the others are called) with `no-cache`. Browsers do not keep files
 that are too large: Chromium keeps the runtime compressed, but not the 33 MB of a build without
 `--dist`. Keep the directories of the build before when putting up a new one: pages that are open
 still ask for them.
 
-Building takes only Rust, with rustup. The scripts, for work on the prototype, take Node.js, and to
-test and measure, Playwright: `npm ci`, then `npx playwright install chromium`. CI builds and tests
-it too (`.github/workflows/web.yml`), but without `--dist`.
+Building takes only Rust, with rustup: `bundle` makes JavaScript of the TypeScript here by leaving
+out the types, with `oxc`, which jco is made of too. It does not check them. The scripts, for work
+on the prototype, take Node.js, and to test and measure, Playwright: `npm ci`, then `npx playwright
+install chromium`. `npm ci` also gets the compiler of TypeScript, for `npm run types`. It checks
+calls to Rust as well, by the types wasm-bindgen writes to `target/types`. CI builds, checks and
+tests it too (`.github/workflows/web.yml`), but without `--dist`.
 
 ```js
 import { run } from "./rune-web.js";
@@ -65,7 +69,7 @@ this machine only, and opens it.
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `www/rune-web.js`, and `rpak_web/js/worker.js` with `runeengine_rpak_web` (reads and checks the rpak) and `compiler` |
+| `rune`, the front | `rune_web_server/www/rune-web.ts`, and `rpak_web/ts/worker.ts` with `runeengine_rpak_web` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
 | `rune-rt` | `runeengine_runtime_web`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
@@ -83,13 +87,13 @@ only from the compiler here. They are JavaScript, run as a module from a `blob:`
 a content security policy has to allow.
 
 [jco](https://github.com/bytecodealliance/jco) needs a host for the interface of wasvy: the
-`wasvy_jco` crate, with its `js/host.js`, in place of `wasvy_wasm`, which runs mods with wasmtime.
+`wasvy_jco` crate, with its `ts/host.ts`, in place of `wasvy_wasm`, which runs mods with wasmtime.
 It is written against the public API of `wasvy_runtime`, so that no crate has to be patched.
 
 `compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser. With
 the options it sets, it compiles mods to the same bytes as jco's npm package.
 
-`wasvy_jco/js/wasi.js` is the WASI (preview 2) mods import, mostly for their standard library. As
+`wasvy_jco/ts/wasi.ts` is the WASI (preview 2) mods import, mostly for their standard library. As
 natively, mods have no arguments, environment variables, files or HTTP. Unlike natively, their
 input is empty and they have no network: `std::net` returns errors. What a mod prints goes to the
 console, a line at a time. `std::thread::sleep` stops the whole page, as it stops the game

@@ -1,4 +1,4 @@
-//! `js/host.js`, bundled to where it is next to the runtime.
+//! `ts/host.ts`, which `bundle` builds to where it is next to the runtime.
 
 use crate::host::Host;
 use js_sys::Uint8Array;

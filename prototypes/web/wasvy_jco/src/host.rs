@@ -1,4 +1,4 @@
-//! What mods can do to the world while one of their systems runs, called by `js/host.js`.
+//! What mods can do to the world while one of their systems runs, called by `ts/host.ts`.
 
 use crate::query::{BoxedBuilder, Fetched, Queries};
 use anyhow::{Result, anyhow, bail};

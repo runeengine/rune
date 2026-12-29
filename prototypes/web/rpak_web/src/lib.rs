@@ -1,16 +1,26 @@
 //! The `rpak` crate for JavaScript: reads an rpak and checks that this runtime can run it.
-//! `js/worker.js` does the rest of preparing one.
+//! `ts/worker.ts` does the rest of preparing one.
 
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use rpak::{Limits, Package};
 use semver::{Version, VersionReq};
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const PROJECT: &str = r#"
+/** What `open` returns. */
+export interface Project {
+  name: string;
+  files: { path: string; data: Uint8Array }[];
+  /** In the order they are loaded. `component` is still to be compiled, and not in `files`. */
+  mods: { name: string; hash: string; component: Uint8Array }[];
+}
+"#;
+
 /// Reads the rpak `archive` and checks that Rune `version` can run it, if one is given.
 ///
-/// Returns `{ name, files: [{ path, data }], mods: [{ name, hash, component }] }`. The mods are
-/// in the order they are loaded, and their components, still to be compiled, not in `files`.
-#[wasm_bindgen]
+/// Returns a `Project`, as in [`PROJECT`].
+#[wasm_bindgen(unchecked_return_type = "Project")]
 pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> {
     let version: Option<Version> = version.map(|version| version.parse()).transpose()?;
     let package = Package::from_archive(archive, Limits::default())?;

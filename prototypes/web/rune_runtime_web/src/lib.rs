@@ -1,6 +1,6 @@
 //! Runs a prepared Rune project in a browser: what `rune-rt` is natively.
 //!
-//! Like `rune-rt`, it resolves, downloads and checks nothing: the front (`www/rune-web.js`)
+//! Like `rune-rt`, it resolves, downloads and checks nothing: the front (`rune-web.js`)
 //! gives it the project's files, which it reads as they are needed, and its compiled mods.
 
 mod files;
