@@ -36,6 +36,10 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Start a Rune project in a new directory
+    New(NewArgs),
+    /// Start a Rune project in a directory that is there, keeping its files
+    Init(InitArgs),
     /// Run a Rune project
     Run(RunArgs),
     /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
@@ -49,6 +53,26 @@ pub enum Commands {
     /// Manage the rune command itself
     #[command(name = "self")]
     SelfCommand(SelfArgs),
+}
+
+#[derive(Args)]
+pub struct NewArgs {
+    /// Directory to make for the project
+    pub path: PathBuf,
+
+    /// Name of the project. Defaults to the directory's.
+    #[arg(long)]
+    pub name: Option<String>,
+}
+
+#[derive(Args)]
+pub struct InitArgs {
+    /// Directory to start the project in. Defaults to the current directory.
+    pub path: Option<PathBuf>,
+
+    /// Name of the project. Defaults to the directory's.
+    #[arg(long)]
+    pub name: Option<String>,
 }
 
 #[derive(Args)]

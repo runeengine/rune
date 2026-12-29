@@ -130,6 +130,16 @@ fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The newest installed runtime, which `rune run` picks for a project that works with any.
+pub fn newest() -> Result<Option<Version>, Box<dyn std::error::Error>> {
+    let toolchains = toolchains()?;
+    let selection = toolchains.select(&Request {
+        yanked: cached_yanked(&toolchains),
+        ..Default::default()
+    })?;
+    Ok(selection.map(|selection| selection.toolchain.version))
+}
+
 /// The releases the cached index marks yanked; none without one. Never downloads.
 fn cached_yanked(toolchains: &Toolchains) -> BTreeSet<Version> {
     Dist::from_env()

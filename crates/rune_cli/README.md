@@ -5,6 +5,12 @@ and the binary is `rune`.
 
 ## Commands
 
+- `rune new PATH [--name NAME]`: starts a project in the new directory `PATH`: a `rune.toml`, an
+  empty `assets` and a `.gitignore`. It is named as the directory unless told otherwise, has no
+  mods yet, and its `rune` requirement is the newest installed runtime, or left out when there is
+  none.
+- `rune init [PATH] [--name NAME]`: the same in a directory that is there (default: the current
+  directory). Its files are kept; one with a `rune.toml` is refused.
 - `rune [+TOOLCHAIN] run [PATH] [--minimal | --web] [--offline] [-- ARGS...]`: runs the Rune project
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,

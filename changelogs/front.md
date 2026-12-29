@@ -7,6 +7,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ### Added
 
+- `rune new` starts a project in a new directory, and `rune init` in one that is there. It has no
+  mods yet.
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
   now.

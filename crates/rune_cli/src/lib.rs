@@ -2,6 +2,7 @@ mod cli;
 mod mods;
 mod package_manager;
 mod pick;
+mod project;
 mod rpak;
 mod rpak_cache;
 mod toolchain;
@@ -121,6 +122,38 @@ fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
     }
 }
 
+/// Starts a project in `dir` with `create`, which is [`project::new`] or [`project::init`].
+fn create_command(
+    global: &GlobalOptions,
+    dir: &Path,
+    name: Option<&str>,
+    create: project::Create,
+) -> ExitCode {
+    // A project can be started without a runtime, so not even an unreadable one stops it.
+    let runtime = toolchain::newest().unwrap_or_else(|e| {
+        eprintln!("warning: could not look for installed runtimes: {e}");
+        None
+    });
+    match create(dir, name, runtime.as_ref()) {
+        Ok(name) => {
+            if !global.quiet {
+                println!("created project `{name}` in {}", dir.display());
+            }
+            if runtime.is_none() {
+                eprintln!(
+                    "note: no runtime was found, so rune.toml does not say which Rune versions \
+                     the project works with; install one with `rune toolchain install VERSION`"
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.
 fn take_toolchain(args: &mut Vec<OsString>) -> Result<Option<Override>, String> {
     let Some(arg) = args.get(1) else {
@@ -151,6 +184,15 @@ pub fn main() -> ExitCode {
             eprintln!("error: +TOOLCHAIN only applies to `rune run`");
             ExitCode::FAILURE
         }
+        Commands::New(args) => {
+            create_command(&cli.global, &args.path, args.name.as_deref(), project::new)
+        }
+        Commands::Init(args) => create_command(
+            &cli.global,
+            args.path.as_deref().unwrap_or(Path::new(".")),
+            args.name.as_deref(),
+            project::init,
+        ),
         Commands::Pack(args) => pack_command(&cli.global, args),
         Commands::Rpak(args) => rpak_cache::command(&args.command),
         Commands::Scribe(args) => scribe::cli::run(args),

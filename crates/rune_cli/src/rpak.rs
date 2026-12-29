@@ -71,7 +71,7 @@ pub fn pack(project_dir: &Path, output: Option<&Path>, offline: bool) -> Result<
 
 /// The file name of an rpak. Project names can have any character, file names cannot.
 fn default_name(project: &str, version: &Version) -> Result<String, String> {
-    if project.contains(|c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c)) {
+    if !crate::project::fits_file_name(project) {
         return Err(format!(
             "the project's name, `{project}`, cannot be part of a file name: name the rpak with \
              --output"
