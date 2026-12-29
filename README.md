@@ -52,6 +52,15 @@ Runtimes are built for:
 New versions of the runtime and of `rune` are not built for macOS for now: 0.0.2 is the newest
 runtime there.
 
+## Starting a project
+
+```sh
+rune new my_game
+```
+
+This makes the directory `my_game`, with a `rune.toml` that has no mods yet. `rune init` does the
+same in a directory that is there.
+
 ## Running a project
 
 This repository has a small project, `hello_world`, whose mod logs a message and spawns an
@@ -80,6 +89,8 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 
 ## What works
 
+- Starting projects, with `rune new` and `rune init`. They have no mods: there is no template for
+  one yet.
 - Running projects, in a window or headless (`--minimal`), with mods from a directory or from
   a registry.
 - Several versions of the runtime side by side, picked for each project.

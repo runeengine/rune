@@ -11,4 +11,5 @@ and starts it.
 > **Early development.** Rune is at 0.0.x: anything can change from one version to the next.
 > This book follows the `main` branch, which can be ahead of the latest release.
 
-Start by [installing Rune](installing.md), then [run a project](running-a-project.md).
+Start by [installing Rune](installing.md), then [start a project](starting-a-project.md) or
+[run one](running-a-project.md).
