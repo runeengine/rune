@@ -29,7 +29,7 @@ const MOD: &str = "wasm32-wasip2";
 
 /// What is built, as a site serves it.
 const WWW: &str = "target/www";
-/// The types of what is built, for tsconfig.json: `<name>/<name>.d.ts`, and `build.d.ts`.
+/// The types of what is built, for tsconfig.base.json. Some are for sites too.
 const TYPES: &str = "target/types/pkg";
 
 fn main() -> ExitCode {
@@ -73,6 +73,7 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     let types = Path::new(TYPES);
     remove(www)?;
     remove(types)?;
+    fs::create_dir_all(types)?;
     // One at a time: built together, each would get the features the others turn on.
     for (package, name) in [
         ("runeengine_rpak_web", "rpak"),
@@ -98,10 +99,8 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
             .omit_default_module_path(false)
             .generate(pkg.join(name))?;
         // Only the names without hashes are known when types are checked.
-        let dir = types.join(name);
-        fs::create_dir_all(&dir)?;
         let file = format!("{name}.d.ts");
-        fs::rename(pkg.join(name).join(&file), dir.join(&file))?;
+        fs::rename(pkg.join(name).join(&file), types.join(&file))?;
         fs::remove_file(pkg.join(name).join(format!("{name}_bg.wasm.d.ts")))?;
     }
     script::build(
@@ -135,6 +134,11 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     let page = Path::new("crates/rune_web_server/www");
     copy(&page.join("index.html"), &www.join("index.html"))?;
     script::build(&page.join("rune-web.ts"), &www.join("rune-web.js"))?;
+    script::declare(&page.join("rune-web.ts"), &www.join("rune-web.d.ts"))?;
+    script::declare(
+        Path::new("crates/rpak_web/ts/prepared.ts"),
+        &types.join("prepared.d.ts"),
+    )?;
 
     let spinner = "demo/spinner/Cargo.toml";
     cargo([
@@ -163,6 +167,10 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     if dist {
         compress(pkg)?;
     }
+    // What `rune-web.d.ts` imports. Browsers never ask for these, so they are not compressed.
+    for name in ["prepared.d.ts", "runtime.d.ts"] {
+        copy(&types.join(name), &pkg.join(name))?;
+    }
     cargo([
         "build",
         "--locked",
@@ -182,7 +190,7 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     remove(&page)?;
     // All but the demo.
     copy_dir(pkg, &page.join("pkg"))?;
-    for name in ["index.html", "rune-web.js"] {
+    for name in ["index.html", "rune-web.js", "rune-web.d.ts"] {
         copy(&www.join(name), &page.join(name))?;
     }
     println!("installed {}", installed.display());

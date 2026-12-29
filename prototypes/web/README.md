@@ -24,7 +24,7 @@ rune-web-server export path/to/site --rpak game.rpak
 ```
 
 The page runs that rpak, or without `--rpak` asks for one. To run rpaks in a page of your own, take
-`rune-web.js` and `pkg` of it:
+`rune-web.js` and `pkg` of it, and for TypeScript `rune-web.d.ts`, which has the types:
 
 ```js
 import { run } from "./rune-web.js";

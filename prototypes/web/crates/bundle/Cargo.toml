@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 brotli = "9.1.6"
 # The version jco uses, so that there is one to build.
-oxc = { version = "=0.161.0", default-features = false, features = ["codegen", "semantic", "transformer"] }
+oxc = { version = "=0.161.0", default-features = false, features = ["codegen", "isolated_declarations", "semantic", "transformer"] }
 sha2 = "0.10"
 # Reads what the `wasm-bindgen` crate of the same version writes.
 wasm-bindgen-cli-support = "=0.2.131"

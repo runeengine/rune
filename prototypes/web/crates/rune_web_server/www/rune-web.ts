@@ -7,8 +7,10 @@
 
 // First, so that what is built keeps the comment above.
 import build from "./pkg/build.js";
-import type * as Runtime from "runtime";
-import type { Prepared, Request, Response as Answer } from "../../rpak_web/ts/messages.js";
+// These two by where a site has their types.
+import type { Prepared } from "./pkg/prepared.js";
+import type * as Runtime from "./pkg/runtime.js";
+import type { Request, Response as Answer } from "../../rpak_web/ts/messages.js";
 
 export type { Prepared };
 

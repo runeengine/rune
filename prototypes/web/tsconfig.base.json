@@ -17,11 +17,11 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     // Imports by path are of the files next to each other once built.
-    "rootDirs": ["crates/rune_web_server/www", "crates/rpak_web/ts", "target/types", "target/types/pkg/rpak"],
+    "rootDirs": ["crates/rune_web_server/www", "crates/rpak_web/ts", "target/types", "target/types/pkg"],
     // What is imported at a path with a hash, and so only by its type.
     "paths": {
-      "compiler": ["./target/types/pkg/compiler/compiler.d.ts"],
-      "runtime": ["./target/types/pkg/runtime/runtime.d.ts"]
+      "compiler": ["./target/types/pkg/compiler.d.ts"],
+      "runtime": ["./target/types/pkg/runtime.d.ts"]
     }
   }
 }

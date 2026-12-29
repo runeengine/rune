@@ -269,6 +269,7 @@ async function runsExported(): Promise<void> {
     exported = await serve(0, site);
     const { page } = await runs(`http://localhost:${portOf(exported)}/`);
     await page.close();
+    hasTypes(site);
 
     writeFileSync(join(dir, "other"), "");
     assert.throws(() => exports(dir), /has other files in it/);
@@ -278,6 +279,30 @@ async function runsExported(): Promise<void> {
     exported?.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Checks a page in TypeScript that uses the types exported to `site`, and one that misuses them. */
+function hasTypes(site: string): void {
+  const tsc = fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url));
+  const check = (code: string) => {
+    writeFileSync(join(site, "page.ts"), `import { run, type Prepared } from "./rune-web.js";\n${code}`);
+    const options = ["--ignoreConfig", "--noEmit", "--strict", "--target", "esnext", "--module", "nodenext"];
+    execFileSync(process.execPath, [tsc, ...options, "--types", "", "page.ts"], { cwd: site, stdio: "pipe" });
+  };
+  const uses = `const ran = await run("a.rpak", { canvas: "#game" });
+const prepared: Prepared = ran;
+const [file]: File[] = prepared.assets.map(([, file]) => file);
+const time: Float64Array = ran.runtime.mod_time();
+export { file, time };
+`;
+  writeFileSync(join(site, "package.json"), '{ "type": "module" }');
+  check(uses);
+  const fails = (code: string, message: RegExp) =>
+    assert.throws(() => check(code), (e: { stdout: Buffer }) => message.test(e.stdout.toString()));
+  fails('await run("a.rpak", {});', /'canvas' is missing/);
+  // `any` would let these through.
+  fails(uses.replace("mod_time", "no_such"), /'no_such' does not exist/);
+  fails(uses.replace("prepared.assets", "prepared.no_such"), /'no_such' does not exist/);
 }
 
 /** `archive` with `to` wherever it has `from`. */

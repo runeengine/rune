@@ -8,7 +8,8 @@
 
 import type * as Compiler from "compiler";
 import type { Build } from "./pkg/build.js";
-import type { Prepared, Request, Response } from "./messages.js";
+import type { Request, Response } from "./messages.js";
+import type { Prepared } from "./prepared.js";
 import initRpak, { open, type Project } from "./rpak.js";
 
 /** In every browser that has OPFS, but not in TypeScript's types. */

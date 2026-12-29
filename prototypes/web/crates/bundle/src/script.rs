@@ -1,10 +1,11 @@
-//! Makes JavaScript of TypeScript, by leaving out the types. Nothing here checks them: `npm run
-//! types` does.
+//! Makes JavaScript of TypeScript, by leaving out the types, and declarations, by leaving out the
+//! rest. Nothing here checks the types: `npm run types` does.
 
 use crate::{Result, at};
 use oxc::allocator::Allocator;
 use oxc::codegen::Codegen;
 use oxc::diagnostics::OxcDiagnostic;
+use oxc::isolated_declarations::{IsolatedDeclarations, IsolatedDeclarationsOptions};
 use oxc::parser::Parser;
 use oxc::semantic::SemanticBuilder;
 use oxc::span::SourceType;
@@ -14,9 +15,33 @@ use std::path::Path;
 
 /// Writes the TypeScript module `from` as JavaScript to `to`.
 pub fn build(from: &Path, to: &Path) -> Result<()> {
+    write(from, to, |source| strip(from, source))
+}
+
+/// Writes the types of what the TypeScript module `from` exports to `to`, a `.d.ts`. What it
+/// exports has to say its types.
+pub fn declare(from: &Path, to: &Path) -> Result<()> {
+    write(from, to, declarations)
+}
+
+fn write(
+    from: &Path,
+    to: &Path,
+    make: impl FnOnce(&str) -> std::result::Result<String, String>,
+) -> Result<()> {
     let source = fs::read_to_string(from).map_err(|e| at(from, e))?;
-    let script = strip(from, &source).map_err(|e| at(from, e))?;
-    fs::write(to, script).map_err(|e| at(to, e))
+    let made = make(&source).map_err(|e| at(from, e))?;
+    fs::write(to, made).map_err(|e| at(to, e))
+}
+
+fn declarations(source: &str) -> std::result::Result<String, String> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+    check(parsed.diagnostics, source)?;
+    let options = IsolatedDeclarationsOptions::default();
+    let declared = IsolatedDeclarations::new(&allocator, options).build(&parsed.program);
+    check(declared.diagnostics, source)?;
+    Ok(Codegen::new().build(&declared.program).code)
 }
 
 fn strip(path: &Path, source: &str) -> std::result::Result<String, String> {
