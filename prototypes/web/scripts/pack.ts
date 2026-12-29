@@ -1,10 +1,10 @@
-// Builds the mod here and an rpak with it, for bench.ts and test.ts.
+// Builds the mod in ../bench and an rpak with it, for bench.ts and test.ts.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL(".", import.meta.url));
+const root = fileURLToPath(new URL("../bench", import.meta.url));
 
 const run = (...args: string[]) => execFileSync("cargo", args, { stdio: ["ignore", "ignore", "inherit"] });
 

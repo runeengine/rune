@@ -118,7 +118,7 @@ jobs:
         working-directory: prototypes/web
 
       - name: Test
-        run: node test.ts "$RUNNER_TEMP/screenshot.png"
+        run: npm test -- "$RUNNER_TEMP/screenshot.png"
         working-directory: prototypes/web
 
       # What the demo looked like, whether or not the test found fault with it.

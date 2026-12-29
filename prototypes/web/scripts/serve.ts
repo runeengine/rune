@@ -1,5 +1,5 @@
 // Serves target/www, or another directory, on localhost, where browsers allow OPFS without HTTPS:
-// node serve.ts [port] [directory]
+// npm run serve -- [port] [directory]
 // As a site would, it sends a file compressed if there is a `.br` of it (`bundle --dist`).
 import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const www = fileURLToPath(new URL("target/www", import.meta.url));
+const www = fileURLToPath(new URL("../target/www", import.meta.url));
 const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 
 export function serve(port: number, root = www): Promise<Server> {

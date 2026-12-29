@@ -1,7 +1,7 @@
-// Measures mods in Chromium: node bench.ts
+// Measures mods in Chromium: npm run bench
 // Needs what test.ts does. The time is that of the systems of mods, not of the frame.
 import { chromium } from "playwright";
-import { pack } from "./bench/pack.ts";
+import { pack } from "./pack.ts";
 import { portOf, serve } from "./serve.ts";
 
 const SECONDS = 4;

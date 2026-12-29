@@ -1,4 +1,4 @@
-// Runs the built prototype in Chromium: node test.ts [screenshot.png]
+// Runs the built prototype in Chromium: npm test -- [screenshot.png]
 // Needs Playwright, and the prototype to be built.
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -10,16 +10,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { chromium, type Page } from "playwright";
-import { pack } from "./bench/pack.ts";
+import { pack } from "./pack.ts";
 import { portOf, serve } from "./serve.ts";
-import build from "./target/www/pkg/build.js";
+import build from "../target/www/pkg/build.js";
 
-const note = readFileSync(new URL("demo/hello_web/assets/note.txt", import.meta.url), "utf8");
+const note = readFileSync(new URL("../demo/hello_web/assets/note.txt", import.meta.url), "utf8");
 const server = await serve(0);
 const url = `http://localhost:${portOf(server)}/`;
 /** Whether it was built with `--dist`. */
 const compressed = existsSync(
-  new URL(`target/www/pkg/${build.runtime}/runtime_bg.wasm.br`, import.meta.url),
+  new URL(`../target/www/pkg/${build.runtime}/runtime_bg.wasm.br`, import.meta.url),
 );
 /** The paths browsers asked for. */
 let asked: string[] = [];
@@ -134,7 +134,7 @@ async function compressedFilesMatch(): Promise<void> {
   ];
   const { page } = await open("");
   for (const name of names) {
-    const file = readFileSync(new URL(`target/www/pkg/${name}`, import.meta.url));
+    const file = readFileSync(new URL(`../target/www/pkg/${name}`, import.meta.url));
     const [encoding, hash] = await page.evaluate(async (name) => {
       const response = await fetch(`pkg/${name}`);
       const hash = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
@@ -155,7 +155,7 @@ async function unknownImportFails(rpak: Buffer): Promise<void> {
   await page.close();
 }
 
-const repository = fileURLToPath(new URL("../..", import.meta.url));
+const repository = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** Starts `rune run --web` with `path`, and returns it with the address it says. */
 async function runWeb(path: string, home: string): Promise<[ChildProcess, string]> {
@@ -185,7 +185,7 @@ async function runsFromTheCommandLine(): Promise<void> {
       `version = "${build.rune}"\ncontracts = [1]\nexecutable = "rune-rt"\n`);
     symlinkSync(join(repository, "target/debug/web"), join(toolchain, "web"));
     const project = join(dir, "project");
-    cpSync(new URL("demo/hello_web", import.meta.url), project, { recursive: true });
+    cpSync(new URL("../demo/hello_web", import.meta.url), project, { recursive: true });
     // As natively, the toolchain that is named runs it whatever it asks for.
     const manifest = join(project, "rune.toml");
     const toml = readFileSync(manifest, "utf8").replace('rune = ">=0.0.1"', 'rune = ">=9.0.1"');
@@ -238,7 +238,7 @@ async function runsFromTheCommandLine(): Promise<void> {
     process.kill(-rune.pid!);
 
     [rune, address] = await runWeb(
-      fileURLToPath(new URL("target/www/hello_web.rpak", import.meta.url)),
+      fileURLToPath(new URL("../target/www/hello_web.rpak", import.meta.url)),
       join(dir, "home"),
     );
     const { page } = await runs(address);
@@ -252,7 +252,7 @@ async function runsFromTheCommandLine(): Promise<void> {
 /** Exports the page with the demo, and runs that as a site would serve it. */
 async function runsExported(): Promise<void> {
   const exe = join(repository, "target/debug/web/rune-web-server");
-  const rpak = fileURLToPath(new URL("target/www/hello_web.rpak", import.meta.url));
+  const rpak = fileURLToPath(new URL("../target/www/hello_web.rpak", import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), "rune-export-"));
   const site = join(dir, "site");
   const exports = (...args: string[]) => execFileSync(exe, ["export", ...args], { stdio: "pipe" });
@@ -334,7 +334,7 @@ try {
   await runsExported();
   console.log("export: works");
 
-  const rpak = readFileSync(new URL("target/www/hello_web.rpak", import.meta.url));
+  const rpak = readFileSync(new URL("../target/www/hello_web.rpak", import.meta.url));
   await fails(Buffer.from("not an rpak"), /invalid rpak archive/);
   await fails(
     edited(rpak, "rune.toml", 'rune = ">=0.0.1"', 'rune = ">=9.0.1"'),
