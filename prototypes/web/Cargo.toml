@@ -1,7 +1,7 @@
 # A prototype, apart from Rune's workspace: it is not part of its releases.
 [workspace]
 resolver = "3"
-members = ["bundle", "compiler", "rpak_web", "rune_runtime_web", "rune_web_server", "wasvy_jco"]
+members = ["crates/*"]
 exclude = ["bench", "demo"]
 
 [workspace.package]
@@ -18,7 +18,7 @@ wasm-bindgen = "=0.2.131"
 wasm-bindgen-futures = "0.4"
 # Without the `wasvy` crate over it, which always turns on devtools: a server.
 wasvy_runtime = { version = "=0.0.11", default-features = false, features = ["serde_json"] }
-wasvy_jco = { path = "wasvy_jco" }
+wasvy_jco = { path = "crates/wasvy_jco" }
 
 # What `bundle` does itself is slow without, and only it is built so.
 [profile.dev]

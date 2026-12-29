@@ -11,6 +11,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 js-sys.workspace = true
-rpak = { package = "runeengine_rpak", path = "../../../crates/rpak" }
+rpak = { package = "runeengine_rpak", path = "../../../../crates/rpak" }
 semver = "1"
 wasm-bindgen.workspace = true

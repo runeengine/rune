@@ -2,7 +2,7 @@
   "private": true,
   "description": "What the scripts of the prototype need, to test and measure it, and to check types",
   "scripts": {
-    "types": "tsc -p . && tsc -p rpak_web"
+    "types": "tsc -p . && tsc -p crates/rpak_web"
   },
   "dependencies": {
     "playwright": "1.63.0",

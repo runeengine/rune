@@ -86,7 +86,7 @@ this machine only, and opens it.
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `rune_web_server/www/rune-web.ts`, and `rpak_web/ts/worker.ts` with `runeengine_rpak_web` (reads and checks the rpak) and `compiler` |
+| `rune`, the front | `crates/rune_web_server/www/rune-web.ts`, and `crates/rpak_web/ts/worker.ts` with `runeengine_rpak_web` (reads and checks the rpak) and `compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
 | `rune-rt` | `runeengine_runtime_web`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
@@ -110,7 +110,7 @@ It is written against the public API of `wasvy_runtime`, so that no crate has to
 `compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser. With
 the options it sets, it compiles mods to the same bytes as jco's npm package.
 
-`wasvy_jco/ts/wasi.ts` is the WASI (preview 2) mods import, mostly for their standard library. As
+`crates/wasvy_jco/ts/wasi.ts` is the WASI (preview 2) mods import, mostly for their standard library. As
 natively, mods have no arguments, environment variables, files or HTTP. Unlike natively, their
 input is empty and they have no network: `std::net` returns errors. What a mod prints goes to the
 console, a line at a time. `std::thread::sleep` stops the whole page, as it stops the game

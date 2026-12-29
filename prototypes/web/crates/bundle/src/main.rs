@@ -56,7 +56,7 @@ fn main() -> ExitCode {
 }
 
 fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
-    let web = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("");
+    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = web.join("../..");
     let toolchain = match toolchain {
         Some(dir) => std::path::absolute(dir)?,
@@ -105,14 +105,14 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         fs::remove_file(pkg.join(name).join(format!("{name}_bg.wasm.d.ts")))?;
     }
     script::build(
-        Path::new("rpak_web/ts/worker.ts"),
+        Path::new("crates/rpak_web/ts/worker.ts"),
         &pkg.join("rpak/worker.js"),
     )?;
     let host = pkg.join("runtime/wasvy_jco/js");
     fs::create_dir_all(&host)?;
     for name in ["host", "wasi"] {
         script::build(
-            &Path::new("wasvy_jco/ts").join(format!("{name}.ts")),
+            &Path::new("crates/wasvy_jco/ts").join(format!("{name}.ts")),
             &host.join(format!("{name}.js")),
         )?;
     }
@@ -132,7 +132,7 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         ),
     )?;
     fs::write(types.join("build.d.ts"), BUILD_TYPES)?;
-    let page = Path::new("rune_web_server/www");
+    let page = Path::new("crates/rune_web_server/www");
     copy(&page.join("index.html"), &www.join("index.html"))?;
     script::build(&page.join("rune-web.ts"), &www.join("rune-web.js"))?;
 
