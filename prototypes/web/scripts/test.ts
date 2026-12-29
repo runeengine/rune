@@ -259,8 +259,13 @@ async function runsExported(): Promise<void> {
   let exported: Server | undefined;
   try {
     exports(site, "--rpak", rpak);
-    // Again, into what is there.
+    // Again, into what is there. What was compressed of files that change is out of date.
+    const changed = ["index.html", "project.rpak", "pkg/build.js"];
+    for (const name of [...changed, "other"]) writeFileSync(join(site, `${name}.br`), "old");
     exports(site, "--rpak", rpak);
+    const left = changed.filter((name) => existsSync(join(site, `${name}.br`)));
+    assert.deepEqual(left, compressed ? ["pkg/build.js"] : []);
+    assert.ok(existsSync(join(site, "other.br")));
     exported = await serve(0, site);
     const { page } = await runs(`http://localhost:${portOf(exported)}/`);
     await page.close();

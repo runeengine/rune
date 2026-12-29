@@ -68,16 +68,32 @@ fn export(www: &Path, dir: &Path, rpak: Option<&Path>) -> Result<(), Box<dyn Err
         page = page.replace(NO_RPAK, &NO_RPAK.replace("\"\"", &format!("\"{RPAK}\"")));
     }
 
-    for (path, file) in files(www)? {
+    let files = files(www)?;
+    for (path, file) in &files {
         let to = dir.join(path.trim_start_matches('/'));
         fs::create_dir_all(to.parent().unwrap_or(dir))?;
-        fs::copy(file, to)?;
+        fs::copy(file, &to)?;
+        if !files.contains_key(&format!("{path}.br")) {
+            remove_compressed(&to)?;
+        }
     }
     fs::write(dir.join("index.html"), page)?;
     if let Some(rpak) = rpak {
         fs::write(dir.join(RPAK), rpak)?;
+        remove_compressed(&dir.join(RPAK))?;
     }
     Ok(())
+}
+
+/// Removes what an earlier export, or the site, compressed of the file at `path`: servers would send
+/// that in place of what is there now.
+fn remove_compressed(path: &Path) -> std::io::Result<()> {
+    let mut compressed = path.as_os_str().to_owned();
+    compressed.push(".br");
+    match fs::remove_file(compressed) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// The rpak at `path`, if it is one.
