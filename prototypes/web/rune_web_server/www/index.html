@@ -2,6 +2,8 @@
 <html lang="en">
   <meta charset="utf-8" />
   <title>Rune</title>
+  <!-- The rpak to run without `?rpak=`. `rune-web-server export --rpak` fills it in. -->
+  <meta name="rune-rpak" content="" />
   <style>
     html, body { height: 100%; margin: 0; background: #222; color: #ddd; font: 16px sans-serif; }
     #screen { position: fixed; inset: 0; }
@@ -42,8 +44,8 @@
       if (e.dataTransfer.files.length > 0) open(e.dataTransfer.files[0]);
     };
     // Only of this site: a link must not make the page run an rpak from anywhere.
-    const link = query.get("rpak");
-    if (link !== null) {
+    const link = query.get("rpak") || document.querySelector("meta[name=rune-rpak]").content;
+    if (link) {
       const url = new URL(link, location.href);
       if (url.origin === location.origin) open(url);
       else message.textContent = "error: the rpak must be on this site";

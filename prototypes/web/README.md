@@ -14,6 +14,26 @@ node test.mjs        # in Chromium, with Playwright
 node bench.mjs       # the same: measures mods
 ```
 
+## On a site
+
+`rune-web-server export`, which the build puts in `target/debug/web` of the repository, writes the
+page to a directory for a site to serve:
+
+```sh
+rune-web-server export path/to/site --rpak game.rpak
+```
+
+The page runs that rpak, or without `--rpak` asks for one. To run rpaks in a page of your own, take
+`rune-web.js` and `pkg` of it:
+
+```js
+import { run } from "./rune-web.js";
+await run(fileOrUrl, { canvas: "#game" });
+```
+
+A site has to be served with HTTPS: browsers have no private file system for pages without it, other
+than those of `localhost`.
+
 `cargo run -p bundle -- --dist` builds what a site should serve: smaller, but it takes minutes
 longer. It also puts each file in `pkg` there compressed with brotli, as `<file>.br`. A site has
 to send that with `Content-Encoding: br` and the `Content-Type` of the file itself
@@ -25,7 +45,9 @@ and `runtime-<hash>` in `pkg` are named by their contents: a site sends what is 
 `pkg/build.js`, which says what the others are called) with `no-cache`. Browsers do not keep files
 that are too large: Chromium keeps the runtime compressed, but not the 33 MB of a build without
 `--dist`. Keep the directories of the build before when putting up a new one: pages that are open
-still ask for them.
+still ask for them. Exporting to the same directory again does.
+
+## Building
 
 Building takes only Rust, with rustup: `bundle` makes JavaScript of the TypeScript here by leaving
 out the types, with `oxc`, which jco is made of too. It does not check them. The scripts, for work
@@ -33,11 +55,6 @@ on the prototype, take Node.js, and to test and measure, Playwright: `npm ci`, t
 install chromium`. `npm ci` also gets the compiler of TypeScript, for `npm run types`. It checks
 calls to Rust as well, by the types wasm-bindgen writes to `target/types`. CI builds, checks and
 tests it too (`.github/workflows/web.yml`), but without `--dist`.
-
-```js
-import { run } from "./rune-web.js";
-await run(fileOrUrl, { canvas: "#game" });
-```
 
 ## Running a project
 

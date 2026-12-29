@@ -11,6 +11,7 @@ name = "rune-web-server"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4.5.48", features = ["derive"] }
 rmod = { package = "runeengine_rmod", path = "../../../crates/rmod" }
 rpak = { package = "runeengine_rpak", path = "../../../crates/rpak" }
 rune_toolchain = { package = "runeengine_toolchain", path = "../../../crates/rune_toolchain" }

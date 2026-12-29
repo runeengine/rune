@@ -1,14 +1,15 @@
-// Serves target/www on localhost, where browsers allow OPFS without HTTPS: node serve.mjs [port]
+// Serves target/www, or another directory, on localhost, where browsers allow OPFS without HTTPS:
+// node serve.mjs [port] [directory]
 // As a site would, it sends a file compressed if there is a `.br` of it (`bundle --dist`).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("target/www", import.meta.url));
+const www = fileURLToPath(new URL("target/www", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 
-export function serve(port) {
+export function serve(port, root = www) {
   const server = createServer(async (request, response) => {
     let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     if (path.endsWith("/")) path += "index.html";
@@ -29,10 +30,11 @@ export function serve(port) {
       response.writeHead(404).end();
     }
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return new Promise((done) => server.listen(port, "127.0.0.1", () => done(server)));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const server = await serve(Number(process.argv[2] ?? 8080));
-  console.log(`http://localhost:${server.address().port}/?rpak=hello_web.rpak`);
+  const [port = 8080, root] = process.argv.slice(2);
+  const server = await serve(Number(port), root && resolve(root));
+  console.log(`http://localhost:${server.address().port}/${root ? "" : "?rpak=hello_web.rpak"}`);
 }

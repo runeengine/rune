@@ -4,6 +4,10 @@
 //! It serves the page that runs rpaks (`www`, next to this executable) and the project as an
 //! rpak, on this machine only, and opens the page. The project is packed again each time the page
 //! asks for it, so that reloading the page shows what changed.
+//!
+//! `rune-web-server export` is for sites instead: it writes the page to a directory.
+
+mod export;
 
 use rpak::Package;
 use rune_toolchain::{EXIT_FAILURE, EXIT_USAGE, Launch, ModList};
@@ -25,7 +29,11 @@ const OPEN_ENV: &str = "RUNE_WEB_OPEN";
 const RPAK: &str = "project.rpak";
 
 fn main() -> ExitCode {
-    let launch = match Launch::parse(std::env::args_os().skip(1)) {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if export::is_asked_for(&args) {
+        return finish(www().and_then(|www| export::run(&www)));
+    }
+    let launch = match Launch::parse(args) {
         Ok((_contract, launch)) => launch,
         Err(e) => {
             eprintln!("rune-web-server: {e}");
@@ -35,13 +43,22 @@ fn main() -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
     };
-    match serve(&launch) {
+    finish(serve(&launch))
+}
+
+fn finish(result: Result<(), Box<dyn Error>>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::from(EXIT_FAILURE)
         }
     }
+}
+
+/// Where the page is.
+fn www() -> Result<PathBuf, Box<dyn Error>> {
+    Ok(std::env::current_exe()?.with_file_name("www"))
 }
 
 fn serve(launch: &Launch) -> Result<(), Box<dyn Error>> {
@@ -51,9 +68,7 @@ fn serve(launch: &Launch) -> Result<(), Box<dyn Error>> {
     if !launch.args.is_empty() {
         eprintln!("warning: a project in a browser gets no arguments");
     }
-    let www = std::env::current_exe()?.with_file_name("www");
-    let mut files = HashMap::new();
-    list(&www, "/", &mut files)?;
+    let files = files(&www()?)?;
     // Here rather than in the page, if it cannot be packed.
     let (_, excluded) = pack(launch)?;
     if excluded > 0 {
@@ -148,6 +163,13 @@ fn pack(launch: &Launch) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
         .collect::<Result<Vec<_>, _>>()?;
     let (package, excluded) = Package::from_project_dir(&launch.project_dir, mods)?;
     Ok((package.to_archive(), excluded.len()))
+}
+
+/// The files of the page in `www`, by their path in its address.
+fn files(www: &Path) -> Result<HashMap<String, PathBuf>, String> {
+    let mut files = HashMap::new();
+    list(www, "/", &mut files)?;
+    Ok(files)
 }
 
 /// Adds the files in `dir` to `files`, by their path in the page's address after `prefix`.

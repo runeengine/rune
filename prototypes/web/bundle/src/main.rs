@@ -160,6 +160,9 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         .arg(www.join("hello_web.rpak"));
     check(&mut pack)?;
 
+    if dist {
+        compress(pkg)?;
+    }
     cargo([
         "build",
         "--locked",
@@ -183,10 +186,6 @@ fn build(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         copy(&www.join(name), &page.join(name))?;
     }
     println!("installed {}", installed.display());
-    // Not in the toolchain, which serves this machine only.
-    if dist {
-        compress(pkg)?;
-    }
     Ok(())
 }
 

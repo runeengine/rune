@@ -244,6 +244,32 @@ async function runsFromTheCommandLine() {
   }
 }
 
+/** Exports the page with the demo, and runs that as a site would serve it. */
+async function runsExported() {
+  const exe = join(repository, "target/debug/web/rune-web-server");
+  const rpak = fileURLToPath(new URL("target/www/hello_web.rpak", import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), "rune-export-"));
+  const site = join(dir, "site");
+  const exports = (...args) => execFileSync(exe, ["export", ...args], { stdio: "pipe" });
+  let exported;
+  try {
+    exports(site, "--rpak", rpak);
+    // Again, into what is there.
+    exports(site, "--rpak", rpak);
+    exported = await serve(0, site);
+    const { page } = await runs(`http://localhost:${exported.address().port}/`);
+    await page.close();
+
+    writeFileSync(join(dir, "other"), "");
+    assert.throws(() => exports(dir), /has other files in it/);
+    assert.throws(() => exports(join(dir, "new"), "--rpak", join(dir, "other")), /invalid rpak/);
+    assert.ok(!existsSync(join(dir, "new")));
+  } finally {
+    exported?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** `archive` with `to` wherever it has `from`. */
 function renamed(archive, from, to) {
   assert.equal(from.length, to.length);
@@ -299,6 +325,9 @@ try {
 
   await runsFromTheCommandLine();
   console.log("rune run --web: works");
+
+  await runsExported();
+  console.log("export: works");
 
   const rpak = readFileSync(new URL("target/www/hello_web.rpak", import.meta.url));
   await fails(Buffer.from("not an rpak"), /invalid rpak archive/);
