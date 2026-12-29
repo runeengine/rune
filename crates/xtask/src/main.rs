@@ -131,6 +131,12 @@ enum Task {
         #[arg(long)]
         base: String,
     },
+    /// Build, test and measure what runs Rune in browsers: `cargo xtask-web`
+    #[cfg(feature = "web")]
+    Web {
+        #[command(subcommand)]
+        task: xtask::web::Task,
+    },
 }
 
 fn main() -> ExitCode {
@@ -146,6 +152,8 @@ fn main() -> ExitCode {
 fn run(task: Task) -> xtask::Result<()> {
     match task {
         Task::Setup => setup::setup(commit_msg::root()?.as_ref())?,
+        #[cfg(feature = "web")]
+        Task::Web { task } => xtask::web::run(task)?,
         Task::InstallTsc => tsc::install(commit_msg::root()?.as_ref())?,
         Task::PackageRuntime {
             exe,

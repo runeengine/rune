@@ -12,3 +12,5 @@ linker = "rust-lld.exe"
 # `cargo xtask ...`: release tasks, see crates/xtask.
 [alias]
 xtask = "run --package xtask --"
+# `cargo xtask-web ...`: builds and tests what runs Rune in browsers. Apart, for what only it needs.
+xtask-web = "run --package xtask --profile xtask-web --features web -- web"

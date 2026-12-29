@@ -2,7 +2,8 @@
 #
 # Apart from ci.yml, which releases wait for: the prototype is in none of them, so its failure
 # must not hold one back. Nor is it required of pull requests; it shows when a change to the
-# crates it is built from breaks it.
+# crates it is built from breaks it. ci.yml does not check it either: the crates for browsers are
+# empty on other targets, and the feature `web` of xtask is off.
 
 name: Web
 
@@ -15,16 +16,23 @@ on:
       - "crates/rmod/**"
       - "crates/rmod_manifest/**"
       - "crates/rpak/**"
+      - "crates/rpak_web/**"
       - "crates/rune/**"
       - "crates/rune_cli/**"
       - "crates/rune_manifest/**"
+      - "crates/rune_runtime_web/**"
       - "crates/rune_toolchain/**"
+      - "crates/rune_web_server/**"
       - "crates/scribe/**"
       - "crates/scribe_resolver/**"
-      - "crates/xtask/src/tsc.rs"
+      - "crates/wasvy_jco/**"
+      - "crates/wasvy_jco_compiler/**"
+      - "crates/xtask/**"
+      - .cargo/config.toml
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - tsconfig.base.json
       - .github/workflows/web.yml
       - .github/scripts/install-rust.sh
   push:
@@ -74,24 +82,19 @@ jobs:
       - &cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            .
-            prototypes/web
           # Pull requests use the cache of main, but leave the space for those of ci.yml.
           save-if: ${{ github.event_name == 'push' }}
 
       - name: Check formatting
         run: |
-          for manifest in Cargo.toml bench/Cargo.toml demo/spinner/Cargo.toml; do
+          for manifest in prototypes/web/{bench,demo/spinner}/Cargo.toml; do
             cargo fmt --manifest-path "$manifest" --check
           done
-        working-directory: prototypes/web
 
       - name: Clippy
         run: |
-          cargo clippy --locked --target wasm32-unknown-unknown -p runeengine_rpak_web -p compiler -p runeengine_runtime_web -- -D warnings
-          cargo clippy --locked --all-targets -p bundle -p e2e -p runeengine_web_server -- -D warnings
-        working-directory: prototypes/web
+          cargo clippy --locked --target wasm32-unknown-unknown -p runeengine_rpak_web -p wasvy_jco -p wasvy_jco_compiler -p runeengine_runtime_web -- -D warnings
+          cargo clippy --locked --all-targets -p xtask --features web -- -D warnings
 
   test:
     name: Test web (Chromium)
@@ -104,21 +107,18 @@ jobs:
 
       # Not `--dist`, which takes several times as long.
       - name: Build
-        run: cargo run --locked -p bundle
-        working-directory: prototypes/web
+        run: cargo --locked xtask-web bundle
 
       - name: Install the compiler of TypeScript
         run: cargo run --locked -p xtask -- install-tsc
 
       # After the build, which writes the types of what is Rust.
       - name: Check types
-        run: cargo run --locked -p e2e -- types
-        working-directory: prototypes/web
+        run: cargo --locked xtask-web types
 
       # In the Chrome of the image.
       - name: Test
-        run: cargo run --locked -p e2e -- test --screenshot "$RUNNER_TEMP/screenshot.png"
-        working-directory: prototypes/web
+        run: cargo --locked xtask-web test --screenshot "$RUNNER_TEMP/screenshot.png"
 
       # What the demo looked like, whether or not the test found fault with it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

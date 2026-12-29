@@ -1,10 +1,10 @@
 //! `cargo xtask install-tsc`: the compiler of TypeScript, which the web prototype checks its types
-//! with (`cargo run -p e2e -- types` in `prototypes/web`). It is a program that needs no Node.js.
+//! with (`cargo xtask-web types`). It is a program that needs no Node.js.
 //!
-//! It goes in `.tools/tsc` of the clone, where `e2e` looks before `PATH`, so nothing outside the
-//! clone is changed.
+//! It goes in `.tools/tsc` of the clone, where `xtask-web` looks before `PATH`, so nothing outside
+//! the clone is changed.
 
-use crate::Result;
+use crate::{Result, hex};
 use flate2::read::GzDecoder;
 use semver::Version;
 use sha2::{Digest, Sha512};
@@ -162,10 +162,7 @@ fn download(build: &Build) -> Result<Vec<u8>> {
 }
 
 fn check(data: &[u8], expected: &str) -> Result<()> {
-    let sha512: String = Sha512::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let sha512 = hex(&Sha512::digest(data));
     if sha512 != expected {
         return Err(format!("SHA-512 {sha512} is not the expected {expected}").into());
     }

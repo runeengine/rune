@@ -622,12 +622,12 @@ older registries for a while.
 
 ## Crate versions
 
-Every crate writes its version in its own manifest. Every crate is published on
-crates.io, or will be once it is implemented, except the runtime, apps, the
-registries and the library they share (see [Before publishing](#before-publishing)), and
-`xtask`, which only serves this repository. The crates are
-versioned by what they are released as, since the front, runtimes and registries move at
-different speeds:
+Every crate writes its version in its own manifest. Every crate is published on crates.io,
+or will be once it is implemented, except the runtime, apps, the registries and the
+library they share (see [Before publishing](#before-publishing)), the crates of the [web
+prototype](../../prototypes/web), and `xtask`, which only serves this repository. The
+crates are versioned by what they are released as, since the front, runtimes and
+registries move at different speeds:
 
 | Release | Crates | Pace |
 |---|---|---|
@@ -662,12 +662,13 @@ Cargo lets only one version be inherited from there, so it could serve one relea
 most, and the root's version would then look like the whole workspace's while it was that
 one release's. Nothing in Cargo keeps the crates of a release equal; a check in CI does:
 
-- **Where releases are named**: each crate says which release it belongs to, in
-  its own manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`,
-  `rpak_app` or `registries`, or `own` for the [shared crates](#shared-crates). That is the
-  one list. `cargo-release` will group crates too (`shared-version = "<release>"`, see
-  [Publishing](#publishing)); once it is configured, the check is to compare its groups with
-  this list instead of keeping a second one by hand.
+- **Where releases are named**: each crate says which release it belongs to, in its own
+  manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`, `rpak_app`
+  or `registries`, or `own` for the [shared crates](#shared-crates) and those of the [web
+  prototype](../../prototypes/web), which are not released. That is the one list.
+  `cargo-release` will group crates too (`shared-version = "<release>"`, see
+  [Publishing](#publishing)); once it is configured, the check is to compare its groups
+  with this list instead of keeping a second one by hand.
 - **What it refuses**: crates of one release with different versions; a crate that names
   no release, so that a new crate cannot be added without choosing one; and a release
   unknown to the check. Crates that are not published but belong to a release, such as

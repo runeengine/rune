@@ -1,4 +1,4 @@
-//! Mods that `e2e` measures and tests, one for each feature.
+//! Mods that `cargo xtask-web` measures and tests, one for each feature.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
