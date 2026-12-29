@@ -1,1 +1,1 @@
-Read back by test.ts: no mod uses it.
+Read back by the tests: no mod uses it.

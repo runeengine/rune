@@ -7,11 +7,11 @@ It is not the rpak app: choosing, downloading and isolating the games of others 
 page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh
-cargo run -p bundle  # builds it in target/www, which takes several minutes the first time
-npm run serve        # then open the address it prints: the demo
-npm run types        # checks the types of the TypeScript, once it is built
-npm test             # in Chromium, with Playwright
-npm run bench        # the same: measures mods
+cargo run -p bundle        # builds it in target/www, which takes several minutes the first time
+cargo run -p e2e -- serve  # then open the address it prints: the demo
+cargo run -p e2e -- types  # checks the types of the TypeScript, once it is built
+cargo run -p e2e -- test   # in Chromium
+cargo run -p e2e -- bench  # the same: measures mods
 ```
 
 ## On a site
@@ -37,25 +37,29 @@ than those of `localhost`.
 `cargo run -p bundle -- --dist` builds what a site should serve: smaller, but it takes minutes
 longer. It also puts each file in `pkg` there compressed with brotli, as `<file>.br`. A site has
 to send that with `Content-Encoding: br` and the `Content-Type` of the file itself
-(`application/wasm`), as `scripts/serve.ts` does.
+(`application/wasm`), as `e2e -- serve` does.
 
 What is built is kept by browsers, so that it is downloaded once. `rpak-<hash>`, `compiler-<hash>`
 and `runtime-<hash>` in `pkg` are named by their contents: a site sends what is in them with
 `Cache-Control: public, max-age=31536000, immutable`, and the rest (`index.html`, `rune-web.js` and
 `pkg/build.js`, which says what the others are called) with `no-cache`. Browsers do not keep files
-that are too large: Chromium keeps the runtime compressed, but not the 33 MB of a build without
-`--dist`. Keep the directories of the build before when putting up a new one: pages that are open
-still ask for them. Exporting to the same directory again does.
+that are too large for the space they have: Chromium keeps the runtime compressed, but the 33 MB of
+a build without `--dist` only in a profile on disk, not in one in memory. Keep the directories of
+the build before when putting up a new one: pages that are open still ask for them. Exporting to
+the same directory again does.
 
 ## Building
 
 Building takes only Rust, with rustup: `bundle` makes JavaScript of the TypeScript here by leaving
-out the types, with `oxc`, which jco is made of too. It does not check them. The scripts, for work
-on the prototype, take Node.js 22.18 or later, which runs TypeScript as it is, and to test and
-measure, Playwright: `npm ci`, then `npx playwright install chromium`. `npm ci` also gets the
-compiler of TypeScript, for `npm run types`. It checks calls to Rust as well, by the types
-wasm-bindgen writes to `target/types`. CI builds, checks and tests it too
-(`.github/workflows/web.yml`), but without `--dist`.
+out the types, with `oxc`, which jco is made of too. It does not check them.
+
+`e2e` tests and measures what was built in Chrome, Chromium or Edge, over the Chrome DevTools
+Protocol: the one the environment variable `CHROME` names, or else what is installed. Its `types`
+takes the compiler of TypeScript, 7 or later: the one `cargo xtask setup` installs in `.tools` of
+the repository (`cargo xtask install-tsc` does only that), or else a `tsc` in `PATH`. It checks
+calls to Rust as well, by the types wasm-bindgen writes to `target/types`, and the types that sites
+get. CI builds, checks and tests the prototype too (`.github/workflows/web.yml`), but without
+`--dist`.
 
 ## Running a project
 
@@ -131,7 +135,7 @@ Measured on one Linux machine, in Chromium, with the picture drawn in software.
 
 **Why jco.** The other way tried was wasmtime's interpreter, Pulley, inside the runtime. It needed
 patched copies of wasmtime and wasvy_wasm, and was slower once a mod did any work (commit 5ff5ec6
-has it). Per frame, from `npm run bench`:
+has it). Per frame, from `e2e -- bench`:
 
 | | jco | Pulley |
 |---|---|---|

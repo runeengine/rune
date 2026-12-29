@@ -1,5 +1,5 @@
 //! Makes JavaScript of TypeScript, by leaving out the types, and declarations, by leaving out the
-//! rest. Nothing here checks the types: `npm run types` does.
+//! rest. Nothing here checks the types: `e2e -- types` does.
 
 use crate::{Result, at};
 use oxc::allocator::Allocator;

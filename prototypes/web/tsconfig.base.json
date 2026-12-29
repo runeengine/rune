@@ -1,6 +1,6 @@
 {
-  // What all have in common that `npm run types` checks, once the prototype is built:
-  // `scripts`, which Node.js runs as it is, and what `bundle` makes JavaScript of. Neither reads this.
+  // For what `bundle` makes JavaScript of. It does not read this: `e2e -- types` checks the types
+  // with it, once the prototype is built.
   "compilerOptions": {
     "target": "ESNext",
     "module": "ESNext",

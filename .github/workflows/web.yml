@@ -21,6 +21,7 @@ on:
       - "crates/rune_toolchain/**"
       - "crates/scribe/**"
       - "crates/scribe_resolver/**"
+      - "crates/xtask/src/tsc.rs"
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -89,7 +90,7 @@ jobs:
       - name: Clippy
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown -p runeengine_rpak_web -p compiler -p runeengine_runtime_web -- -D warnings
-          cargo clippy --locked --all-targets -p bundle -p runeengine_web_server -- -D warnings
+          cargo clippy --locked --all-targets -p bundle -p e2e -p runeengine_web_server -- -D warnings
         working-directory: prototypes/web
 
   test:
@@ -106,19 +107,17 @@ jobs:
         run: cargo run --locked -p bundle
         working-directory: prototypes/web
 
-      - name: Install Chromium
-        run: |
-          npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
-        working-directory: prototypes/web
+      - name: Install the compiler of TypeScript
+        run: cargo run --locked -p xtask -- install-tsc
 
       # After the build, which writes the types of what is Rust.
       - name: Check types
-        run: npm run types
+        run: cargo run --locked -p e2e -- types
         working-directory: prototypes/web
 
+      # In the Chrome of the image.
       - name: Test
-        run: npm test -- "$RUNNER_TEMP/screenshot.png"
+        run: cargo run --locked -p e2e -- test --screenshot "$RUNNER_TEMP/screenshot.png"
         working-directory: prototypes/web
 
       # What the demo looked like, whether or not the test found fault with it.

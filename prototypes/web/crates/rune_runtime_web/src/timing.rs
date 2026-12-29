@@ -1,4 +1,4 @@
-//! Measures how long mods take, for `bench.ts`.
+//! Measures how long mods take, for `e2e -- bench`.
 
 use bevy::prelude::*;
 use std::cell::Cell;
