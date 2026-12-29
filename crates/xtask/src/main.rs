@@ -158,7 +158,7 @@ fn main() -> ExitCode {
 fn run(task: Task) -> xtask::Result<()> {
     match task {
         Task::Setup => setup::setup(commit_msg::root()?.as_ref())?,
-        Task::BuildMod { dirs } => build_mod::build_mods(commit_msg::root()?.as_ref(), &dirs)?,
+        Task::BuildMod { dirs } => build_mod::build_mods(build_mod::repository(), &dirs)?,
         #[cfg(feature = "web")]
         Task::Web { task } => xtask::web::run(task)?,
         Task::InstallTsc => tsc::install(commit_msg::root()?.as_ref())?,

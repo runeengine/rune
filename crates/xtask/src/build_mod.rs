@@ -27,6 +27,15 @@ struct Module {
     entry: String,
 }
 
+/// The repository this was built in. Git is not asked: in the containers of CI it refuses, as the
+/// checkout belongs to another user.
+pub fn repository() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("this crate is in `crates`")
+}
+
 /// Builds the mods in the directories `dirs`, or without any, all those in `examples` of the
 /// clone at `root`.
 pub fn build_mods(root: &Path, dirs: &[PathBuf]) -> Result<()> {
@@ -114,9 +123,9 @@ mod tests {
 
     #[test]
     fn finds_the_mods_of_examples() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = repository();
         let examples = root.join(EXAMPLES);
-        let mods = example_mods(&root).unwrap();
+        let mods = example_mods(root).unwrap();
         for module in ["mods/minimal_mod", "projects/hello_web/mods/spinner"] {
             assert!(mods.contains(&examples.join(module)), "{mods:?}");
         }
