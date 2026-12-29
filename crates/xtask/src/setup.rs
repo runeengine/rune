@@ -1,7 +1,7 @@
 //! `cargo xtask setup`: what a fresh clone needs before working on it, as listed in
 //! `CONTRIBUTING.md`. Running it again changes nothing.
 
-use crate::Result;
+use crate::{Result, tsc};
 use std::path::Path;
 use std::process::Command;
 
@@ -32,7 +32,8 @@ pub fn setup(root: &Path) -> Result<()> {
             "--out",
             TEST_MOD,
         ],
-    )
+    )?;
+    tsc::install(root)
 }
 
 /// Has git run the hooks in `.githooks`, unless the clone already uses hooks of its own.

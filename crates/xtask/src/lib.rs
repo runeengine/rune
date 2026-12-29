@@ -5,10 +5,10 @@
 //! They use `rune_toolchain`, the code a front installs with, so what is published is what a
 //! front reads.
 //!
-//! Apart from these, `cargo xtask setup` prepares a fresh clone, `pre-commit`,
-//! `commit-msg` and `pre-push` check commits and branch names, for the hooks in `.githooks`,
-//! and `pr-message`, `language` and `check-versions` check pull requests, what is written and
-//! the versions of crates, for CI.
+//! Apart from these, `cargo xtask setup` prepares a fresh clone, `install-tsc` is the part of
+//! it that CI needs, `pre-commit`, `commit-msg` and `pre-push` check commits and branch names,
+//! for the hooks in `.githooks`, and `pr-message`, `language` and `check-versions` check pull
+//! requests, what is written and the versions of crates, for CI.
 
 pub mod commit_msg;
 pub mod index;
@@ -17,6 +17,7 @@ pub mod package;
 pub mod pre_commit;
 pub mod pre_push;
 pub mod setup;
+pub mod tsc;
 pub mod versions;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

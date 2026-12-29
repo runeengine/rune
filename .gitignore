@@ -1,4 +1,6 @@
 /target
+# Installed by `cargo xtask setup`.
+/.tools
 *.wasm
 # Of crates/rmod_registry/compose, where it holds secrets.
 .env
