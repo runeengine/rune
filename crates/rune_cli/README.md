@@ -5,7 +5,7 @@ and the binary is `rune`.
 
 ## Commands
 
-- `rune [+TOOLCHAIN] run [PATH] [--minimal] [--offline] [-- ARGS...]`: runs the Rune project
+- `rune [+TOOLCHAIN] run [PATH] [--minimal | --web] [--offline] [-- ARGS...]`: runs the Rune project
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
   passed on to the runtime as given; mods cannot read them yet.
@@ -30,8 +30,32 @@ and the binary is `rune`.
     the cached index, if any, to skip yanked releases.
   - `RUNE_TOOLCHAIN_INSTALL` says whether it installs: `ask` (the default: on a terminal it
     asks, elsewhere it only says what is available), `always` or `never`.
+  - `PATH` can be an rpak (`game.rpak`) instead of a project directory. It is checked and
+    unpacked to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, once, and runs with the mods it
+    bundles: neither the mod store nor a registry is used. The directory is kept until
+    `rune rpak` removes it.
+  - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-web-server`,
+    which no release does yet (see
+    [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
+- `rune pack [PATH] [--output FILE] [--offline]`: packs the project in `PATH` (default: the
+  current directory) into an [rpak](https://github.com/runeengine/rune/tree/main/crates/rpak),
+  `<name>-<version>.rpak` in the current directory by default, replacing the one there. It has
+  the project's `rune.toml`, `rune.lock`, `assets` and mods, which have to be
+  built, and are resolved, downloaded and checked as `rune run` does. Assets named by
+  [`.rpakignore`](https://github.com/runeengine/rune/tree/main/crates/rpak#rpakignore) and hidden
+  files are left out; it says how many, and with `--debug`, which.
+- `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
+  files themselves are never touched, and running one again unpacks it again.
+  - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the Rune
+    versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
+    neither unpacked nor run. The sources of its mods are what its `rune.lock` says: nothing
+    proves them.
+  - `list`: name, version, start of the hash and size of each.
+  - `remove RPAK...`: `RPAK` is `NAME` (every version), `NAME@VERSION`, or the start of a hash.
+  - `clean [--dry-run]`: remove all of them.
+  - One that is running is not removed.
 - `rune scribe <command>`: mod package management. The commands are defined in
   [`scribe`](https://github.com/runeengine/rune/tree/main/crates/scribe) and shared with the standalone `scribe` binary.
 - `rune toolchain <command>`: runtimes kept side by side under `~/.rune/toolchains` (or

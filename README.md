@@ -86,8 +86,10 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 - [scribe](crates/scribe), the package manager for mods, as `rune scribe`.
 - [A registry for mods](crates/rmod_registry) that you can host yourself.
 
-Not yet: packaging whole projects as an [rpak](crates/rpak), and the
-[registry](crates/rpak_registry) and the [app](crates/rpak_app) that share and run them.
+- Packing a project into one file, an [rpak](crates/rpak), and running it. The format is a draft.
+
+Not yet: the [registry](crates/rpak_registry) and the [app](crates/rpak_app) that share and run
+rpaks.
 
 ## Contributing
 

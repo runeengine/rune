@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use xtask::commit_msg::Report;
 use xtask::index::{self, KEY_PASSWORD_ENV, SigningKey};
-use xtask::{commit_msg, language, package, pre_commit, pre_push, setup, versions};
+use xtask::{commit_msg, language, package, pre_commit, pre_push, setup, tsc, versions};
 
 /// Release tasks: packaging runtimes and publishing their signed index. Also checks commits
 /// and their messages.
@@ -19,8 +19,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Task {
     /// Prepare a fresh clone: turn on the Git hooks, add the Rust components and target CI
-    /// uses, and build the mod a test of the runtime loads
+    /// uses, build the mod a test of the runtime loads, and install tsc
     Setup,
+    /// Install tsc 7, the compiler of TypeScript, in .tools of the clone, unless PATH has it
+    InstallTsc,
     /// Pack a built rune-rt into a toolchain archive, with its index entry (<archive>.json)
     PackageRuntime {
         /// The rune-rt executable, as built for --target
@@ -129,6 +131,12 @@ enum Task {
         #[arg(long)]
         base: String,
     },
+    /// Build, test and measure what runs Rune in browsers: `cargo xtask-web`
+    #[cfg(feature = "web")]
+    Web {
+        #[command(subcommand)]
+        task: xtask::web::Task,
+    },
 }
 
 fn main() -> ExitCode {
@@ -144,6 +152,9 @@ fn main() -> ExitCode {
 fn run(task: Task) -> xtask::Result<()> {
     match task {
         Task::Setup => setup::setup(commit_msg::root()?.as_ref())?,
+        #[cfg(feature = "web")]
+        Task::Web { task } => xtask::web::run(task)?,
+        Task::InstallTsc => tsc::install(commit_msg::root()?.as_ref())?,
         Task::PackageRuntime {
             exe,
             target,

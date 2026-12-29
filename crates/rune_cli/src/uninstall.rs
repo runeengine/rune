@@ -318,6 +318,7 @@ impl Data {
             home.toolchains_dir(),
             home.mods_dir(),
             home.runs_dir(),
+            home.rpaks_dir(),
             root.join("credentials.toml"),
         ];
         root.is_dir().then(|| Self {
@@ -326,7 +327,7 @@ impl Data {
         })
     }
 
-    /// Where the runs are kept.
+    /// Where the runs and rpaks are kept.
     fn cache_dir(&self) -> PathBuf {
         self.root.join("cache")
     }

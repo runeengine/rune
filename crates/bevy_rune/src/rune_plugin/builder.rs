@@ -1,12 +1,17 @@
-use super::{ModSource, RunMode, RunePlugin};
+use super::{DirReader, ModSource, RunMode, RunePlugin};
+use bevy::asset::io::ErasedAssetReader;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct RunePluginBuilder {
     run_mode: RunMode,
     debug: bool,
     asset_dir: Option<PathBuf>,
+    dir_reader: Option<Arc<DirReader>>,
+    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    canvas: Option<String>,
     mods: Vec<ModSource>,
     args: Vec<OsString>,
 }
@@ -30,6 +35,23 @@ impl RunePluginBuilder {
         self
     }
 
+    /// Makes the readers of the assets directory and of each mod's, given their paths. When
+    /// unset, they are read from the file system, or in a browser, from the site of the page.
+    pub fn dir_reader(
+        &mut self,
+        reader: impl Fn(&Path) -> Box<dyn ErasedAssetReader> + Send + Sync + 'static,
+    ) -> &mut Self {
+        self.dir_reader = Some(Arc::new(reader));
+        self
+    }
+
+    /// CSS selector of the canvas to draw in. When unset, one is added to the page.
+    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    pub fn canvas(&mut self, canvas: String) -> &mut Self {
+        self.canvas = Some(canvas);
+        self
+    }
+
     /// Mods to load at startup, each from its own directory.
     pub fn mods(&mut self, mods: Vec<ModSource>) -> &mut Self {
         self.mods = mods;
@@ -48,6 +70,9 @@ impl RunePluginBuilder {
             run_mode: self.run_mode.clone(),
             debug: self.debug,
             asset_dir: self.asset_dir.clone(),
+            dir_reader: self.dir_reader.clone(),
+            #[cfg(all(target_arch = "wasm32", feature = "render"))]
+            canvas: self.canvas.clone(),
             mods: self.mods.clone(),
             args: self.args.clone(),
         }

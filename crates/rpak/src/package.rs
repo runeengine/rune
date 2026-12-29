@@ -1,0 +1,411 @@
+//! Building and reading rpak archives.
+
+use crate::ignore_file::read_assets;
+use crate::{Error, Excluded, IGNORE_FILE_NAME};
+use flate2::read::GzDecoder;
+use flate2::{Compression, GzBuilder};
+use rune_manifest::{LOCK_FILE_NAME, Lockfile, MANIFEST_FILE_NAME, Manifest};
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::io::{self, Read, Write};
+use std::path::{Component, Path};
+
+/// File extension of rpak archives, such as `my_game-1.2.0.rpak`.
+pub const ARCHIVE_EXTENSION: &str = "rpak";
+
+/// Directory of an archive that holds the bundled mods, each in a directory named after it.
+pub const MODS_DIR: &str = "mods";
+
+/// Directory of an archive that holds the project's assets, as in a project directory.
+pub const ASSETS_DIR: &str = "assets";
+
+/// Limits applied when reading an archive, which may come from anyone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Most bytes the archive may expand to once decompressed, headers included.
+    pub max_unpacked_size: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_unpacked_size: 1024 * 1024 * 1024,
+        }
+    }
+}
+
+/// A packaged project held in memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    manifest: Manifest,
+    manifest_toml: String,
+    lock: Option<Lockfile>,
+    lock_toml: Option<String>,
+    /// The bundled mods, by name: exactly those the manifest declares.
+    mods: BTreeMap<String, rmod::Package>,
+    /// The assets, by path inside [`ASSETS_DIR`].
+    assets: BTreeMap<String, Vec<u8>>,
+}
+
+impl Package {
+    /// Builds a package from the contents of `rune.toml` and `rune.lock`, the project's
+    /// resolved mods, and its assets by path inside the assets directory.
+    pub fn new(
+        manifest_toml: String,
+        lock_toml: Option<String>,
+        mods: impl IntoIterator<Item = rmod::Package>,
+        assets: BTreeMap<String, Vec<u8>>,
+    ) -> Result<Self, Error> {
+        let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
+        let lock = lock_toml
+            .as_deref()
+            .map(str::parse::<Lockfile>)
+            .transpose()
+            .map_err(Error::Lockfile)?;
+        let mut by_name = BTreeMap::new();
+        for module in mods {
+            let name = module.manifest().module.name.clone();
+            if by_name.insert(name.clone(), module).is_some() {
+                return Err(Error::Mods(format!("mod `{name}` is bundled twice")));
+            }
+        }
+        check_mods(&manifest, lock.as_ref(), &by_name)?;
+        for path in assets.keys() {
+            if archive_path(Path::new(path)).as_ref() != Some(path) {
+                return Err(Error::InvalidArchive(format!(
+                    "asset path `{path}` is not a relative path inside the assets directory"
+                )));
+            }
+        }
+        Ok(Self {
+            manifest,
+            manifest_toml,
+            lock,
+            lock_toml,
+            mods: by_name,
+            assets,
+        })
+    }
+
+    /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
+    /// assets, and `mods`, its resolved mods. Also returns the assets that are left out (see
+    /// [`IGNORE_FILE_NAME`]), sorted by path.
+    pub fn from_project_dir(
+        dir: impl AsRef<Path>,
+        mods: impl IntoIterator<Item = rmod::Package>,
+    ) -> Result<(Self, Vec<Excluded>), Error> {
+        let dir = dir.as_ref();
+        let read = |name| {
+            let path = dir.join(name);
+            std::fs::read_to_string(&path).map_err(|source| Error::Io { path, source })
+        };
+        let manifest_toml = read(MANIFEST_FILE_NAME)?;
+        let lock_toml = match read(LOCK_FILE_NAME) {
+            Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
+            lock => Some(lock?),
+        };
+        let (assets, excluded) = read_assets(dir)?;
+        let package = Self::new(manifest_toml, lock_toml, mods, assets)?;
+        Ok((package, excluded))
+    }
+
+    /// Reads an rpak archive, checking that it holds a valid `rune.toml`, the mods it
+    /// declares and nothing that does not belong in an rpak, within `limits`.
+    pub fn from_archive(archive: &[u8], limits: Limits) -> Result<Self, Error> {
+        let mut files = read_files(archive, limits)?;
+
+        let manifest_toml = files
+            .remove(MANIFEST_FILE_NAME)
+            .ok_or_else(|| Error::InvalidArchive(format!("missing `{MANIFEST_FILE_NAME}`")))
+            .and_then(|data| utf8(MANIFEST_FILE_NAME, data))?;
+        let lock_toml = files
+            .remove(LOCK_FILE_NAME)
+            .map(|data| utf8(LOCK_FILE_NAME, data))
+            .transpose()?;
+
+        let mut assets = BTreeMap::new();
+        let mut mod_files: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+        for (path, data) in files {
+            match path.split_once('/') {
+                Some((ASSETS_DIR, inner)) => {
+                    assets.insert(inner.to_owned(), data);
+                }
+                Some((MODS_DIR, inner)) if inner.contains('/') => {
+                    let (name, inner) = inner.split_once('/').expect("it holds a `/`");
+                    mod_files
+                        .entry(name.to_owned())
+                        .or_default()
+                        .insert(inner.to_owned(), data);
+                }
+                _ => return Err(Error::InvalidArchive(format!("unexpected file `{path}`"))),
+            }
+        }
+        let mods = mod_files
+            .into_iter()
+            .map(|(name, files)| read_mod(&name, files))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::new(manifest_toml, lock_toml, mods, assets)
+    }
+
+    /// Builds the package's archive.
+    pub fn to_archive(&self) -> Vec<u8> {
+        let gzip = GzBuilder::new()
+            .mtime(0)
+            // "Unknown", so the archive is the same whatever system builds it.
+            .operating_system(255)
+            .write(Vec::new(), Compression::default());
+        let mut tar = tar::Builder::new(gzip);
+        for (path, data) in self.files() {
+            let mut header = tar::Header::new_ustar();
+            header.set_entry_type(tar::EntryType::Regular);
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_mtime(0);
+            header.set_uid(0);
+            header.set_gid(0);
+            tar.append_data(&mut header, &path, data)
+                .expect("writing to memory does not fail");
+        }
+        tar.into_inner()
+            .and_then(|gzip| gzip.finish())
+            .expect("writing to memory does not fail")
+    }
+
+    /// Every file of the package, by its path in an archive (components joined with `/`),
+    /// sorted. Unpacked, they are laid out the same way.
+    pub fn files(&self) -> BTreeMap<String, &[u8]> {
+        let mut files = BTreeMap::new();
+        files.insert(MANIFEST_FILE_NAME.to_owned(), self.manifest_toml.as_bytes());
+        if let Some(lock) = &self.lock_toml {
+            files.insert(LOCK_FILE_NAME.to_owned(), lock.as_bytes());
+        }
+        for (name, module) in &self.mods {
+            files.insert(
+                format!("{MODS_DIR}/{name}/{}", rmod::MANIFEST_FILE_NAME),
+                module.manifest_toml().as_bytes(),
+            );
+            files.insert(Self::entry_path(module), module.entry());
+        }
+        for (path, data) in &self.assets {
+            files.insert(format!("{ASSETS_DIR}/{path}"), data);
+        }
+        files
+    }
+
+    /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
+    /// out as in an archive: a project directory with its mods in [`MODS_DIR`]. An
+    /// [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
+    pub fn unpack(&self, dir: impl AsRef<Path>) -> Result<(), Error> {
+        let dir = dir.as_ref();
+        let error = |path: &Path, source| Error::Io {
+            path: path.to_owned(),
+            source,
+        };
+        if let Some(parent) = dir.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| error(parent, e))?;
+        }
+        std::fs::create_dir(dir).map_err(|e| error(dir, e))?;
+        for (path, data) in self.files() {
+            let path = dir.join(path);
+            let parent = path.parent().expect("it is inside `dir`");
+            std::fs::create_dir_all(parent).map_err(|e| error(parent, e))?;
+            // Never over another: where case does not tell names apart, two may be one file.
+            std::fs::File::create_new(&path)
+                .and_then(|mut file| file.write_all(data))
+                .map_err(|e| error(&path, e))?;
+        }
+        let ignore = dir.join(IGNORE_FILE_NAME);
+        std::fs::write(
+            &ignore,
+            "# Unpacked from an rpak: everything is part of it.\n!*\n",
+        )
+        .map_err(|e| error(&ignore, e))
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    /// The parsed `rune.lock`, if there is one. The bundled mods are checked against it, but where
+    /// it says they came from is the word of whoever made the package.
+    pub fn lock(&self) -> Option<&Lockfile> {
+        self.lock.as_ref()
+    }
+
+    /// The bundled mods, in the order they are loaded.
+    pub fn mods(&self) -> impl Iterator<Item = &rmod::Package> {
+        self.mods.values()
+    }
+
+    /// Path in the archive of the entry component of `module`, a mod of a package.
+    pub fn entry_path(module: &rmod::Package) -> String {
+        let info = &module.manifest().module;
+        let entry = archive_path(&info.entry).expect("rmod.toml checks that its entry is inside");
+        format!("{MODS_DIR}/{}/{entry}", info.name)
+    }
+}
+
+/// Checks that `mods` are exactly those `manifest` declares, at versions that fit it, `lock`
+/// and each other.
+fn check_mods(
+    manifest: &Manifest,
+    lock: Option<&Lockfile>,
+    mods: &BTreeMap<String, rmod::Package>,
+) -> Result<(), Error> {
+    if let Some(name) = mods.keys().find(|name| !manifest.mods.contains_key(*name)) {
+        return Err(Error::Mods(format!(
+            "mod `{name}` is bundled but not declared in {MANIFEST_FILE_NAME}"
+        )));
+    }
+    for (name, dependency) in &manifest.mods {
+        let Some(module) = mods.get(name) else {
+            return Err(Error::Mods(format!(
+                "mod `{name}` is declared in {MANIFEST_FILE_NAME} but not bundled"
+            )));
+        };
+        let version = &module.manifest().module.version;
+        if let Some(requirement) = dependency.version().filter(|r| !r.matches(version)) {
+            return Err(Error::Mods(format!(
+                "mod `{name}` {version} does not match `{requirement}` in {MANIFEST_FILE_NAME}"
+            )));
+        }
+        // `path` mods are not locked: they are the project's own files.
+        let locked = lock
+            .filter(|_| dependency.path().is_none())
+            .and_then(|lock| lock.get(name));
+        if locked.is_some_and(|locked| locked.content_hash != module.content_hash()) {
+            return Err(Error::Mods(format!(
+                "mod `{name}` is not the one pinned by {LOCK_FILE_NAME}"
+            )));
+        }
+        for (needed, requirement) in &module.manifest().dependencies {
+            let satisfied = mods
+                .get(needed)
+                .is_some_and(|m| requirement.matches(&m.manifest().module.version));
+            if !satisfied {
+                return Err(Error::Mods(format!(
+                    "mod `{name}` needs `{needed}` `{requirement}`, which is not bundled"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The mod in the directory `name` of an archive, from its `files`.
+fn read_mod(name: &str, mut files: BTreeMap<String, Vec<u8>>) -> Result<rmod::Package, Error> {
+    let missing = |path: &str| Error::InvalidArchive(format!("mod `{name}` has no `{path}`"));
+    let manifest_name = rmod::MANIFEST_FILE_NAME;
+    let toml = files
+        .remove(manifest_name)
+        .ok_or_else(|| missing(manifest_name))?;
+    let toml = utf8(&format!("{MODS_DIR}/{name}/{manifest_name}"), toml)?;
+    let mod_error = |source| Error::Mod {
+        name: name.to_owned(),
+        source,
+    };
+    let manifest: rmod::Manifest = toml
+        .parse()
+        .map_err(|e| mod_error(rmod::Error::Manifest(e)))?;
+    if manifest.module.name != name {
+        return Err(Error::InvalidArchive(format!(
+            "mod `{}` is in the directory of `{name}`",
+            manifest.module.name
+        )));
+    }
+    let entry_path =
+        archive_path(&manifest.module.entry).expect("rmod.toml checks that its entry is inside");
+    let entry = files
+        .remove(&entry_path)
+        .ok_or_else(|| missing(&entry_path))?;
+    if let Some(path) = files.keys().next() {
+        return Err(Error::InvalidArchive(format!(
+            "unexpected file `{MODS_DIR}/{name}/{path}`"
+        )));
+    }
+    rmod::Package::new(toml, entry).map_err(mod_error)
+}
+
+fn utf8(path: &str, data: Vec<u8>) -> Result<String, Error> {
+    String::from_utf8(data).map_err(|_| Error::InvalidArchive(format!("`{path}` is not UTF-8")))
+}
+
+/// The regular files of a gzip-compressed tar, by path.
+fn read_files(archive: &[u8], limits: Limits) -> Result<BTreeMap<String, Vec<u8>>, Error> {
+    let exceeded = Cell::new(false);
+    let reader = LimitedReader {
+        inner: GzDecoder::new(archive),
+        remaining: limits.max_unpacked_size,
+        exceeded: &exceeded,
+    };
+    let invalid = |e: io::Error| {
+        if exceeded.get() {
+            Error::TooLarge {
+                limit: limits.max_unpacked_size,
+            }
+        } else {
+            Error::InvalidArchive(e.to_string())
+        }
+    };
+    let mut files = BTreeMap::new();
+    let mut tar = tar::Archive::new(reader);
+    for entry in tar.entries().map_err(invalid)? {
+        let mut entry = entry.map_err(invalid)?;
+        let kind = entry.header().entry_type();
+        if kind != tar::EntryType::Regular {
+            return Err(Error::InvalidArchive(format!(
+                "unsupported entry type {kind:?}"
+            )));
+        }
+        let path = entry.path().map_err(invalid)?;
+        let path = archive_path(&path).ok_or_else(|| {
+            Error::InvalidArchive(format!(
+                "path `{}` is not a relative path inside the package",
+                path.display()
+            ))
+        })?;
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).map_err(invalid)?;
+        if files.insert(path.clone(), data).is_some() {
+            return Err(Error::InvalidArchive(format!("duplicate file `{path}`")));
+        }
+    }
+    Ok(files)
+}
+
+/// `path` as stored in an archive (components joined with `/`), if it is a relative path
+/// that stays inside the package.
+fn archive_path(path: &Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_str()?),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Reader that fails once more than `remaining` bytes have been read, recording it in
+/// `exceeded` so that the error can be told apart from a malformed archive.
+struct LimitedReader<'a, R> {
+    inner: R,
+    remaining: u64,
+    exceeded: &'a Cell<bool>,
+}
+
+impl<R: Read> Read for LimitedReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        // Ask for one byte more than allowed, to notice an archive that goes over.
+        let max = usize::try_from(self.remaining.saturating_add(1)).unwrap_or(usize::MAX);
+        let len = buf.len().min(max);
+        let n = self.inner.read(&mut buf[..len])?;
+        if n as u64 > self.remaining {
+            self.exceeded.set(true);
+            return Err(io::Error::other("archive is too large"));
+        }
+        self.remaining -= n as u64;
+        Ok(n)
+    }
+}

@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+/// The executable that serves projects to a browser, in the toolchain directories that have it. It
+/// is started by the same contract as the runtime (see [`Launch`]).
+const WEB_SERVER: &str = "web/rune-web-server";
+
 /// The toolchains under the Rune home directory.
 fn toolchains() -> Result<Toolchains, scribe::Error> {
     Ok(Toolchains::new(
@@ -317,11 +321,24 @@ fn pick_named(toolchains: &Toolchains, toolchain: &Override) -> Result<Option<To
 /// Runs `launch` with the toolchain `toolchain` names, or else with the one the project's
 /// `rune.toml` asks for (see [`crate::pick`]), as a separate process, and exits as it does.
 /// The project's mods are resolved first, downloading missing ones, and given to the runtime
-/// (see [`crate::mods`]). `offline` skips looking for a newer release and downloading mods.
-pub fn run(toolchain: Option<&Override>, launch: &Launch, offline: bool) -> ExitCode {
+/// (see [`crate::mods`]); with `bundled`, for an unpacked rpak, they are the ones in it. `offline`
+/// skips looking for a newer release and downloading mods.
+/// `web` starts the toolchain's [`WEB_SERVER`] instead of its runtime.
+pub fn run(
+    toolchain: Option<&Override>,
+    launch: &Launch,
+    bundled: bool,
+    offline: bool,
+    web: bool,
+) -> ExitCode {
     // Before picking a toolchain, so that a project that cannot run installs nothing.
     let offline = offline || crate::pick::offline_from_env();
-    let mods = match crate::mods::resolve(&launch.project_dir, offline) {
+    let mods = if bundled {
+        crate::rpak::mods(&launch.project_dir)
+    } else {
+        crate::mods::resolve(&launch.project_dir, offline)
+    };
+    let mods = match mods {
         Ok(mods) => mods,
         Err(e) => {
             eprintln!("error: {e}");
@@ -366,6 +383,18 @@ pub fn run(toolchain: Option<&Override>, launch: &Launch, offline: bool) -> Exit
         Some(toolchain) => toolchain.to_string(),
         None => picked.version.to_string(),
     };
+    let mut picked = picked;
+    if web {
+        let executable = format!("{WEB_SERVER}{}", std::env::consts::EXE_SUFFIX);
+        picked.executable = picked.dir.join(executable);
+        if !picked.executable.is_file() {
+            eprintln!(
+                "error: toolchain {name} cannot run projects in a browser: {} does not exist",
+                picked.executable.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    }
     let Some(mut command) = picked.command(launch) else {
         eprintln!(
             "error: toolchain {name} (rune-rt {}) needs a newer rune to start it",

@@ -1,0 +1,27 @@
+[package]
+name = "runeengine_web_server"
+description = "Serves a Rune project to a browser, for `rune run --web`"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Part of the web prototype (see prototypes/web), which is not released.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[[bin]]
+name = "rune-web-server"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+rmod.workspace = true
+rpak.workspace = true
+rune_toolchain.workspace = true
+tiny_http.workspace = true
+
+[lints]
+workspace = true

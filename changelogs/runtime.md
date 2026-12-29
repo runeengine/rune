@@ -5,6 +5,18 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ## Unreleased
 
+### Added
+
+- `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`), without a loader of
+  mods: `Rune::app` gives the app to add one to. `Rune::with_dir_reader` reads assets and mods from
+  elsewhere than the file system.
+
+### Fixed
+
+- Mods can use Bevy's components, such as `Transform`, and text without a font of its own is drawn.
+- Warnings and errors, such as those of mods, are shown when a project runs in a window. `RUST_LOG`
+  shows more.
+
 ### Removed
 
 - Archives for macOS, for now: 0.0.2 stays the newest runtime there.

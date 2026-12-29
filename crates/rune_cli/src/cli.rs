@@ -38,6 +38,10 @@ pub struct Cli {
 pub enum Commands {
     /// Run a Rune project
     Run(RunArgs),
+    /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
+    Pack(PackArgs),
+    /// Look into an rpak, and manage those `rune run` unpacked
+    Rpak(RpakArgs),
     /// Manage mods declared in rune.toml
     Scribe(scribe::cli::ScribeArgs),
     /// Manage the Rune runtimes installed or linked side by side
@@ -49,13 +53,18 @@ pub enum Commands {
 
 #[derive(Args)]
 pub struct RunArgs {
-    /// Path of the project directory to run (relative or absolute).
+    /// Path of the project directory or rpak to run (relative or absolute).
     /// Defaults to the current directory.
     pub path: Option<PathBuf>,
 
     /// Run without window/rendering (headless)
     #[arg(long)]
     pub minimal: bool,
+
+    /// Run in a browser instead of a window (experimental: no release of the runtime can yet,
+    /// only a local build)
+    #[arg(long, conflicts_with_all = ["minimal", "args"])]
+    pub web: bool,
 
     /// Do not look for a newer runtime release nor download missing mods (also
     /// RUNE_OFFLINE=1)
@@ -65,6 +74,53 @@ pub struct RunArgs {
     /// Arguments to pass to the project, after `--`
     #[arg(last = true)]
     pub args: Vec<OsString>,
+}
+
+#[derive(Args)]
+pub struct PackArgs {
+    /// Path of the project directory to pack. Defaults to the current directory.
+    pub path: Option<PathBuf>,
+
+    /// File to write, replaced if it exists. Defaults to <NAME>-<VERSION>.rpak in the current
+    /// directory
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+
+    /// Do not download missing mods (also RUNE_OFFLINE=1)
+    #[arg(long)]
+    pub offline: bool,
+}
+
+#[derive(Args)]
+pub struct RpakArgs {
+    #[command(subcommand)]
+    pub command: RpakCommand,
+}
+
+#[derive(Subcommand)]
+pub enum RpakCommand {
+    /// Check an rpak and show what is in it, without unpacking or running it
+    Inspect {
+        /// The rpak
+        file: PathBuf,
+        /// List every file in it, with the size of each
+        #[arg(long)]
+        files: bool,
+    },
+    /// List the rpaks that are unpacked, with the hash and size of each
+    List,
+    /// Remove unpacked rpaks; the .rpak files they came from are kept
+    Remove {
+        /// Which: NAME, NAME@VERSION, or the start of a hash, as `rune rpak list` shows
+        #[arg(required = true, value_name = "RPAK")]
+        rpaks: Vec<String>,
+    },
+    /// Remove every unpacked rpak that is not running; the .rpak files they came from are kept
+    Clean {
+        /// Only say what would be removed
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Args)]

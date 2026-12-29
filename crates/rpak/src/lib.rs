@@ -1,4 +1,84 @@
 //! The rpak package format.
 //!
 //! An rpak is a packaged Rune project (a game or an application) that can be published to
-//! the rpak registry, downloaded and run by the rpak app.
+//! the rpak registry, downloaded and run by the rpak app. It bundles the project's
+//! `rune.toml`, `rune.lock`, assets and every mod it declares, so that running it needs
+//! neither a registry nor a mod store.
+//!
+//! A [`Package`] is held in memory: this crate is also used where there is no file system,
+//! such as in a browser. Only
+//! [`Package::from_project_dir`] and [`Package::unpack`] use files. The format is a draft and
+//! will change.
+
+mod ignore_file;
+mod package;
+
+pub use package::{ARCHIVE_EXTENSION, ASSETS_DIR, Limits, MODS_DIR, Package};
+
+use std::fmt;
+use std::path::PathBuf;
+
+/// File of a project directory that says which assets are left out of its rpak, as `.gitignore`
+/// does for Git. Hidden files, `Thumbs.db` and `desktop.ini` are, unless it takes them back (`!`).
+pub const IGNORE_FILE_NAME: &str = ".rpakignore";
+
+/// A file left out of a package (see [`IGNORE_FILE_NAME`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Excluded {
+    /// Its path in the project directory, with components joined with `/`.
+    pub path: String,
+    pub size: u64,
+}
+
+/// Error returned when a package cannot be built or read.
+#[derive(Debug)]
+pub enum Error {
+    /// A file or directory could not be read or written.
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The project's `.rpakignore` is invalid.
+    Ignore(String),
+    /// The package's `rune.toml` is invalid.
+    Manifest(rune_manifest::Error),
+    /// The package's `rune.lock` is invalid.
+    Lockfile(rune_manifest::LockError),
+    /// A bundled mod is invalid.
+    Mod { name: String, source: rmod::Error },
+    /// The bundled mods are not those the project declares.
+    Mods(String),
+    /// An archive is malformed or holds files that do not belong in one.
+    InvalidArchive(String),
+    /// An archive expands to more than the allowed size.
+    TooLarge { limit: u64 },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::Ignore(message) => write!(f, "{IGNORE_FILE_NAME}: {message}"),
+            Self::Manifest(source) => source.fmt(f),
+            Self::Lockfile(source) => source.fmt(f),
+            Self::Mod { name, source } => write!(f, "mod `{name}`: {source}"),
+            Self::Mods(message) => f.write_str(message),
+            Self::InvalidArchive(message) => write!(f, "invalid rpak archive: {message}"),
+            Self::TooLarge { limit } => {
+                write!(f, "rpak archive expands to more than {limit} bytes")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::Manifest(source) => Some(source),
+            Self::Lockfile(source) => Some(source),
+            Self::Mod { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}

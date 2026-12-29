@@ -1,0 +1,25 @@
+[package]
+name = "bench"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+# A wasm component, built for the `wasm32-wasip2` target.
+crate-type = ["cdylib"]
+
+[features]
+# What it does: one of them.
+compute = []
+entities = []
+idle = []
+interface = []
+std = []
+
+[dependencies]
+serde_json = "1"
+wit-bindgen = "0.64.1"
+
+# A mod is a standalone crate.
+[workspace]

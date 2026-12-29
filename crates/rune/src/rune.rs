@@ -1,8 +1,10 @@
 use bevy::app::{App, AppExit};
-use bevy_rune::{ModSource, RunePlugin};
+use bevy::asset::io::ErasedAssetReader;
+use bevy_rune::{DirReader, ModSource, RunePlugin};
 use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Name of the project manifest inside a project directory.
 const MANIFEST_FILE_NAME: &str = "rune.toml";
@@ -13,6 +15,9 @@ const ASSETS_DIR: &str = "assets";
 #[derive(Default)]
 pub struct Rune {
     run_options: RunOptions,
+    dir_reader: Option<Arc<DirReader>>,
+    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    canvas: Option<String>,
 }
 
 impl Rune {
@@ -25,6 +30,27 @@ impl Rune {
         self
     }
 
+    /// Reads the assets directory and each mod's with what `reader` makes for its path, instead of
+    /// from the file system, which a browser does not have.
+    ///
+    /// The paths are as in the options: relative ones stay so. What is missing is only found
+    /// when it is read.
+    pub fn with_dir_reader(
+        mut self,
+        reader: impl Fn(&Path) -> Box<dyn ErasedAssetReader> + Send + Sync + 'static,
+    ) -> Self {
+        self.dir_reader = Some(Arc::new(reader));
+        self
+    }
+
+    /// Draws in the canvas that `canvas`, a CSS selector, matches. By default, one is added to the
+    /// page.
+    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    pub fn with_canvas(mut self, canvas: impl Into<String>) -> Self {
+        self.canvas = Some(canvas.into());
+        self
+    }
+
     /// Runs the project, with the mods in its options.
     ///
     /// Nothing is resolved here: whoever runs the project, such as the `rune` front through
@@ -33,6 +59,38 @@ impl Rune {
     /// component is not there: a mod that fails to load once the app runs is only logged,
     /// and minimal mode has no log, so the app would run on without it.
     pub fn run(&self) -> Result<AppExit, RunError> {
+        Ok(self.app()?.run())
+    }
+
+    /// The app that [`run`](Self::run) runs, to add to it first. In a browser, that has to be a
+    /// plugin that loads mods.
+    pub fn app(&self) -> Result<App, RunError> {
+        let project_dir = match self.dir_reader {
+            Some(_) => self.run_options.project_dir.clone(),
+            None => self.find_project()?,
+        };
+        let mut plugin = RunePlugin::builder();
+        plugin
+            .minimal(self.run_options.minimal)
+            .debug(self.run_options.debug)
+            .args(self.run_options.args.clone())
+            .asset_dir(project_dir.join(ASSETS_DIR))
+            .mods(self.run_options.mods.clone());
+        if let Some(reader) = self.dir_reader.clone() {
+            plugin.dir_reader(move |dir| reader(dir));
+        }
+        #[cfg(all(target_arch = "wasm32", feature = "render"))]
+        if let Some(canvas) = self.canvas.clone() {
+            plugin.canvas(canvas);
+        }
+
+        let mut app = App::new();
+        app.add_plugins(plugin.build());
+        Ok(app)
+    }
+
+    /// The absolute path of the project directory, once it and its mods are known to be there.
+    fn find_project(&self) -> Result<PathBuf, RunError> {
         let project_dir = &self.run_options.project_dir;
         // Resolve relative paths against the current directory so that Bevy does not
         // resolve them against `CARGO_MANIFEST_DIR` or the executable's directory.
@@ -49,16 +107,7 @@ impl Rune {
                 });
             }
         }
-
-        let rune_plugin = RunePlugin::builder()
-            .minimal(self.run_options.minimal)
-            .debug(self.run_options.debug)
-            .args(self.run_options.args.clone())
-            .asset_dir(project_dir.join(ASSETS_DIR))
-            .mods(self.run_options.mods.clone())
-            .build();
-
-        Ok(App::new().add_plugins(rune_plugin).run())
+        Ok(project_dir)
     }
 }
 
@@ -118,3 +167,50 @@ impl fmt::Display for RunError {
 }
 
 impl std::error::Error for RunError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::asset::io::memory::{Dir, MemoryAssetReader};
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+
+    fn options() -> RunOptions {
+        RunOptions {
+            project_dir: "nowhere".into(),
+            minimal: true,
+            mods: vec![ModSource {
+                name: "ui".to_owned(),
+                dir: "mods/ui".into(),
+                entry: "ui.wasm".into(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_project_that_is_not_there_is_an_error() {
+        let result = Rune::new().with_options(options()).app();
+        let Err(RunError::NotAProject(dir)) = result else {
+            panic!("it should not be found");
+        };
+        assert!(dir.is_absolute() && dir.ends_with("nowhere"), "{dir:?}");
+    }
+
+    #[test]
+    fn a_dir_reader_replaces_the_file_system() {
+        let dirs = Arc::new(Mutex::new(BTreeSet::new()));
+        let asked = Arc::clone(&dirs);
+        let rune = Rune::new()
+            .with_options(options())
+            .with_dir_reader(move |dir| {
+                asked.lock().unwrap().insert(dir.to_owned());
+                Box::new(MemoryAssetReader {
+                    root: Dir::default(),
+                })
+            });
+        assert!(rune.app().is_ok());
+        let expected = [PathBuf::from("mods/ui"), PathBuf::from("nowhere/assets")];
+        assert_eq!(*dirs.lock().unwrap(), BTreeSet::from(expected));
+    }
+}

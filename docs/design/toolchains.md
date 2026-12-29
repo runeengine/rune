@@ -97,8 +97,8 @@ every version the requirement allows must be one each mod's `compat.rune` allows
 project may run with any of them (a project without a requirement allows every version, so
 only mods without `compat.rune` fit it). `scribe install` (and `rune scribe install`) only
 picks mod versions that fit, picks a locked version again once it no longer does, and fails
-when a mod cannot fit (a `path` mod, or one with no fitting version), naming it; building or
-publishing an rpak will check the same.
+when a mod cannot fit (a `path` mod, or one with no fitting version), naming it; `rune pack`
+checks the same, and publishing an rpak will.
 
 ### Newer releases
 
@@ -250,6 +250,35 @@ mods](#resolving-mods)); without it, the project has no mods. Arguments after th
 directory are the project's, passed on as given; the runtime makes them the `ProjectArgs` resource
 (`bevy_rune`). Mods cannot read them yet: wasvy gives mods no WASI arguments, and the host
 API has no call for them.
+
+### Running an rpak
+
+`rune run game.rpak` runs it as a project directory, by the same contract, so runtimes know
+nothing of rpaks:
+
+- **Unpacked once**, to `~/.rune/cache/rpaks/<SHA-256 of the archive>`, under another name until
+  all of it is there. Another build of the rpak gets a directory of its own.
+- **A cache, not a library**: whatever is there can be unpacked again, so `rune rpak clean` removes
+  all of it. While an rpak runs, the front holds a shared lock on its `rune.toml`, and it is not
+  removed. Rpaks installed from a registry will be kept apart, since those are the user's to
+  remove.
+- **The directories are the only record**, as with mods and toolchains: no index or database
+  that could disagree with them.
+- **Its own mods**: those it bundles, checked against its `rune.toml` and `rune.lock` when it is
+  read. Nothing is resolved, downloaded or written to its `rune.lock`.
+- **Its toolchain** is picked, and remembered for `gc`, as for a project.
+
+### In a browser
+
+A prototype, in no release yet: `rune run --web` starts `web/rune-web-server` in the
+toolchain directory in place of the runtime, by the same contract. It serves the project to a
+browser, with a build of the runtime for it (see [`prototypes/web`](../../prototypes/web)).
+
+- **In the toolchain, not the front**: the browser's runtime is as much of one version as the
+  native one, and so is the rpak format between the two. The front only learns the option.
+- **Only linked toolchains have it**, once built. Releasing it means adding it to the archives, or
+  as one of its own that is only downloaded for `--web`: it is the same on every platform but for
+  the small server.
 
 ### Resolving mods
 
@@ -593,12 +622,12 @@ older registries for a while.
 
 ## Crate versions
 
-Every crate writes its version in its own manifest. Every crate is published on
-crates.io, or will be once it is implemented, except the runtime, apps, the
-registries and the library they share (see [Before publishing](#before-publishing)), and
-`xtask`, which only serves this repository. The crates are
-versioned by what they are released as, since the front, runtimes and registries move at
-different speeds:
+Every crate writes its version in its own manifest. Every crate is published on crates.io,
+or will be once it is implemented, except the runtime, apps, the registries and the
+library they share (see [Before publishing](#before-publishing)), the crates of the [web
+prototype](../../prototypes/web), and `xtask`, which only serves this repository. The
+crates are versioned by what they are released as, since the front, runtimes and
+registries move at different speeds:
 
 | Release | Crates | Pace |
 |---|---|---|
@@ -633,12 +662,13 @@ Cargo lets only one version be inherited from there, so it could serve one relea
 most, and the root's version would then look like the whole workspace's while it was that
 one release's. Nothing in Cargo keeps the crates of a release equal; a check in CI does:
 
-- **Where releases are named**: each crate says which release it belongs to, in
-  its own manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`,
-  `rpak_app` or `registries`, or `own` for the [shared crates](#shared-crates). That is the
-  one list. `cargo-release` will group crates too (`shared-version = "<release>"`, see
-  [Publishing](#publishing)); once it is configured, the check is to compare its groups with
-  this list instead of keeping a second one by hand.
+- **Where releases are named**: each crate says which release it belongs to, in its own
+  manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`, `rpak_app`
+  or `registries`, or `own` for the [shared crates](#shared-crates) and those of the [web
+  prototype](../../prototypes/web), which are not released. That is the one list.
+  `cargo-release` will group crates too (`shared-version = "<release>"`, see
+  [Publishing](#publishing)); once it is configured, the check is to compare its groups
+  with this list instead of keeping a second one by hand.
 - **What it refuses**: crates of one release with different versions; a crate that names
   no release, so that a new crate cannot be added without choosing one; and a release
   unknown to the check. Crates that are not published but belong to a release, such as
@@ -836,7 +866,7 @@ take (the runtime's is the Rune version), so the
   [The front](releasing.md#the-front)).
 
 Crates not implemented yet say `publish = false` too, until they have something to offer:
-`runeengine_rpak`, `runeengine_rpak_client` and `runeengine_scribe_resolver`. A crate
+`runeengine_rpak_client` and `runeengine_scribe_resolver`. A crate
 published only to hold its name is the name squatting crates.io's usage policy forbids.
 Each is published in the change that gives it its first real content, by removing that
 line, and is then a [shared crate](#shared-crates) like the others of its row.
@@ -868,9 +898,10 @@ or re-export:
 | `runeengine_rmod_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
 | `runeengine_rmod` | `semver` (through types re-exported from `rmod_manifest`) |
 | `runeengine_rmod_client`, `runeengine_cli` | `semver` |
+| `runeengine_rpak` | None |
 | `runeengine_scribe` | `semver`, `serde`; `clap` with `cli` |
 
-- Crates not published yet (`rpak`, `rpak_client`, `scribe_resolver`) join the table when
+- Crates not published yet (`rpak_client`, `scribe_resolver`) join the table when
   they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.

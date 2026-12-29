@@ -12,6 +12,53 @@ them, [`rpak_registry`](https://github.com/runeengine/rune/tree/main/crates/rpak
 [`rpak_app`](https://github.com/runeengine/rune/tree/main/crates/rpak_app) that runs them — so it must stay free of server, network
 and UI dependencies.
 
+## Archives
+
+An rpak archive (`<name>-<version>.rpak`) is a gzip-compressed tar of regular files:
+
+```text
+rune.toml                      the project's manifest, as its author wrote it
+rune.lock                      if the project has one
+mods/<name>/rmod.toml          every mod `rune.toml` declares, wherever it came from
+mods/<name>/<entry>
+assets/...                     the project's assets
+```
+
+- Every mod is bundled, so running an rpak needs no registry and no mod store. A mod is
+  always at `mods/<name>`: its `path` in `rune.toml`, if it has one, is where it was on the
+  author's machine and is not used.
+- Reading an archive checks that the bundled mods are exactly those declared, that they match
+  the version requirements, each other's dependencies and the content hashes in `rune.lock`,
+  and accepts no other file.
+- It caps how much an archive may expand to (`Limits`), since archives come from anyone.
+- Archives are built deterministically, as [rmod](https://github.com/runeengine/rune/tree/main/crates/rmod)'s are.
+
+`Package::from_project_dir` packs a project directory and its mods, resolved by the caller.
+
+### `.rpakignore`
+
+Everything in `assets` is packed, but for what `.rpakignore`, next to `rune.toml`, leaves out. It
+is written as a `.gitignore`, with paths from the project directory:
+
+```gitignore
+# What assets are made from
+*.psd
+/assets/raw/
+# Hidden files are left out unless they are taken back
+!/assets/.keep
+```
+
+- Hidden files (`.*`), `Thumbs.db` and `desktop.ini` are left out without it.
+- `.gitignore` is not read: assets that are built, and so not in Git, belong in the rpak.
+- It only applies to `assets`: nothing else of a project is packed but `rune.toml`, `rune.lock`
+  and mods. It is not packed itself.
+- `rune run <project dir>` reads the directory as it is, so a file that is left out by mistake is
+  only missed by the rpak: run that before sharing it.
+
 ## Status
 
-Not implemented yet.
+- Implemented, as a draft that will change: building, reading and checking archives in memory.
+- `rune pack` makes one of a project.
+- `rune run <file>.rpak` runs one: it unpacks it with `Package::unpack` and runs the directory. A
+  prototype runs them in a browser, see
+  [`prototypes/web`](https://github.com/runeengine/rune/tree/main/prototypes/web).

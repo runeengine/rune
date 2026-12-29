@@ -16,11 +16,22 @@ release = "runtime"
 targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
-bevy = { workspace = true, features = ["bevy_asset"] }
+bevy = { workspace = true, features = [
+    "bevy_asset",
+    # Without it, not even the errors of mods are shown.
+    "bevy_log",
+    # Let mods use Bevy's components: they find them by name, and read and write them as JSON.
+    "reflect_auto_register",
+    "serialize",
+] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 wasvy.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { workspace = true, features = ["bevy_asset"] }
+bevy = { workspace = true, features = ["web", "webgl2"] }
+# Not `wasvy`, which always turns on its devtools: a server.
+wasvy_runtime.workspace = true
 
 [features]
 default = []
@@ -39,6 +50,8 @@ render = [
     "bevy/bevy_sprite",
     "bevy/bevy_sprite_render",
     "bevy/bevy_text",
+    # What text that names no font is drawn with: without it, it is not drawn.
+    "bevy/default_font",
 ]
 image_formats = ["bevy/png", "bevy/bmp", "bevy/gif", "bevy/jpeg", "bevy/webp"]
 

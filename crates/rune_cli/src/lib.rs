@@ -2,17 +2,19 @@ mod cli;
 mod mods;
 mod package_manager;
 mod pick;
+mod rpak;
+mod rpak_cache;
 mod toolchain;
 mod uninstall;
 
 use clap::Parser;
-use cli::{Cli, Commands, GlobalOptions, RunArgs, SelfCommand};
+use cli::{Cli, Commands, GlobalOptions, PackArgs, RunArgs, SelfCommand};
 use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The project directory `rune run` was given: `path`, relative to the current directory, or
+/// The project directory or rpak `rune run` was given: `path`, relative to the current directory, or
 /// the current directory itself.
 fn project_dir(path: Option<&PathBuf>) -> Result<PathBuf, String> {
     let project_dir = match path {
@@ -22,10 +24,13 @@ fn project_dir(path: Option<&PathBuf>) -> Result<PathBuf, String> {
             std::env::current_dir().map_err(|e| format!("failed to get current directory: {e}"))?
         }
     };
-    if !project_dir.is_dir() {
-        return Err(format!("{} is not a directory", project_dir.display()));
+    if project_dir.is_dir() || (project_dir.is_file() && rpak::is_rpak(&project_dir)) {
+        return Ok(project_dir);
     }
-    Ok(project_dir)
+    Err(format!(
+        "{} is not a directory or an rpak (.rpak)",
+        project_dir.display()
+    ))
 }
 
 fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Override>) -> ExitCode {
@@ -41,6 +46,31 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         println!("Running: {}", project_dir.display());
     }
 
+    let bundled = !project_dir.is_dir();
+    let project_dir = if bundled {
+        match rpak::unpack(&project_dir) {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        project_dir
+    };
+
+    // Kept until it has run, so that `rune rpak` does not remove it meanwhile.
+    let _in_use = match bundled
+        .then(|| rpak_cache::in_use(&project_dir))
+        .transpose()
+    {
+        Ok(lock) => lock,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     let launch = Launch {
         project_dir,
         minimal: args.minimal,
@@ -48,7 +78,47 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         args: args.args.clone(),
         mods: None,
     };
-    toolchain::run(toolchain, &launch, args.offline)
+    toolchain::run(toolchain, &launch, bundled, args.offline, args.web)
+}
+
+/// `bytes`, to be read.
+fn size(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
+    match bytes as f64 / 1000.0 {
+        kb if kb < 1000.0 => format!("{kb:.1} kB"),
+        kb => format!("{:.1} MB", kb / 1000.0),
+    }
+}
+
+fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
+    let project_dir = args.path.as_deref().unwrap_or(Path::new("."));
+    match rpak::pack(project_dir, args.output.as_deref(), args.offline) {
+        Ok(packed) => {
+            if !global.quiet {
+                println!("packed {} ({})", packed.path.display(), size(packed.size));
+                if !packed.excluded.is_empty() {
+                    let total = packed.excluded.iter().map(|file| file.size).sum();
+                    let files = match packed.excluded.len() {
+                        1 => "1 file".to_owned(),
+                        n => format!("{n} files"),
+                    };
+                    println!("left out of assets: {files} ({})", size(total));
+                }
+            }
+            if global.debug > 0 {
+                for file in &packed.excluded {
+                    println!("  {} ({})", file.path, size(file.size));
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.
@@ -81,6 +151,8 @@ pub fn main() -> ExitCode {
             eprintln!("error: +TOOLCHAIN only applies to `rune run`");
             ExitCode::FAILURE
         }
+        Commands::Pack(args) => pack_command(&cli.global, args),
+        Commands::Rpak(args) => rpak_cache::command(&args.command),
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
         Commands::SelfCommand(args) => match args.command {

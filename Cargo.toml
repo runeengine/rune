@@ -24,23 +24,40 @@ rmod_api = { package = "runeengine_rmod_api", version = "0.1.1", path = "crates/
 rmod_manifest = { package = "runeengine_rmod_manifest", version = "0.1.0", path = "crates/rmod_manifest" }
 rmod_client = { package = "runeengine_rmod_client", version = "0.1.1", path = "crates/rmod_client" }
 rmod_registry = { package = "runeengine_rmod_registry", path = "crates/rmod_registry" }
+rpak = { package = "runeengine_rpak", version = "0.0.1", path = "crates/rpak" }
 rune = { package = "runeengine", version = "0.0.3", path = "crates/rune" }
 rune_manifest = { package = "runeengine_manifest", version = "0.1.0", path = "crates/rune_manifest" }
 rune_toolchain = { package = "runeengine_toolchain", version = "0.1.1", path = "crates/rune_toolchain" }
 scribe = { package = "runeengine_scribe", version = "0.2.0", path = "crates/scribe" }
+wasvy_jco = { path = "crates/wasvy_jco" }
 
 # Engine
 bevy = { version = "0.20.1", default-features = false }
 log = "0.4.35"
 # Without `devtools` (a remote control server, see bevy_rune's `dev` feature).
 wasvy = { version = "0.0.11", default-features = false, features = ["serde_json", "wasm"] }
+# What `wasvy` is made of, without wasmtime: for the web (see bevy_rune).
+wasvy_runtime = { version = "0.0.11", default-features = false, features = ["serde_json"] }
+
+# Browsers
+js-sys = "0.3"
+# The two have to be of the same version. Both name the same `wasm-bindgen-shared` exactly, of which
+# Cargo.lock can only have one, so that they are.
+wasm-bindgen = "0.2.131"
+wasm-bindgen-cli-support = "0.2.131"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
 
 # Formats and data
+anyhow = "1"
 base64 = "0.23.1"
+brotli = "9.1.6"
 flate2 = "1.1.11"
+ignore = "0.4"
 jiff = "1.1.1"
 minisign = "0.11.0"
 minisign-verify = "0.3.2"
+regex = "1"
 semver = "1.0.28"
 serde = { version = "1.0.228", default-features = false, features = ["derive"] }
 serde_json = "1.0.157"
@@ -64,11 +81,14 @@ getrandom = "0.4.4"
 # HTML of the registries' pages, checked at compile time.
 maud = { version = "0.28.0", features = ["axum"] }
 surrealdb = { version = "4.1.2", default-features = false }
+tiny_http = "0.12"
 tokio = "1.54.2"
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 
 # Testing
+chromiumoxide = "0.9.1"
+futures = "0.3"
 http-body-util = "0.1.5"
 tempfile = "3.27.0"
 tower = "0.5.3"
@@ -91,9 +111,22 @@ lto = "thin"
 inherits = "release"
 lto = "fat"
 
-# When releasing for web, you can pass --profile wasm-release to cargo instead of --release.
-[profile.wasm-release]
+# For browsers, by `cargo xtask-web bundle`.
+[profile.wasm]
 inherits = "release"
 opt-level = "s"
+codegen-units = 16
+# Not all of it: wasm-bindgen reads which wasm features are used, then drops the names itself.
+strip = "debuginfo"
+
+# The same with `--dist`, for sites: smaller, and slow to build.
+[profile.wasm-dist]
+inherits = "wasm"
 lto = "fat"
-strip = true
+codegen-units = 1
+
+# For `cargo xtask-web`: what it does itself is slow without.
+[profile.xtask-web]
+inherits = "dev"
+opt-level = 2
+debug = false

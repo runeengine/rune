@@ -1,14 +1,19 @@
 mod builder;
 mod mods;
+mod reader;
 
 pub use builder::RunePluginBuilder;
 pub use mods::ModSource;
+pub use reader::DirReader;
 
 use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
-use bevy::asset::AssetPlugin;
+use bevy::asset::io::AssetSourceId;
+use bevy::asset::{AssetApp, AssetPlugin};
 use bevy::ecs::resource::Resource;
+use bevy::log::{DEFAULT_FILTER, Level, LogPlugin};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How often minimal mode runs the schedule: 60 times a second, as a display would.
@@ -23,6 +28,9 @@ pub struct RunePlugin {
     )]
     debug: bool,
     asset_dir: Option<PathBuf>,
+    dir_reader: Option<Arc<DirReader>>,
+    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    canvas: Option<String>,
     mods: Vec<ModSource>,
     args: Vec<OsString>,
 }
@@ -41,6 +49,19 @@ enum RunMode {
 impl RunePlugin {
     pub fn builder() -> RunePluginBuilder {
         RunePluginBuilder::default()
+    }
+
+    /// The window is the canvas, and as large as what that is in.
+    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    fn window_plugin(&self) -> bevy::window::WindowPlugin {
+        bevy::window::WindowPlugin {
+            primary_window: Some(bevy::window::Window {
+                canvas: self.canvas.clone(),
+                fit_canvas_to_parent: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
     }
 }
 
@@ -62,7 +83,11 @@ fn asset_plugin(asset_dir: Option<&Path>) -> AssetPlugin {
 impl Plugin for RunePlugin {
     fn build(&self, app: &mut App) {
         // Asset sources must be registered before `AssetPlugin` is added.
-        mods::register_mod_sources(app, &self.mods);
+        mods::register_mod_sources(app, &self.mods, self.dir_reader.as_ref());
+        if let (Some(dir), Some(reader)) = (&self.asset_dir, &self.dir_reader) {
+            let source = reader::source(reader, dir.clone());
+            app.register_asset_source(AssetSourceId::Default, source);
+        }
 
         match &self.run_mode {
             RunMode::Minimal => {
@@ -74,12 +99,27 @@ impl Plugin for RunePlugin {
                 ));
             }
             RunMode::Normal => {
-                app.add_plugins(bevy::DefaultPlugins.set(asset_plugin(self.asset_dir.as_deref())));
+                let plugins = bevy::DefaultPlugins
+                    .set(asset_plugin(self.asset_dir.as_deref()))
+                    // What Bevy says of itself is not for who runs a project. `RUST_LOG` shows it.
+                    .set(LogPlugin {
+                        level: Level::WARN,
+                        // It only warns of how it was built.
+                        filter: format!("{DEFAULT_FILTER}wasvy_runtime::plugin=error"),
+                        ..Default::default()
+                    });
+                #[cfg(all(target_arch = "wasm32", feature = "render"))]
+                let plugins = plugins.set(self.window_plugin());
+                app.add_plugins(plugins);
             }
         }
 
         app.insert_resource(ProjectArgs(self.args.clone()));
+        #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(wasvy::prelude::ModLoaderPlugin::default());
+        // There is no wasmtime to run mods: the app adds the plugin that loads them.
+        #[cfg(target_arch = "wasm32")]
+        app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default());
         mods::load_mods_at_startup(app, &self.mods);
     }
 }
@@ -87,6 +127,13 @@ impl Plugin for RunePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::asset::AssetServer;
+    use bevy::asset::io::{AssetReader, AssetReaderError, PathStream, Reader, VecReader};
+    use bevy::ecs::reflect::{AppTypeRegistry, ReflectComponent};
+    use bevy::reflect::{ReflectDeserialize, ReflectSerialize};
+    use bevy::transform::components::Transform;
+    use std::any::TypeId;
+    use std::sync::Mutex;
 
     #[test]
     fn project_args_are_a_resource() {
@@ -98,5 +145,84 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(plugin);
         assert_eq!(app.world().resource::<ProjectArgs>(), &ProjectArgs(args));
+    }
+
+    /// It depends on features of Bevy, without which mods run but what they do has no effect.
+    #[test]
+    fn mods_can_use_components_of_bevy() {
+        let mut app = App::new();
+        app.add_plugins(RunePlugin::builder().minimal(true).build());
+        let types = app.world().resource::<AppTypeRegistry>().read();
+        let transform = types.get(TypeId::of::<Transform>()).expect("registered");
+        assert!(transform.data::<ReflectComponent>().is_some());
+        assert!(transform.data::<ReflectSerialize>().is_some());
+        assert!(transform.data::<ReflectDeserialize>().is_some());
+    }
+
+    /// Reads `<dir>/<path>` as text that says both, and remembers what it was asked for.
+    struct Named(PathBuf, Arc<Mutex<Vec<PathBuf>>>);
+
+    impl AssetReader for Named {
+        async fn read<'a>(&'a self, path: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+            let path = self.0.join(path);
+            let bytes = path.to_string_lossy().into_owned().into_bytes();
+            self.1.lock().unwrap().push(path);
+            Ok(VecReader::new(bytes))
+        }
+
+        async fn read_meta<'a>(
+            &'a self,
+            path: &'a Path,
+        ) -> Result<impl Reader + 'a, AssetReaderError> {
+            Err::<VecReader, _>(AssetReaderError::NotFound(path.to_owned()))
+        }
+
+        async fn read_directory<'a>(
+            &'a self,
+            path: &'a Path,
+        ) -> Result<Box<PathStream>, AssetReaderError> {
+            Err(AssetReaderError::NotFound(path.to_owned()))
+        }
+
+        async fn is_directory<'a>(&'a self, _path: &'a Path) -> Result<bool, AssetReaderError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn assets_and_mods_are_read_by_the_dir_reader() {
+        let read = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&read);
+        let plugin = RunePlugin::builder()
+            .minimal(true)
+            .asset_dir("assets".into())
+            .mods(vec![ModSource {
+                name: "ui".to_owned(),
+                dir: "mods/ui".into(),
+                entry: "ui.wasm".into(),
+            }])
+            .dir_reader(move |dir| Box::new(Named(dir.to_owned(), Arc::clone(&log))))
+            .build();
+        let mut app = App::new();
+        app.add_plugins(plugin);
+        app.finish();
+        app.cleanup();
+        // Not a component, so that it fails to load, but only after it was read.
+        let server = app.world().resource::<AssetServer>().clone();
+        let _asset = server.load_builder().load_untyped("note.wasm");
+        let expected = [
+            PathBuf::from("assets/note.wasm"),
+            PathBuf::from("mods/ui/ui.wasm"),
+        ];
+        for _ in 0..500 {
+            app.update();
+            if read.lock().unwrap().len() == expected.len() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut read = read.lock().unwrap().clone();
+        read.sort();
+        assert_eq!(read, expected);
     }
 }

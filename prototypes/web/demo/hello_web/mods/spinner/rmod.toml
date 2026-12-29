@@ -1,0 +1,8 @@
+[mod]
+name = "spinner"
+version = "0.1.0"
+description = "Spawns text and turns it every frame"
+entry = "spinner.wasm"
+
+[compat]
+rune = ">=0.0.1"
