@@ -1,4 +1,4 @@
-//! Mods that `bench.mjs` measures and `test.mjs` tests, one for each feature.
+//! Mods that `bench.ts` measures and `test.ts` tests, one for each feature.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;

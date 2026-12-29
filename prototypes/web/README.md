@@ -8,10 +8,10 @@ page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh
 cargo run -p bundle  # builds it in target/www, which takes several minutes the first time
-node serve.mjs       # then open the address it prints: the demo
+node serve.ts       # then open the address it prints: the demo
 npm run types        # checks the types of the TypeScript, once it is built
-node test.mjs        # in Chromium, with Playwright
-node bench.mjs       # the same: measures mods
+node test.ts        # in Chromium, with Playwright
+node bench.ts       # the same: measures mods
 ```
 
 ## On a site
@@ -37,7 +37,7 @@ than those of `localhost`.
 `cargo run -p bundle -- --dist` builds what a site should serve: smaller, but it takes minutes
 longer. It also puts each file in `pkg` there compressed with brotli, as `<file>.br`. A site has
 to send that with `Content-Encoding: br` and the `Content-Type` of the file itself
-(`application/wasm`), as `serve.mjs` does.
+(`application/wasm`), as `serve.ts` does.
 
 What is built is kept by browsers, so that it is downloaded once. `rpak-<hash>`, `compiler-<hash>`
 and `runtime-<hash>` in `pkg` are named by their contents: a site sends what is in them with
@@ -51,10 +51,11 @@ still ask for them. Exporting to the same directory again does.
 
 Building takes only Rust, with rustup: `bundle` makes JavaScript of the TypeScript here by leaving
 out the types, with `oxc`, which jco is made of too. It does not check them. The scripts, for work
-on the prototype, take Node.js, and to test and measure, Playwright: `npm ci`, then `npx playwright
-install chromium`. `npm ci` also gets the compiler of TypeScript, for `npm run types`. It checks
-calls to Rust as well, by the types wasm-bindgen writes to `target/types`. CI builds, checks and
-tests it too (`.github/workflows/web.yml`), but without `--dist`.
+on the prototype, take Node.js 22.18 or later, which runs TypeScript as it is, and to test and
+measure, Playwright: `npm ci`, then `npx playwright install chromium`. `npm ci` also gets the
+compiler of TypeScript, for `npm run types`. It checks calls to Rust as well, by the types
+wasm-bindgen writes to `target/types`. CI builds, checks and tests it too
+(`.github/workflows/web.yml`), but without `--dist`.
 
 ## Running a project
 
@@ -130,7 +131,7 @@ Measured on one Linux machine, in Chromium, with the picture drawn in software.
 
 **Why jco.** The other way tried was wasmtime's interpreter, Pulley, inside the runtime. It needed
 patched copies of wasmtime and wasvy_wasm, and was slower once a mod did any work (commit 5ff5ec6
-has it). Per frame, from `bench.mjs`:
+has it). Per frame, from `bench.ts`:
 
 | | jco | Pulley |
 |---|---|---|

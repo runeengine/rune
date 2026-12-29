@@ -1,6 +1,6 @@
 {
   // Apart from the page's: a worker has other globals.
-  "extends": "../../tsconfig.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["ESNext", "WebWorker", "WebWorker.AsyncIterable"] },
   "files": ["ts/worker.ts"]
 }

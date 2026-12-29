@@ -1,10 +1,15 @@
 {
   "private": true,
+  "type": "module",
   "description": "What the scripts of the prototype need, to test and measure it, and to check types",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "types": "tsc -p . && tsc -p crates/rpak_web"
+    "types": "tsc -p . && tsc -p crates/rpak_web && tsc -p crates/rune_web_server && tsc -p crates/wasvy_jco"
   },
   "dependencies": {
+    "@types/node": "22.20.8",
     "playwright": "1.63.0",
     "typescript": "7.1.2"
   }

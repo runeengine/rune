@@ -1,44 +1,50 @@
-// Runs the built prototype in Chromium: node test.mjs [screenshot.png]
+// Runs the built prototype in Chromium: node test.ts [screenshot.png]
 // Needs Playwright, and the prototype to be built.
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { pack } from "./bench/pack.mjs";
-import { serve } from "./serve.mjs";
+import { chromium, type Page } from "playwright";
+import { pack } from "./bench/pack.ts";
+import { portOf, serve } from "./serve.ts";
 import build from "./target/www/pkg/build.js";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
 const note = readFileSync(new URL("demo/hello_web/assets/note.txt", import.meta.url), "utf8");
 const server = await serve(0);
-const url = `http://localhost:${server.address().port}/`;
+const url = `http://localhost:${portOf(server)}/`;
 /** Whether it was built with `--dist`. */
 const compressed = existsSync(
   new URL(`target/www/pkg/${build.runtime}/runtime_bg.wasm.br`, import.meta.url),
 );
 /** The paths browsers asked for. */
-let asked = [];
-server.on("request", (request) => asked.push(request.url));
+let asked: string[] = [];
+server.on("request", (request) => asked.push(request.url!));
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
 
+/** A file to choose in a page. */
+type Upload = { name: string; mimeType: string; buffer: Buffer };
+
 /** Opens a page and records what it logs. */
-async function open(path, base = url) {
+async function open(path: string, base = url): Promise<{ page: Page; log: string[] }> {
   const page = await context.newPage();
-  const log = [];
+  const log: string[] = [];
   page.on("console", (message) => log.push(message.text()));
   page.on("pageerror", (error) => log.push(`uncaught: ${error.message}`));
   await page.goto(new URL(path, base).href);
   return { page, log };
 }
 
-async function waitFor(what, check, log) {
+async function waitFor(
+  what: string,
+  check: () => unknown,
+  log: string[],
+): Promise<void> {
   for (let i = 0; i < 300; i++) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -64,7 +70,7 @@ async function runs(path = "?rpak=hello_web.rpak", expected = note) {
   // `ready` comes after the mod, when the page gets to it.
   await waitFor("the page", () => page.evaluate(() => window.prepared !== undefined), log);
   const prepared = await page.evaluate(async () => {
-    const { cached, seconds, assets } = window.prepared;
+    const { cached, seconds, assets } = window.prepared!;
     const texts = assets.map(async ([path, file]) => [path, await file.text()]);
     return { cached, seconds, assets: await Promise.all(texts) };
   });
@@ -72,17 +78,17 @@ async function runs(path = "?rpak=hello_web.rpak", expected = note) {
   return { page, prepared };
 }
 
-async function fails(rpak, expected) {
+async function fails(rpak: Buffer, expected: RegExp): Promise<void> {
   const { page, log } = await open("");
   await page.setInputFiles("input", { name: "x.rpak", mimeType: "", buffer: rpak });
-  const text = () => page.textContent("#message");
+  const text = async () => (await page.textContent("#message"))!;
   await waitFor("an error", async () => (await text()).startsWith("error"), log);
   assert.match(await text(), expected);
   await page.close();
 }
 
 /** Runs a mod that uses most of the interface, and says what it finds. */
-async function interfaceWorks(rpak) {
+async function interfaceWorks(rpak: string): Promise<void> {
   const { page, log } = await open("");
   await page.setInputFiles("input", rpak);
   await waitFor("the mod", () => log.some((l) => l.includes("interface: found")), log);
@@ -95,7 +101,7 @@ async function interfaceWorks(rpak) {
 }
 
 /** Runs a mod that uses what the standard library needs WASI for. */
-async function stdWorks(rpak) {
+async function stdWorks(rpak: Upload): Promise<void> {
   const { page, log } = await open("");
   await page.setInputFiles("input", rpak);
   // Written without the end of a line, just before it exits.
@@ -119,7 +125,7 @@ async function stdWorks(rpak) {
 }
 
 /** Compares what the browser gets, compressed, with the files: those of `bundle --dist`. */
-async function compressedFilesMatch() {
+async function compressedFilesMatch(): Promise<void> {
   const names = [
     `${build.runtime}/runtime_bg.wasm`,
     `${build.runtime}/runtime.js`,
@@ -141,7 +147,7 @@ async function compressedFilesMatch() {
 }
 
 /** Runs a mod that imports what there is not. */
-async function unknownImportFails(rpak) {
+async function unknownImportFails(rpak: Buffer): Promise<void> {
   const { page, log } = await open("");
   await page.setInputFiles("input", renamed(rpak, "wasi:random/insecure-seed", "wasi:random/insecure-xxxx"));
   const error = "mods cannot import wasi:random/insecure-xxxx here";
@@ -152,7 +158,7 @@ async function unknownImportFails(rpak) {
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 
 /** Starts `rune run --web` with `path`, and returns it with the address it says. */
-async function runWeb(path, home) {
+async function runWeb(path: string, home: string): Promise<[ChildProcess, string]> {
   // In a process group, which Ctrl+C would end as a whole.
   const rune = spawn(join(repository, "target/debug/rune"), [`+${build.rune}`, "run", "--web", "--offline", path], {
     detached: true,
@@ -164,14 +170,14 @@ async function runWeb(path, home) {
   const address = () => said.match(/^Open (.*)$/m)?.[1];
   await waitFor("the address", () => address() || rune.exitCode !== null, [said]);
   assert.ok(address(), said);
-  return [rune, address()];
+  return [rune, address()!];
 }
 
 /** Runs a copy of the demo with `rune run --web`, changes it and reloads the page. Then its rpak. */
-async function runsFromTheCommandLine() {
+async function runsFromTheCommandLine(): Promise<void> {
   execFileSync("cargo", ["build", "--quiet", "--locked", "-p", "runeengine_cli"], { cwd: repository });
   const dir = mkdtempSync(join(tmpdir(), "rune-web-"));
-  let rune;
+  let rune: ChildProcess | undefined;
   try {
     const toolchain = join(dir, "home/toolchains", build.rune);
     mkdirSync(toolchain, { recursive: true });
@@ -187,7 +193,7 @@ async function runsFromTheCommandLine() {
     const rmod = join(project, "mods/spinner/rmod.toml");
     writeFileSync(rmod, readFileSync(rmod, "utf8").replace('rune = ">=0.0.1"', 'rune = ">=9.0.1"'));
 
-    let address;
+    let address: string;
     [rune, address] = await runWeb(project, join(dir, "home"));
 
     const first = await runs(address);
@@ -197,8 +203,7 @@ async function runsFromTheCommandLine() {
     writeFileSync(join(project, "assets/note.txt"), "changed");
     const second = await runs(address, "changed");
     const sizes = await second.page.evaluate(() =>
-      performance
-        .getEntriesByType("resource")
+      (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
         .filter((entry) => entry.name.endsWith("/runtime.js"))
         .map((entry) => [entry.transferSize, entry.decodedBodySize > 0]),
     );
@@ -216,13 +221,13 @@ async function runsFromTheCommandLine() {
 
     writeFileSync(manifest, "not a manifest");
     const broken = await open(address);
-    const text = () => broken.page.textContent("#message");
+    const text = async () => (await broken.page.textContent("#message"))!;
     await waitFor("an error", async () => (await text()).startsWith("error"), broken.log);
     assert.match(await text(), /500 .*rune\.toml|500 .*TOML/);
     await broken.page.close();
 
     // Another site that made its name lead here.
-    const status = await new Promise((resolve, reject) =>
+    const status = await new Promise<number | undefined>((resolve, reject) =>
       request(new URL("project.rpak", address), { headers: { host: "example.com" } }, (r) =>
         resolve(r.resume().statusCode),
       )
@@ -230,7 +235,7 @@ async function runsFromTheCommandLine() {
         .end(),
     );
     assert.equal(status, 403);
-    process.kill(-rune.pid);
+    process.kill(-rune.pid!);
 
     [rune, address] = await runWeb(
       fileURLToPath(new URL("target/www/hello_web.rpak", import.meta.url)),
@@ -239,25 +244,25 @@ async function runsFromTheCommandLine() {
     const { page } = await runs(address);
     await page.close();
   } finally {
-    if (rune?.exitCode === null) process.kill(-rune.pid);
+    if (rune?.exitCode === null) process.kill(-rune.pid!);
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 /** Exports the page with the demo, and runs that as a site would serve it. */
-async function runsExported() {
+async function runsExported(): Promise<void> {
   const exe = join(repository, "target/debug/web/rune-web-server");
   const rpak = fileURLToPath(new URL("target/www/hello_web.rpak", import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), "rune-export-"));
   const site = join(dir, "site");
-  const exports = (...args) => execFileSync(exe, ["export", ...args], { stdio: "pipe" });
-  let exported;
+  const exports = (...args: string[]) => execFileSync(exe, ["export", ...args], { stdio: "pipe" });
+  let exported: Server | undefined;
   try {
     exports(site, "--rpak", rpak);
     // Again, into what is there.
     exports(site, "--rpak", rpak);
     exported = await serve(0, site);
-    const { page } = await runs(`http://localhost:${exported.address().port}/`);
+    const { page } = await runs(`http://localhost:${portOf(exported)}/`);
     await page.close();
 
     writeFileSync(join(dir, "other"), "");
@@ -271,7 +276,7 @@ async function runsExported() {
 }
 
 /** `archive` with `to` wherever it has `from`. */
-function renamed(archive, from, to) {
+function renamed(archive: Buffer, from: string, to: string): Upload {
   assert.equal(from.length, to.length);
   const tar = gunzipSync(archive).toString("latin1");
   assert.ok(tar.includes(from));
@@ -280,7 +285,7 @@ function renamed(archive, from, to) {
 }
 
 /** `archive` with `from` replaced by `to`, of the same length, in the file at `path`. */
-function edited(archive, path, from, to) {
+function edited(archive: Buffer, path: string, from: string, to: string): Buffer {
   assert.equal(from.length, to.length);
   const tar = gunzipSync(archive);
   const start = tar.indexOf(path);

@@ -1,4 +1,4 @@
-// Builds the mod here and an rpak with it, for bench.mjs and test.mjs.
+// Builds the mod here and an rpak with it, for bench.ts and test.ts.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 
-const run = (...args) => execFileSync("cargo", args, { stdio: ["ignore", "ignore", "inherit"] });
+const run = (...args: string[]) => execFileSync("cargo", args, { stdio: ["ignore", "ignore", "inherit"] });
 
 /** The path of an rpak with the mod that has `feature`. */
-export function pack(feature) {
+export function pack(feature: string): string {
   const manifest = ["--manifest-path", join(root, "Cargo.toml")];
   run("build", "--quiet", "--locked", "--release", "--target", "wasm32-wasip2", ...manifest,
     "--features", feature);

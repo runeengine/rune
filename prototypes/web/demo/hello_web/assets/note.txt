@@ -1,1 +1,1 @@
-Read back by test.mjs: no mod uses it.
+Read back by test.ts: no mod uses it.

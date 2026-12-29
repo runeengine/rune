@@ -1,28 +1,11 @@
 {
-  // Checks the types of what runs in the page: `npm run types`, once the prototype is built.
-  // `bundle` is what makes JavaScript of it, and does not read this.
+  // The scripts: for Node.js, but what they pass to `evaluate` runs in the page.
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ESNext",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "types": [],
-    "strict": true,
-    "noImplicitReturns": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    // Each file is built by itself, by leaving out its types.
-    "isolatedModules": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "noEmit": true,
-    // Imports by path are of the files next to each other once built.
-    "rootDirs": ["crates/rune_web_server/www", "crates/rpak_web/ts", "target/types", "target/types/pkg/rpak"],
-    // What is imported at a path with a hash, and so only by its type.
-    "paths": {
-      "compiler": ["./target/types/pkg/compiler/compiler.d.ts"],
-      "runtime": ["./target/types/pkg/runtime/runtime.d.ts"]
-    }
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    // `build.js` is imported from where it was built.
+    "allowJs": true
   },
-  "files": ["crates/rune_web_server/www/rune-web.ts", "crates/wasvy_jco/ts/host.ts"]
+  "files": ["serve.ts", "test.ts", "bench.ts", "page.ts"]
 }
