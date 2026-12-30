@@ -4,41 +4,60 @@ use crate::project;
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 
-/// Makes the directory `dir`, which must not be there yet, and copies the project in the Git
-/// repository `source` into it, as it is at `tag` or else at its default branch, without its
-/// history. Only the project's name is changed: to `name`, or else to the directory's. Returns it.
+/// What [`new`] copies.
+pub struct Template<'a> {
+    /// The Git repository: `OWNER/REPO` or `OWNER/REPO/DIR` on GitHub, or a URL or path.
+    pub source: &'a str,
+    /// The directory of the project in the repository, if `source` does not name it. Defaults to
+    /// its root.
+    pub dir: Option<&'a str>,
+    /// Defaults to the default branch.
+    pub tag: Option<&'a str>,
+}
+
+/// Makes the directory `dir`, which must not be there yet, and copies the project `template` into
+/// it, without its history or the rest of its repository. Only the project's name is changed: to
+/// `name`, or else to the directory's. Returns it.
 ///
 /// Nothing of the template is run.
 pub fn new(
     dir: &Path,
     name: Option<&str>,
-    source: &str,
-    tag: Option<&str>,
+    template: &Template,
     quiet: bool,
 ) -> Result<String, String> {
     let name = project::new_project_name(dir, name)?;
+    let (repository, subdirectory) = locate(template.source, template.dir)?;
     // Removes what it made if it fails.
-    clone(&repository(source)?, tag, dir, quiet)?;
-    if let Err(e) = make_project(dir, &name) {
+    clone(&repository, template.tag, dir, quiet)?;
+    if let Err(e) = make_project(dir, &subdirectory, &name) {
         // It was not there before, so there is only the clone in it.
         return Err(match fs::remove_dir_all(dir) {
             Ok(()) => e,
             Err(remove) => format!("{e}\ncannot remove {}: {remove}", dir.display()),
         });
     }
-    if dir.join(".gitmodules").is_file() {
-        eprintln!("warning: the template has Git submodules, which were not copied");
-    }
     Ok(name)
 }
 
-/// What to have Git clone for the template `source`: `OWNER/REPO` is on GitHub, and anything else
-/// is a URL or path, given to Git as it is.
-fn repository(source: &str) -> Result<String, String> {
+/// What to have Git clone for the template `source`, and the directory of the project in it, which
+/// is empty for its root. `OWNER/REPO` is on GitHub, with the directory after it unless it is
+/// `dir`, and anything else is a URL or path, given to Git as it is.
+fn locate(source: &str, dir: Option<&str>) -> Result<(String, PathBuf), String> {
+    let subdirectory = PathBuf::from(dir.unwrap_or_default());
+    if !subdirectory
+        .components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(format!(
+            "`{}` is not a directory in the template's repository",
+            crate::rpak::printable(&subdirectory.to_string_lossy())
+        ));
+    }
     let is_name = |part: &str| {
         !part.is_empty()
             && !part.starts_with(['.', '-'])
@@ -46,21 +65,28 @@ fn repository(source: &str) -> Result<String, String> {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
-    if let Some((owner, repo)) = source.split_once('/')
-        && is_name(owner)
-        && is_name(repo)
+    let parts: Vec<&str> = source.split('/').collect();
+    if let [owner, repo, inner @ ..] = parts.as_slice()
+        && parts.iter().all(|part| is_name(part))
     {
         let repo = repo.strip_suffix(".git").unwrap_or(repo);
-        return Ok(format!("https://github.com/{owner}/{repo}.git"));
+        let repository = format!("https://github.com/{owner}/{repo}.git");
+        return match (inner.is_empty(), dir) {
+            (true, _) => Ok((repository, subdirectory)),
+            (false, None) => Ok((repository, inner.iter().collect())),
+            (false, Some(_)) => Err(format!(
+                "`{source}` names a directory already: leave out --dir"
+            )),
+        };
     }
     if !source.contains(['/', '\\', ':']) {
         return Err(format!(
-            "`{}` is not a template: give OWNER/REPO on GitHub, or the URL or path of a Git \
+            "`{}` is not a template: give OWNER/REPO or OWNER/REPO/DIR on GitHub, or the URL or path of a Git \
              repository",
             crate::rpak::printable(source)
         ));
     }
-    Ok(source.to_owned())
+    Ok((source.to_owned(), subdirectory))
 }
 
 fn clone(repository: &str, tag: Option<&str>, dir: &Path, quiet: bool) -> Result<(), String> {
@@ -90,23 +116,125 @@ fn clone(repository: &str, tag: Option<&str>, dir: &Path, quiet: bool) -> Result
     }
 }
 
-/// Makes the clone in `dir` a project of its own, named `name`.
-fn make_project(dir: &Path, name: &str) -> Result<(), String> {
-    let path = dir.join(MANIFEST_FILE_NAME);
-    // Not a link either: writing to it would change a file outside of the project.
-    if !path.symlink_metadata().is_ok_and(|file| file.is_file()) {
+/// Makes the clone in `dir` the project that is in its `subdirectory`, named `name`.
+fn make_project(dir: &Path, subdirectory: &Path, name: &str) -> Result<(), String> {
+    // Links are not followed: they can lead out of the repository.
+    let mut project = dir.to_path_buf();
+    for part in subdirectory {
+        project.push(part);
+        if !project.symlink_metadata().is_ok_and(|file| file.is_dir()) {
+            return Err(format!(
+                "the template's repository has no directory `{}`{}",
+                subdirectory.display(),
+                others(dir)
+            ));
+        }
+    }
+    let path = project.join(MANIFEST_FILE_NAME);
+    if !is_file(&path) {
+        let place = if project == dir {
+            "at its root".to_owned()
+        } else {
+            format!("in `{}`", subdirectory.display())
+        };
         return Err(format!(
-            "the template is not a Rune project: it has no {MANIFEST_FILE_NAME} at its root"
+            "the template is not a Rune project: it has no {MANIFEST_FILE_NAME} {place}{}",
+            others(dir)
         ));
     }
     let invalid = |e: &dyn std::fmt::Display| format!("the template's {MANIFEST_FILE_NAME}: {e}");
     let contents = fs::read_to_string(&path).map_err(|e| invalid(&e))?;
-    contents.parse::<Manifest>().map_err(|e| invalid(&e))?;
+    let manifest: Manifest = contents.parse().map_err(|e| invalid(&e))?;
+    for (alias, module) in &manifest.mods {
+        if let Some(path) = module.path()
+            && !stays_inside(path)
+        {
+            return Err(invalid(&format!(
+                "the mod `{alias}` is outside of the template, at {}",
+                path.display()
+            )));
+        }
+    }
     let renamed = rename(&contents, name).map_err(|e| invalid(&e))?;
     fs::write(&path, renamed).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
 
-    let git = dir.join(".git");
-    fs::remove_dir_all(&git).map_err(|e| format!("cannot remove {}: {e}", git.display()))
+    if has_submodules(dir, subdirectory) {
+        eprintln!("warning: the template has Git submodules, which were not copied");
+    }
+    if project == dir {
+        let git = dir.join(".git");
+        return fs::remove_dir_all(&git)
+            .map_err(|e| format!("cannot remove {}: {e}", git.display()));
+    }
+    keep_only(&project, dir)
+}
+
+/// Whether there is a file at `path`, and not a link: writing to one would change a file outside
+/// of the project.
+fn is_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|file| file.is_file())
+}
+
+/// Says which directories at the root of the clone in `dir` are projects, if any.
+fn others(dir: &Path) -> String {
+    let mut projects: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| is_file(&entry.path().join(MANIFEST_FILE_NAME)))
+        .map(|entry| crate::rpak::printable(&entry.file_name().to_string_lossy()))
+        .collect();
+    if projects.is_empty() {
+        return String::new();
+    }
+    projects.sort();
+    format!("; its templates are in: {}", projects.join(", "))
+}
+
+/// Whether `path`, relative to a directory, does not lead out of it.
+fn stays_inside(path: &Path) -> bool {
+    let mut depth = 0_usize;
+    path.components().all(|part| match part {
+        Component::Normal(_) => {
+            depth += 1;
+            true
+        }
+        Component::CurDir => true,
+        Component::ParentDir => match depth.checked_sub(1) {
+            Some(parent) => {
+                depth = parent;
+                true
+            }
+            None => false,
+        },
+        Component::Prefix(_) | Component::RootDir => false,
+    })
+}
+
+/// Whether the clone in `dir` has submodules in its `subdirectory`.
+fn has_submodules(dir: &Path, subdirectory: &Path) -> bool {
+    let modules = fs::read_to_string(dir.join(".gitmodules")).unwrap_or_default();
+    modules
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .any(|(key, path)| key.trim() == "path" && Path::new(path.trim()).starts_with(subdirectory))
+}
+
+/// Replaces `dir` with the directory `inner` in it.
+fn keep_only(inner: &Path, dir: &Path) -> Result<(), String> {
+    let error = |e| format!("cannot move {} to {}: {e}", inner.display(), dir.display());
+    let mut file_name = std::ffi::OsString::from(format!(".rune-new-{}-", std::process::id()));
+    file_name.push(dir.file_name().unwrap_or_default());
+    // Beside it, so that moving is only renaming.
+    let aside = dir.with_file_name(file_name);
+    fs::rename(inner, &aside).map_err(error)?;
+    fs::remove_dir_all(dir)
+        .and_then(|()| fs::rename(&aside, dir))
+        .map_err(|e| {
+            // The caller removes `dir`.
+            let _ = fs::remove_dir_all(&aside);
+            error(e)
+        })
 }
 
 /// `manifest` with the project named `name`, and otherwise as it was, comments included.
@@ -130,11 +258,36 @@ mod tests {
 
     #[test]
     fn owner_and_repo_are_on_github() {
-        for source in ["runeengine/a.template", "runeengine/a.template.git"] {
+        let repository = "https://github.com/runeengine/a.template.git";
+        for (source, dir, expected) in [
+            ("runeengine/a.template", None, ""),
+            ("runeengine/a.template.git", None, ""),
+            ("runeengine/a.template", Some("games/2d"), "games/2d"),
+            ("runeengine/a.template/2d", None, "2d"),
+            ("runeengine/a.template/games/2d", None, "games/2d"),
+        ] {
             assert_eq!(
-                repository(source).unwrap(),
-                "https://github.com/runeengine/a.template.git"
+                locate(source, dir).unwrap(),
+                (repository.to_owned(), PathBuf::from(expected)),
+                "{source}"
             );
+        }
+        assert!(locate("runeengine/a.template/2d", Some("3d")).is_err());
+    }
+
+    #[test]
+    fn a_directory_is_in_the_repository() {
+        for dir in ["..", "a/../..", "/a"] {
+            assert!(locate("./foo", Some(dir)).is_err(), "{dir}");
+        }
+        for (path, inside) in [
+            ("mods/a", true),
+            ("./mods/../a", true),
+            ("../a", false),
+            ("mods/../../a", false),
+            ("/a", false),
+        ] {
+            assert_eq!(stays_inside(Path::new(path)), inside, "{path}");
         }
     }
 
@@ -148,10 +301,11 @@ mod tests {
             "/foo/bar",
             r"C:\foo",
         ] {
-            assert_eq!(repository(source).unwrap(), source);
+            let expected = (source.to_owned(), PathBuf::from("2d"));
+            assert_eq!(locate(source, Some("2d")).unwrap(), expected);
         }
         for source in ["", "foo", "--foo"] {
-            assert!(repository(source).is_err(), "{source}");
+            assert!(locate(source, None).is_err(), "{source}");
         }
     }
 

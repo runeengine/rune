@@ -9,10 +9,12 @@ and the binary is `rune`.
   empty `assets` and a `.gitignore`. It is named as the directory unless told otherwise, has no
   mods yet, and its `rune` requirement is the newest installed runtime, or left out when there is
   none.
-  - `--template REPOSITORY [--tag TAG]` copies the project in a Git repository instead, with the
-    `git` command: `OWNER/REPO` is on GitHub, and anything else is a URL or path for Git, such as
-    `./template`. `TAG` can also be a branch; without it, the default branch is copied. The
-    repository needs a `rune.toml` at its root. Only the project's name in it is changed: its
+  - `--template REPOSITORY [--dir DIR] [--tag TAG]` copies the project in a Git repository
+    instead, with the `git` command: `OWNER/REPO` is on GitHub, and anything else is a URL or path
+    for Git, such as `./template`. `TAG` can also be a branch; without it, the default branch is
+    copied. The project, with its `rune.toml`, is in `DIR` of the repository, or else at its root;
+    on GitHub, `OWNER/REPO/DIR` says the same. Nothing outside of `DIR` is copied, so a template
+    with a mod given by a `path` that leads out of it is refused. Only the project's name in it is changed: its
     `rune` requirement stays, as what the template was made for. The history and submodules are
     left out, and nothing of the template is run; `rune run` builds its mods, so see `--no-build`
     there for templates you do not trust.

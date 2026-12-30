@@ -64,10 +64,14 @@ pub struct NewArgs {
     #[arg(long)]
     pub name: Option<String>,
 
-    /// Start from a copy of the project in a Git repository: OWNER/REPO on GitHub, or a URL or
-    /// path (such as ./template). Needs Git
+    /// Start from a copy of the project in a Git repository: OWNER/REPO or OWNER/REPO/DIR on
+    /// GitHub, or a URL or path (such as ./template). Needs Git
     #[arg(long, value_name = "REPOSITORY")]
     pub template: Option<String>,
+
+    /// Directory of the project in the template's repository. Defaults to its root
+    #[arg(long, requires = "template")]
+    pub dir: Option<String>,
 
     /// Tag or branch of the template to copy. Defaults to its default branch
     #[arg(long, requires = "template")]

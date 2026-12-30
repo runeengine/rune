@@ -16,6 +16,7 @@ use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use template::Template;
 
 /// The project directory or rpak `rune run` was given: `path`, relative to the current directory, or
 /// the current directory itself.
@@ -172,7 +173,12 @@ fn new_command(global: &GlobalOptions, args: &NewArgs) -> ExitCode {
     let Some(source) = &args.template else {
         return create_command(global, dir, name, project::new);
     };
-    match template::new(dir, name, source, args.tag.as_deref(), global.quiet) {
+    let template = Template {
+        source,
+        dir: args.dir.as_deref(),
+        tag: args.tag.as_deref(),
+    };
+    match template::new(dir, name, &template, global.quiet) {
         Ok(name) => {
             if !global.quiet {
                 println!("created project `{name}` in {}", dir.display());
