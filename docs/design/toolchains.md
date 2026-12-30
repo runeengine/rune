@@ -614,7 +614,7 @@ only let desktop machines run releases side by side.
 ## Compatibility with registries
 
 The front is auto-updated, so registries may drop support for old clients on their write
-endpoints (publish, yank, owners, tokens) after a breaking change. This needs, from the
+endpoints (publish, yank, scopes, tokens) after a breaking change. This needs, from the
 first version of the API:
 
 - the client sending its version with every request, and

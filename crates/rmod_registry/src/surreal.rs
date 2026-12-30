@@ -26,6 +26,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "content hashes",
         sql: include_str!("surreal/0002_content_hash.surql"),
     },
+    Migration {
+        version: 3,
+        name: "scopes instead of owners",
+        sql: include_str!("surreal/0003_scopes.surql"),
+    },
 ];
 
 /// Applies `registry_core`'s migrations, then this registry's.
@@ -55,7 +60,6 @@ impl SurrealPackageStore {
 struct ModRow {
     name: String,
     canonical: String,
-    owners: Vec<String>,
     created_at: Datetime,
 }
 
@@ -194,50 +198,7 @@ fn version_key(version: &Version) -> String {
     .to_string()
 }
 
-impl SurrealPackageStore {
-    /// Runs `query`, which changes the mod `$name` by `$users` and returns the names of the
-    /// mods it changed. Returns whether there was one.
-    async fn change_owners(
-        &self,
-        query: &str,
-        name: &str,
-        users: &[UserId],
-    ) -> Result<bool, StoreError> {
-        let users: Vec<String> = users.iter().map(|user| user.0.clone()).collect();
-        let changed: Vec<String> = self
-            .db
-            .query(query)
-            .bind(("name", name.to_owned()))
-            .bind(("users", users))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        Ok(!changed.is_empty())
-    }
-}
-
 impl PackageStore for SurrealPackageStore {
-    async fn owners(&self, name: &str) -> Result<Vec<UserId>, StoreError> {
-        let owners: Vec<Vec<String>> = self
-            .db
-            .query("SELECT VALUE owners FROM rmod WHERE name = $name")
-            .bind(("name", name.to_owned()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        Ok(owners
-            .into_iter()
-            .next()
-            .unwrap_or_default()
-            .into_iter()
-            .map(UserId)
-            .collect())
-    }
-
     async fn versions(&self, name: &str) -> Result<Vec<VersionRecord>, StoreError> {
         let rows: Vec<VersionRow> = self
             .db
@@ -290,7 +251,6 @@ impl PackageStore for SurrealPackageStore {
                 let new_mod = ModRow {
                     name,
                     canonical,
-                    owners: vec![record.published_by.0.clone()],
                     created_at: to_datetime(record.published_at),
                 };
                 // A concurrent publish of the same new mod fails on the unique indexes and
@@ -334,27 +294,6 @@ impl PackageStore for SurrealPackageStore {
         })
     }
 
-    async fn add_owners(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
-        self.change_owners(
-            "UPDATE rmod SET owners = array::union(owners, $users)
-             WHERE name = $name RETURN VALUE name",
-            name,
-            users,
-        )
-        .await
-    }
-
-    async fn remove_owners(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
-        self.change_owners(
-            "UPDATE rmod SET owners = array::complement(owners, $users)
-             WHERE name = $name AND array::len(array::complement(owners, $users)) > 0
-             RETURN VALUE name",
-            name,
-            users,
-        )
-        .await
-    }
-
     async fn set_yanked(
         &self,
         name: &str,
@@ -391,6 +330,30 @@ mod tests {
             .unwrap();
         migrate(&db).await.unwrap();
         exercise(&SurrealPackageStore::new(db)).await;
+    }
+
+    #[tokio::test]
+    async fn mods_with_owners_are_kept_without_them() {
+        let db = registry_core::surreal::connect("mem://", "test", "test")
+            .await
+            .unwrap();
+        registry_core::surreal::migrate(&db, COMPONENT, &MIGRATIONS[..2])
+            .await
+            .unwrap();
+        db.query(
+            "CREATE rmod SET name = 'ui', canonical = 'ui', owners = ['alice'],
+                 created_at = time::now()",
+        )
+        .await
+        .and_then(|r| r.check())
+        .unwrap();
+        migrate(&db).await.unwrap();
+        let store = SurrealPackageStore::new(db);
+        let versions = ["1.0.0", "1.1.0"].map(|v| crate::store::tests::record("ui", v, "alice"));
+        for version in versions {
+            store.publish(version).await.unwrap();
+        }
+        assert_eq!(store.versions("ui").await.unwrap().len(), 2);
     }
 
     #[tokio::test]

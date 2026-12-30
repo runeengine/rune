@@ -5,8 +5,8 @@
 //! |---|---|
 //! | `GET /` | every mod, a page at a time |
 //! | `GET /mods?q=&page=` | mods whose name contains the words |
-//! | `GET /mods/{name}` | a mod at its newest version that is not yanked |
-//! | `GET /mods/{name}/{version}` | a mod at a given version |
+//! | `GET /mods/@{scope}/{name}` | a mod at its newest version that is not yanked |
+//! | `GET /mods/@{scope}/{name}/{version}` | a mod at a given version |
 
 use crate::api::Registry;
 use crate::store::{PackageStore, VersionRecord};
@@ -43,8 +43,8 @@ where
     Router::new()
         .route("/", get(search::<A, P, B>))
         .route(SEARCH_PATH, get(search::<A, P, B>))
-        .route("/mods/{name}", get(newest::<A, P, B>))
-        .route("/mods/{name}/{version}", get(version::<A, P, B>))
+        .route("/mods/{scope}/{name}", get(newest::<A, P, B>))
+        .route("/mods/{scope}/{name}/{version}", get(version::<A, P, B>))
         .with_state(registry)
 }
 
@@ -199,7 +199,7 @@ fn version_path(name: &str, version: &Version) -> String {
 
 async fn newest<A, P, B>(
     state: Shared<A, P, B>,
-    Path(name): Path<String>,
+    Path((scope, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> WebResult
 where
@@ -207,12 +207,12 @@ where
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
-    mod_page(state, headers, name, None).await
+    mod_page(state, headers, format!("{scope}/{name}"), None).await
 }
 
 async fn version<A, P, B>(
     state: Shared<A, P, B>,
-    Path((name, version)): Path<(String, String)>,
+    Path((scope, name, version)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> WebResult
 where
@@ -220,7 +220,7 @@ where
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
-    mod_page(state, headers, name, Some(version)).await
+    mod_page(state, headers, format!("{scope}/{name}"), Some(version)).await
 }
 
 /// A page answering that what was asked for does not exist, with the header.
@@ -281,9 +281,16 @@ where
         },
     };
 
-    let owners = registry.packages.owners(&name).await?;
+    // The name is valid, so it has both parts.
+    let (scope_name, alias) = rmod::split_scope(&name);
+    let scope_name = scope_name.unwrap_or_default();
+    let scope = registry.accounts.scope(scope_name).await?;
+    let members: Vec<&UserId> = scope
+        .iter()
+        .flat_map(|scope| scope.members.iter().map(|member| &member.user))
+        .collect();
     let mut logins: HashMap<&UserId, String> = HashMap::new();
-    for id in owners.iter().chain([&shown.published_by]) {
+    for id in members.iter().copied().chain([&shown.published_by]) {
         if !logins.contains_key(id) {
             let login = match registry.accounts.user(id).await? {
                 Some(user) => user.login,
@@ -309,7 +316,7 @@ where
 
         h2 { "Use it" }
         p { "Add it to the " code { "[mods]" } " of your project's " code { "rune.toml" } ":" }
-        pre { code { "[mods]\n" (name) " = \"" (display(shown_version)) "\"" } }
+        pre { code { "[mods]\n" (alias) " = \"" (name) "@" (display(shown_version)) "\"" } }
 
         h2 { "About this version" }
         table {
@@ -357,13 +364,14 @@ where
             }
         }
 
-        h2 { "Owners" }
+        h2 { "Published by the members of " code { "@" (scope_name) } }
         p {
-            @for (i, owner) in owners.iter().enumerate() {
+            @for (i, member) in members.iter().enumerate() {
                 @if i > 0 { ", " }
-                (logins[owner])
+                (logins[member])
             }
         }
+        p { a href=(form_query(SEARCH_PATH, &[("q", &format!("@{scope_name}/"))])) { "Other mods in this scope" } }
     };
     let title = format!("{name} {shown_version}");
     Ok(page(&registry.web, login.as_deref(), &title, content).into_response())

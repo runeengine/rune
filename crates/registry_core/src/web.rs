@@ -21,8 +21,9 @@
 //! style; pages are written with [`maud`], which escapes what they show.
 
 use crate::accounts::{AccountStore, Session, Ticket, TokenId, User, issue_token};
-use crate::auth::{Grant, Scope, TokenHash, random_secret};
-use crate::signin::{IdentityProvider, SignedIn, is_valid_login};
+use crate::auth::{Grant, Permission, TokenHash, random_secret};
+use crate::scopes::{ReservedNames, is_valid_name};
+use crate::signin::{IdentityProvider, SignedIn};
 use crate::{Identity, StoreError};
 use axum::Form;
 use axum::Router;
@@ -120,6 +121,9 @@ pub trait WebState: Send + Sync + 'static {
     fn accounts(&self) -> &Self::Accounts;
 
     fn web(&self) -> &WebConfig;
+
+    /// Names that nobody can sign up with.
+    fn reserved_names(&self) -> &ReservedNames;
 }
 
 /// The routes of the sign-in and account pages.
@@ -582,8 +586,8 @@ fn signup_form(
             p { "Signed in as " (email) "." }
         }
         p {
-            "Choose your login. It is shown as the owner of what you publish, and cannot be "
-            "changed later: 1 to 39 lowercase letters, digits and " code { "-" } "."
+            "Choose your login. It is shown on what you publish, and cannot be changed "
+            "later: 1 to 39 lowercase letters, digits and " code { "-" } "."
         }
         @if let Some(error) = error {
             p.error { (error) }
@@ -640,8 +644,11 @@ async fn signup<S: WebState>(
         )
             .into_response())
     };
-    if !is_valid_login(&login) {
+    if !is_valid_name(&login) {
         return again("That login is not valid.");
+    }
+    if state.reserved_names().contains(&login) {
+        return again("That login is reserved.");
     }
     let user = match state
         .accounts()
@@ -659,19 +666,23 @@ async fn signup<S: WebState>(
     start_session(&*state, &user, &ticket.return_to).await
 }
 
-/// The scopes offered when creating a token, with their labels.
-const SCOPES: [(Scope, &str, &str); 4] = [
-    (Scope::PublishNew, "publish_new", "Publish new packages"),
+/// The permissions offered when creating a token, with their names in the form and their labels.
+const PERMISSIONS: [(Permission, &str, &str); 4] = [
     (
-        Scope::PublishUpdate,
-        "publish_update",
-        "Publish new versions of your packages",
+        Permission::PublishNew,
+        "publish_new",
+        "Publish new packages",
     ),
-    (Scope::Yank, "yank", "Yank and unyank versions"),
     (
-        Scope::ChangeOwners,
-        "change_owners",
-        "Change the owners of your packages",
+        Permission::PublishUpdate,
+        "publish_update",
+        "Publish new versions of packages",
+    ),
+    (Permission::Yank, "yank", "Yank and unyank versions"),
+    (
+        Permission::ManageScopes,
+        "manage_scopes",
+        "Create scopes and change who is in them",
     ),
 ];
 
@@ -705,14 +716,14 @@ async fn render_account<S: WebState>(
             table {
                 tr { th { "Name" } th { "Can" } th { "Created" } th { "Last used" } th {} }
                 @for token in &tokens {
-                    @let scopes: Vec<&str> = SCOPES
+                    @let permissions: Vec<&str> = PERMISSIONS
                         .iter()
-                        .filter(|(scope, ..)| token.grant.scopes.contains(scope))
+                        .filter(|(permission, ..)| token.grant.permissions.contains(permission))
                         .map(|(_, name, _)| *name)
                         .collect();
                     tr {
                         td { (token.name) }
-                        td { (scopes.join(", ")) }
+                        td { (permissions.join(", ")) }
                         td { (date(token.created_at)) }
                         td { (token.last_used_at.map(date).unwrap_or_else(|| "never".to_owned())) }
                         td {
@@ -732,7 +743,7 @@ async fn render_account<S: WebState>(
                 input type="text" name="name" placeholder="Name, such as the machine using it"
                     required maxlength="64";
             }
-            @for (_, name, label) in SCOPES {
+            @for (_, name, label) in PERMISSIONS {
                 p { label { input type="checkbox" name=(name) value="on" checked; " " (label) } }
             }
             p { button type="submit" { "Create token" } }
@@ -756,7 +767,7 @@ struct TokenForm {
     publish_new: Option<String>,
     publish_update: Option<String>,
     yank: Option<String>,
-    change_owners: Option<String>,
+    manage_scopes: Option<String>,
 }
 
 async fn create_token<S: WebState>(
@@ -776,23 +787,23 @@ async fn create_token<S: WebState>(
         ));
     }
     let chosen = [
-        (Scope::PublishNew, &form.publish_new),
-        (Scope::PublishUpdate, &form.publish_update),
-        (Scope::Yank, &form.yank),
-        (Scope::ChangeOwners, &form.change_owners),
+        (Permission::PublishNew, &form.publish_new),
+        (Permission::PublishUpdate, &form.publish_update),
+        (Permission::Yank, &form.yank),
+        (Permission::ManageScopes, &form.manage_scopes),
     ];
-    let scopes: BTreeSet<Scope> = chosen
+    let permissions: BTreeSet<Permission> = chosen
         .into_iter()
         .filter(|(_, value)| value.is_some())
-        .map(|(scope, _)| scope)
+        .map(|(permission, _)| permission)
         .collect();
-    if scopes.is_empty() {
+    if permissions.is_empty() {
         return Err(WebError::bad_request(
             "A token must be allowed to do something.",
         ));
     }
     let grant = Grant {
-        scopes,
+        permissions,
         packages: None,
     };
     let (_, secret) = issue_token(

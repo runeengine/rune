@@ -58,7 +58,8 @@ version, so only mods without `compat.rune` fit it). Mods without `compat.rune` 
    given by `--registry` or `RUNE_REGISTRY`. If the store already holds the same files (same
    content hash, from elsewhere), that copy is used; otherwise the archive is downloaded,
    checked against the checksum the index lists before it is unpacked, and its files
-   against the content hash.
+   against the content hash. Mods with a bare name stop at the store: those in registries are
+   in a scope.
 
 When no matching version works with the project, `install` says which versions match and
 which Rune versions each works with. `path` mods are not picked, so `install` checks them
@@ -86,9 +87,12 @@ scribe publish [DIR] [--registry URL]
                                   # publish a built mod directory
 scribe yank NAME VERSION [--undo] [--registry URL]
                                   # keep a version from being picked by new projects
-scribe owner list NAME [--registry URL]
-scribe owner add|remove NAME LOGIN... [--registry URL]
-                                  # manage who may publish and yank a mod
+scribe scope create @SCOPE [--registry URL]
+                                  # create the scope that your mods are named in
+scribe scope list @SCOPE [--registry URL]
+scribe scope add @SCOPE LOGIN... [--admin] [--registry URL]
+scribe scope remove @SCOPE LOGIN... [--registry URL]
+                                  # manage who may publish and yank its mods
 scribe store path                 # print the store location
 scribe store list                 # list stored mods
 scribe store add DIR [--force]    # copy a built mod directory into the store
@@ -109,10 +113,14 @@ The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in 
 versions; a crate without a version is fine. `rune run` and `rune pack` build the mods a project
 gives by `path` in the same way. Mods in other languages are built with their own tools.
 
-`publish`, `yank` and changing owners use the token saved by `login` for that registry.
+`publish`, `yank` and changing scopes use the token saved by `login` for that registry.
 `publish` does not build the mod: it sends `rmod.toml` and the entry it names, as they are in
 the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
 Published versions are for good: they can be yanked, but not replaced or deleted.
+
+Mods in a registry are named in a scope, as `@alice/physics`. `scope create` makes one, with you as
+its admin. Its members publish and yank its mods, and its admins also add and remove members. The
+`@` can be left out in these commands: in PowerShell, `@alice` has to be quoted.
 
 ## Role
 

@@ -19,8 +19,14 @@ cargo run -p runeengine_rmod_registry -- token create --login alice
 cargo run -p runeengine_rmod_registry -- serve --listen 127.0.0.1:8080
 ```
 
-Then `scribe login --registry http://127.0.0.1:8080` saves the token for the command line, and
-`scribe publish <mod directory> --registry http://127.0.0.1:8080` publishes a built mod.
+Then, from the command line:
+
+```sh
+export RUNE_REGISTRY=http://127.0.0.1:8080
+scribe login                   # save the token
+scribe scope create @alice     # once: mods are named in a scope
+scribe publish <mod directory> # publish a built mod, such as `@alice/physics`
+```
 
 | Option         | Environment variable         | Default                         |
 |----------------|------------------------------|---------------------------------|
@@ -30,9 +36,24 @@ Then `scribe login --registry http://127.0.0.1:8080` saves the token for the com
 | `--listen`     | `RMOD_REGISTRY_LISTEN`       | `127.0.0.1:8080`                |
 | `--storage`    | `RMOD_REGISTRY_STORAGE`      | `rmod-registry/archives`        |
 | `--max-upload` | `RMOD_REGISTRY_MAX_UPLOAD`   | 64 MiB                          |
+| `--reserved-names` | `RMOD_REGISTRY_RESERVED_NAMES` | See [Reserved names](#reserved-names) |
 
 On `SIGTERM` or Ctrl-C the server stops accepting connections, answers the requests in
 progress, then exits.
+
+### Reserved names
+
+No account or scope can be made with a reserved name:
+
+- In every registry: `rune`, `runeengine`, `rune-engine`, `rpak`, `rpaks`, `rmod`, `rmods`,
+  `scribe`.
+- Unless `--reserved-names` gives others, separated by commas: `mod`, `mods`, `official`, `std`,
+  `core`, `admin`, `support`, `security`, `staff`, `system`, `root`, `bevy`, `wasvy`, `example`,
+  `test`, `local`.
+
+The option replaces the second list: `--reserved-names admin,root` frees `@core` and `@test`, and
+`--reserved-names ""` all of it. `token create` takes it too, so prefer the environment variable.
+Accounts and scopes made before a name was reserved are kept.
 
 ### Tokens
 
@@ -119,20 +140,24 @@ safely while it is open.
 
 ## Rules
 
-- Publishing needs a token whose user owns the mod (or, for a new mod, a token allowing
-  `publish_new`); the publisher of a new mod becomes its owner.
+- Mods are named in a scope, as `@alice/physics`. Publishing and yanking need a user who is a
+  member of the scope, and a token allowing it: `publish_new` for a new mod, `publish_update` for
+  a new version, or `yank`.
+- A scope is created explicitly, with a token allowing `manage_scopes`, by anyone: they become its
+  admin. It cannot have the login of someone else's account, nor a new account the name of a
+  scope, nor either a [reserved name](#reserved-names). Scopes cannot be deleted.
+- Admins of a scope also add and remove its members, by login, with a token allowing
+  `manage_scopes`. A scope always keeps at least one.
 - The name, version and dependencies are read from the `rmod.toml` in the archive.
   Dependencies must already be published in this registry.
 - Versions are never replaced, even with other build metadata; they can only be yanked.
   Yanked versions stay in the index and can still be downloaded, so lockfiles keep working.
-- Owners add and remove owners, by login, with a token allowing `change_owners`. A mod always
-  keeps at least one.
-- Names that differ only in `-` and `_` cannot both exist.
+- Names that differ only in `-` and `_` cannot both exist in a scope.
 
 ## Status
 
 - Implemented: publish, download, index, mod details, search, yank and unyank, managing
-  owners, `GET /api/v1/me`;
+  scopes, `GET /api/v1/me`;
   signing in with WorkOS, GitHub or OpenID Connect and managing tokens in the browser;
   tokens for local accounts from the command line; pages for searching and browsing mods.
-- Not yet: searching in descriptions, and managing owners in the browser.
+- Not yet: searching in descriptions, and managing scopes in the browser.

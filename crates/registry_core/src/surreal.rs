@@ -11,12 +11,14 @@
 use crate::StoreError;
 use crate::accounts::{
     AccountStore, ApiToken, Identity, NewToken, Session, Ticket, TokenId, User, UserId,
+    scope_exists, scope_is_login,
 };
-use crate::auth::{Grant, Scope, TokenHash};
+use crate::auth::{Grant, Permission, TokenHash};
+use crate::scopes::{Scope, ScopeMember, ScopeRole};
 use jiff::Timestamp;
-use surrealdb::Surreal;
 use surrealdb::engine::any::Any;
-use surrealdb::types::{Datetime, SurrealValue};
+use surrealdb::types::{Datetime, QueryError, SurrealValue};
+use surrealdb::{IndexedResults, Surreal};
 
 pub use surrealdb;
 
@@ -46,7 +48,7 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-/// Migrations of the tables defined by this crate (accounts and tokens).
+/// Migrations of the tables defined by this crate (accounts, tokens and scopes).
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -57,6 +59,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "instance id, sessions and tickets",
         sql: include_str!("surreal/0002_signin.surql"),
+    },
+    Migration {
+        version: 3,
+        name: "scopes",
+        sql: include_str!("surreal/0003_scopes.surql"),
     },
 ];
 
@@ -158,7 +165,7 @@ impl SurrealAccountStore {
 
 const ACCOUNT_FIELDS: &str = "uid, provider, subject, login, created_at";
 const TOKEN_FIELDS: &str =
-    "uid, user, name, hash, scopes, packages, created_at, expires_at, last_used_at";
+    "uid, user, name, hash, permissions, packages, created_at, expires_at, last_used_at";
 
 #[derive(Debug, Clone, SurrealValue)]
 struct AccountRow {
@@ -189,7 +196,7 @@ struct TokenRow {
     user: String,
     name: String,
     hash: String,
-    scopes: Vec<String>,
+    permissions: Vec<String>,
     packages: Option<Vec<String>>,
     created_at: Datetime,
     expires_at: Option<Datetime>,
@@ -202,10 +209,12 @@ impl TryFrom<TokenRow> for ApiToken {
     fn try_from(row: TokenRow) -> Result<Self, StoreError> {
         let corrupt =
             |what: String| StoreError::Backend(format!("token `{}`: {what}", row.uid).into());
-        let scopes = row
-            .scopes
+        let permissions = row
+            .permissions
             .iter()
-            .map(|s| parse_scope(s).ok_or_else(|| corrupt(format!("unknown scope `{s}`"))))
+            .map(|p| {
+                parse_permission(p).ok_or_else(|| corrupt(format!("unknown permission `{p}`")))
+            })
             .collect::<Result<_, _>>()?;
         let hash = row.hash.parse().map_err(corrupt)?;
         Ok(ApiToken {
@@ -214,7 +223,7 @@ impl TryFrom<TokenRow> for ApiToken {
             name: row.name,
             hash,
             grant: Grant {
-                scopes,
+                permissions,
                 packages: row.packages.map(|p| p.into_iter().collect()),
             },
             created_at: from_datetime(&row.created_at),
@@ -249,6 +258,11 @@ impl AccountStore for SurrealAccountStore {
         if self.user_by_login(&login).await?.is_some() {
             return Err(StoreError::Conflict(format!("login `{login}` is taken")));
         }
+        if self.scope(&login).await?.is_some() {
+            return Err(StoreError::Conflict(format!(
+                "login `{login}` is taken by the scope `@{login}`"
+            )));
+        }
         let row = AccountRow {
             uid: new_uid(),
             provider: identity.provider,
@@ -256,13 +270,19 @@ impl AccountStore for SurrealAccountStore {
             login,
             created_at: to_datetime(now),
         };
-        // The unique indexes catch a concurrent sign-in of the same identity or login.
+        // The unique indexes catch a concurrent sign-in of the same identity or login, and a
+        // scope made at the same time with the login as its name.
         self.db
-            .query("CREATE account CONTENT $row RETURN NONE")
+            .query(
+                "BEGIN TRANSACTION;
+                 CREATE claimed_name SET name = $row.login RETURN NONE;
+                 CREATE account CONTENT $row RETURN NONE;
+                 COMMIT TRANSACTION;",
+            )
             .bind(("row", row.clone()))
             .await
-            .and_then(|r| r.check())
-            .map_err(write_error)?;
+            .map_err(write_error)
+            .and_then(check_transaction)?;
         Ok(row.into())
     }
 
@@ -316,11 +336,11 @@ impl AccountStore for SurrealAccountStore {
             user: token.user.0,
             name: token.name,
             hash: token.hash.to_string(),
-            scopes: token
+            permissions: token
                 .grant
-                .scopes
+                .permissions
                 .iter()
-                .map(|s| scope_name(*s).to_owned())
+                .map(|p| permission_name(*p).to_owned())
                 .collect(),
             packages: token.grant.packages.map(|p| p.into_iter().collect()),
             created_at: to_datetime(token.created_at),
@@ -501,6 +521,114 @@ impl AccountStore for SurrealAccountStore {
         let ticket: Option<Ticket> = rows.into_iter().next().map(TryInto::try_into).transpose()?;
         Ok(ticket.filter(|t| t.expires_at > now))
     }
+
+    async fn scope(&self, name: &str) -> Result<Option<Scope>, StoreError> {
+        let row: Option<ScopeRow> = self
+            .db
+            .query("SELECT name, members, admins, created_at FROM package_scope WHERE name = $name")
+            .bind(("name", name.to_owned()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(row.map(Into::into))
+    }
+
+    async fn create_scope(
+        &self,
+        name: &str,
+        creator: &UserId,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        if self.scope(name).await?.is_some() {
+            return Err(scope_exists(name));
+        }
+        // An account's login is claimed already.
+        let claim = match self.user_by_login(name).await? {
+            Some(user) if user.id != *creator => return Err(scope_is_login(name)),
+            Some(_) => "",
+            None => "CREATE claimed_name SET name = $row.name RETURN NONE;",
+        };
+        let row = ScopeRow {
+            name: name.to_owned(),
+            members: vec![creator.0.clone()],
+            admins: vec![creator.0.clone()],
+            created_at: to_datetime(now),
+        };
+        // The unique indexes catch a scope or an account made with the name at the same time.
+        self.db
+            .query(format!(
+                "BEGIN TRANSACTION;
+                 {claim}
+                 CREATE package_scope CONTENT $row RETURN NONE;
+                 COMMIT TRANSACTION;"
+            ))
+            .bind(("row", row))
+            .await
+            .map_err(write_error)
+            .and_then(check_transaction)?;
+        Ok(())
+    }
+
+    async fn add_scope_members(
+        &self,
+        name: &str,
+        users: &[UserId],
+        role: ScopeRole,
+    ) -> Result<bool, StoreError> {
+        let admins = match role {
+            ScopeRole::Member => "",
+            ScopeRole::Admin => ", admins = array::union(admins, $users)",
+        };
+        self.change_scope(
+            &format!(
+                "UPDATE package_scope SET members = array::union(members, $users){admins}
+                 WHERE name = $name RETURN VALUE name"
+            ),
+            name,
+            users,
+        )
+        .await
+    }
+
+    async fn remove_scope_members(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
+        self.change_scope(
+            "UPDATE package_scope SET members = array::complement(members, $users),
+                 admins = array::complement(admins, $users)
+             WHERE name = $name AND array::len(array::complement(admins, $users)) > 0
+             RETURN VALUE name",
+            name,
+            users,
+        )
+        .await
+    }
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct ScopeRow {
+    name: String,
+    members: Vec<String>,
+    /// Those of `members` who are admins.
+    admins: Vec<String>,
+    created_at: Datetime,
+}
+
+impl From<ScopeRow> for Scope {
+    fn from(row: ScopeRow) -> Self {
+        let role = |user: &String| match row.admins.contains(user) {
+            true => ScopeRole::Admin,
+            false => ScopeRole::Member,
+        };
+        let members = row.members.iter().map(|user| ScopeMember {
+            user: UserId(user.clone()),
+            role: role(user),
+        });
+        Scope {
+            members: members.collect(),
+            name: row.name,
+        }
+    }
 }
 
 #[derive(Debug, Clone, SurrealValue)]
@@ -552,6 +680,28 @@ impl TryFrom<TicketRow> for Ticket {
 }
 
 impl SurrealAccountStore {
+    /// Runs `query`, which changes the scope `$name` by `$users` and returns the names of the
+    /// scopes it changed. Returns whether there was one.
+    async fn change_scope(
+        &self,
+        query: &str,
+        name: &str,
+        users: &[UserId],
+    ) -> Result<bool, StoreError> {
+        let users: Vec<String> = users.iter().map(|user| user.0.clone()).collect();
+        let changed: Vec<String> = self
+            .db
+            .query(query)
+            .bind(("name", name.to_owned()))
+            .bind(("users", users))
+            .await
+            .and_then(|r| r.check())
+            .map_err(write_error)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(!changed.is_empty())
+    }
+
     async fn find_account(&self, field: &str, value: String) -> Result<Option<User>, StoreError> {
         let row: Option<AccountRow> = self
             .db
@@ -573,13 +723,30 @@ pub fn backend(error: surrealdb::Error) -> StoreError {
     StoreError::Backend(Box::new(error))
 }
 
-/// Like [`backend`], but a unique index violation (such as a concurrent write of the same
-/// unique value) is a conflict.
+/// Like [`backend`], but a unique index violation (such as an earlier write of the same unique
+/// value) is a conflict, and so is a write of the same record at the same time.
 pub fn write_error(error: surrealdb::Error) -> StoreError {
     if error.is_already_exists() {
         StoreError::Conflict(error.message().to_owned())
+    } else if matches!(error.query_details(), Some(QueryError::TransactionConflict)) {
+        StoreError::Conflict("someone else changed this at the same time; try again".to_owned())
     } else {
         backend(error)
+    }
+}
+
+/// Checks the response to a query that is one transaction, with errors as [`write_error`] gives
+/// them. When a statement fails, the others and the commit fail for that reason: a unique value
+/// that exists already is looked for first, then anything that says more than "not executed".
+fn check_transaction(mut response: IndexedResults) -> Result<(), StoreError> {
+    let says_little = |e: &surrealdb::Error| {
+        let not_executed = matches!(e.query_details(), Some(QueryError::NotExecuted));
+        (!e.is_already_exists(), not_executed)
+    };
+    let errors = response.take_errors().into_values();
+    match errors.min_by_key(says_little) {
+        Some(error) => Err(write_error(error)),
+        None => Ok(()),
     }
 }
 
@@ -590,24 +757,24 @@ pub fn new_uid() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn scope_name(scope: Scope) -> &'static str {
-    match scope {
-        Scope::PublishNew => "publish_new",
-        Scope::PublishUpdate => "publish_update",
-        Scope::Yank => "yank",
-        Scope::ChangeOwners => "change_owners",
+fn permission_name(permission: Permission) -> &'static str {
+    match permission {
+        Permission::PublishNew => "publish_new",
+        Permission::PublishUpdate => "publish_update",
+        Permission::Yank => "yank",
+        Permission::ManageScopes => "manage_scopes",
     }
 }
 
-fn parse_scope(name: &str) -> Option<Scope> {
+fn parse_permission(name: &str) -> Option<Permission> {
     [
-        Scope::PublishNew,
-        Scope::PublishUpdate,
-        Scope::Yank,
-        Scope::ChangeOwners,
+        Permission::PublishNew,
+        Permission::PublishUpdate,
+        Permission::Yank,
+        Permission::ManageScopes,
     ]
     .into_iter()
-    .find(|scope| scope_name(*scope) == name)
+    .find(|permission| permission_name(*permission) == name)
 }
 
 /// A timestamp as a SurrealDB datetime.
@@ -710,15 +877,93 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn local_accounts_move_to_the_instance_provider() {
+    async fn scopes() {
+        crate::accounts::exercise_scopes(&store().await).await;
+    }
+
+    #[tokio::test]
+    async fn names_made_at_the_same_time_are_not_shared() {
+        let store = store().await;
+        let alice = store.sign_in(github("1"), "alice".into(), now()).await;
+        let alice = alice.unwrap().id;
+        for n in 0..10 {
+            let name = format!("acme-{n}");
+            let subject = format!("other-{n}");
+            let (account, scope) = tokio::join!(
+                store.sign_in(github(&subject), name.clone(), now()),
+                store.create_scope(&name, &alice, now()),
+            );
+            assert!(account.is_err() || scope.is_err(), "{name}");
+        }
+
+        // As when either is made after the other looked for it: a conflict, not a failure.
+        let claimed = "CREATE claimed_name SET name = 'late'";
+        store.db.query(claimed).await.unwrap().check().unwrap();
+        let account = store.sign_in(github("late"), "late".into(), now()).await;
+        assert!(matches!(account, Err(StoreError::Conflict(_))));
+        assert_eq!(store.user_by_login("late").await.unwrap(), None);
+        let scope = store.create_scope("late", &alice, now()).await;
+        assert!(matches!(scope, Err(StoreError::Conflict(_))));
+        assert_eq!(store.scope("late").await.unwrap(), None);
+        // Here it is the second statement of the transaction that fails.
+        let accounts = tokio::join!(
+            store.sign_in(github("same"), "one".into(), now()),
+            store.sign_in(github("same"), "two".into(), now()),
+        );
+        for account in [accounts.0, accounts.1] {
+            assert!(
+                matches!(account, Ok(_) | Err(StoreError::Conflict(_))),
+                "{account:?}"
+            );
+        }
+    }
+
+    /// A database as the first migration left it, with the account and a token of `alice`.
+    async fn first_database() -> Surreal<Any> {
         let db = connect("mem://", "test", "test").await.unwrap();
         migrate(&db, COMPONENT, &MIGRATIONS[..1]).await.unwrap();
-        let store = SurrealAccountStore::new(db.clone());
-        let local = Identity {
-            provider: "local".into(),
-            subject: "alice".into(),
+        db.query(
+            "CREATE account SET uid = 'a', provider = 'local', subject = 'alice',
+                 login = 'alice', created_at = time::now();
+             CREATE api_token SET uid = 't', user = 'a', name = 'laptop', hash = $hash,
+                 scopes = ['yank', 'change_owners'], created_at = time::now();",
+        )
+        .bind(("hash", TokenHash::of("secret").to_string()))
+        .await
+        .and_then(|r| r.check())
+        .unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn earlier_tokens_and_logins_are_kept() {
+        let db = first_database().await;
+        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
+        let store = SurrealAccountStore::new(db);
+        let alice = store.user_by_login("alice").await.unwrap().unwrap().id;
+        let [token] = &store.tokens(&alice).await.unwrap()[..] else {
+            panic!("one token");
         };
-        store.sign_in(local, "alice".into(), now()).await.unwrap();
+        assert_eq!(
+            token.grant.permissions,
+            [Permission::Yank, Permission::ManageScopes].into()
+        );
+        // Tokens changed since are still written.
+        store.mark_token_used(&token.id, now()).await.unwrap();
+        let bob = store.sign_in(github("2"), "bob".into(), now()).await;
+        let bob = bob.unwrap().id;
+        store.create_scope("alice", &bob, now()).await.unwrap_err();
+        store.create_scope("alice", &alice, now()).await.unwrap();
+        let claimed = store.db.query("SELECT VALUE name FROM claimed_name").await;
+        let mut claimed: Vec<String> = claimed.unwrap().take(0).unwrap();
+        claimed.sort();
+        assert_eq!(claimed, ["alice", "bob"]);
+    }
+
+    #[tokio::test]
+    async fn local_accounts_move_to_the_instance_provider() {
+        let db = first_database().await;
+        let store = SurrealAccountStore::new(db.clone());
         migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
         let alice = store.user_by_login("alice").await.unwrap().unwrap();
         let instance = store.instance_id().await.unwrap();
@@ -735,7 +980,7 @@ mod tests {
             .unwrap();
 
         let grant = Grant {
-            scopes: [Scope::PublishUpdate, Scope::Yank].into(),
+            permissions: [Permission::PublishUpdate, Permission::Yank].into(),
             packages: Some(["ui".to_owned()].into()),
         };
         let (token, secret) = issue_token(&store, &user.id, "laptop".into(), grant, now, None)

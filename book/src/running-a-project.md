@@ -27,8 +27,10 @@ rune = "0.0.2"                              # Rune versions it runs with
 minimal_mod = { path = "mods/minimal_mod" } # a local mod
 ```
 
-A mod is given either by `path`, relative to `rune.toml`, or by a version requirement, such as
-`physics = "1.2"`, to get it from a registry.
+A mod is given either by `path`, relative to `rune.toml`, or by its name and a version
+requirement, such as `physics = "@alice/physics@1.2"`, to get it from a registry. Mods in a
+registry are in a scope, here `@alice`. What comes before the `=` is an alias, the project's own
+name for the mod.
 
 ## `rune.lock`
 

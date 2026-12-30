@@ -189,26 +189,45 @@ fn mods_in_scopes_are_installed_and_locked_by_their_own_names() {
 }
 
 #[test]
+fn bare_names_are_only_looked_for_in_the_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    // No registry is asked: `run` would panic.
+    let install = || run(&project("ui = \"1\""), None, &store, Some(URL), &[]);
+    let problems = unresolved(install().unwrap_err());
+    assert!(problems[0].1.contains("@scope/ui@^1"), "{problems:?}");
+
+    let ui = Package::from_archive(&archive("ui", "1.0.0", b""), Limits::default()).unwrap();
+    store.add_package(&ui, Source::Local, false).unwrap();
+    assert_eq!(versions(&install().unwrap().lockfile), ["ui 1.0.0"]);
+}
+
+#[test]
 fn downloads_newest_matching_versions_and_locks_them() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let mut registry = FakeRegistry::new(URL);
-    registry.publish("physics", "1.0.0", false);
-    registry.publish("physics", "1.2.0", false);
-    registry.publish("physics", "1.3.0", true);
-    registry.publish("physics", "2.0.0", false);
-    registry.publish("ui", "0.3.1", false);
-    let manifest = project("physics = \"1\"\nui = \"0.3\"\nlocal = { path = \"mods/local\" }\n");
-    let local_free = project("physics = \"1\"\nui = \"0.3\"\n");
+    registry.publish("@alice/physics", "1.0.0", false);
+    registry.publish("@alice/physics", "1.2.0", false);
+    registry.publish("@alice/physics", "1.3.0", true);
+    registry.publish("@alice/physics", "2.0.0", false);
+    registry.publish("@alice/ui", "0.3.1", false);
+    let manifest = project(
+        "physics = \"@alice/physics@1\"\nui = \"@alice/ui@0.3\"\nlocal = { path = \"mods/local\" }\n",
+    );
+    let local_free = project("physics = \"@alice/physics@1\"\nui = \"@alice/ui@0.3\"\n");
 
     let installed = run(&manifest, None, &store, Some(URL), &[&registry]).unwrap();
-    assert_eq!(versions(&installed.lockfile), ["physics 1.2.0", "ui 0.3.1"]);
+    assert_eq!(
+        versions(&installed.lockfile),
+        ["@alice/physics 1.2.0", "@alice/ui 0.3.1"]
+    );
     assert_eq!(installed.downloaded.len(), 2);
-    let physics = installed.lockfile.get("physics").unwrap();
+    let physics = installed.lockfile.get("@alice/physics").unwrap();
     assert_eq!(physics.source, Source::registry(URL));
     assert_eq!(
         physics.content_hash,
-        registry.mods["physics"][1].0.content_hash
+        registry.mods["@alice/physics"][1].0.content_hash
     );
 
     let mods = resolve(
@@ -241,8 +260,8 @@ fn downloads_newest_matching_versions_and_locks_them() {
 fn locked_versions_are_kept_and_fetched_from_their_registry() {
     let tmp = tempfile::tempdir().unwrap();
     let mut registry = FakeRegistry::new(URL);
-    registry.publish("ui", "1.0.0", false);
-    let manifest = project("ui = \"1\"\n");
+    registry.publish("@alice/ui", "1.0.0", false);
+    let manifest = project("ui = \"@alice/ui@1\"\n");
     let lock = run(
         &manifest,
         None,
@@ -255,24 +274,24 @@ fn locked_versions_are_kept_and_fetched_from_their_registry() {
 
     // A newer version and a yank do not move the lock; on an empty store, the locked
     // version comes from the registry the lock names, without `--registry`.
-    registry.publish("ui", "1.1.0", false);
-    registry.set_yanked("ui", true);
+    registry.publish("@alice/ui", "1.1.0", false);
+    registry.set_yanked("@alice/ui", true);
     let store = ModStore::new(tmp.path().join("b"));
     let installed = run(&manifest, Some(&lock), &store, None, &[&registry]).unwrap();
     assert_eq!(installed.lockfile, lock);
-    assert_eq!(versions(&installed.downloaded_lock()), ["ui 1.0.0"]);
+    assert_eq!(versions(&installed.downloaded_lock()), ["@alice/ui 1.0.0"]);
 
     // Without a lock entry matching rune.toml, a new version is picked.
-    registry.set_yanked("ui", false);
+    registry.set_yanked("@alice/ui", false);
     let installed = run(
-        &project("ui = \"1.1\"\n"),
+        &project("ui = \"@alice/ui@1.1\"\n"),
         Some(&lock),
         &store,
         Some(URL),
         &[&registry],
     )
     .unwrap();
-    assert_eq!(versions(&installed.lockfile), ["ui 1.1.0"]);
+    assert_eq!(versions(&installed.lockfile), ["@alice/ui 1.1.0"]);
 }
 
 #[test]
@@ -280,10 +299,15 @@ fn same_version_from_two_registries_is_kept_apart() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let mut first = FakeRegistry::new(URL);
-    first.publish("ui", "1.0.0", false);
+    first.publish("@alice/ui", "1.0.0", false);
     let mut second = FakeRegistry::new(OTHER_URL);
-    second.publish_archive("ui", "1.0.0", false, archive("ui", "1.0.0", b"other"));
-    let manifest = project("ui = \"1\"\n");
+    second.publish_archive(
+        "@alice/ui",
+        "1.0.0",
+        false,
+        archive("@alice/ui", "1.0.0", b"other"),
+    );
+    let manifest = project("ui = \"@alice/ui@1\"\n");
     let both = [&first, &second];
 
     let from_first = run(&manifest, None, &store, Some(URL), &both)
@@ -295,8 +319,8 @@ fn same_version_from_two_registries_is_kept_apart() {
         .unwrap()
         .lockfile;
     let (a, b) = (
-        from_first.get("ui").unwrap(),
-        from_second.get("ui").unwrap(),
+        from_first.get("@alice/ui").unwrap(),
+        from_second.get("@alice/ui").unwrap(),
     );
     assert_eq!(b.source, Source::registry(OTHER_URL));
     assert_ne!(a.content_hash, b.content_hash);
@@ -316,30 +340,49 @@ fn reports_what_cannot_be_installed() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let mut registry = FakeRegistry::new(URL);
-    registry.publish("ui", "1.0.0", false);
-    registry.publish("old", "1.0.0", true);
+    registry.publish("@alice/ui", "1.0.0", false);
+    registry.publish("@alice/old", "1.0.0", true);
     // An archive that does not hold what the index says.
-    registry.publish_archive("liar", "1.0.0", false, archive("other", "1.0.0", b""));
-    let manifest = project("ui = \"1\"\nmissing = \"1\"\nold = \"1\"\nliar = \"1\"\n");
+    registry.publish_archive(
+        "@alice/liar",
+        "1.0.0",
+        false,
+        archive("@alice/other", "1.0.0", b""),
+    );
+    let manifest = project(
+        "ui = \"@alice/ui@1\"\nmissing = \"@alice/missing@1\"\nold = \"@alice/old@1\"\nliar = \"@alice/liar@1\"\n",
+    );
 
     let mut problems =
         unresolved(run(&manifest, None, &store, Some(URL), &[&registry]).unwrap_err());
     problems.sort();
     let names: Vec<_> = problems.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["liar", "missing", "old"]);
-    assert!(problems[0].1.contains("holds other 1.0.0"), "{problems:?}");
+    assert!(
+        problems[0].1.contains("holds @alice/other 1.0.0"),
+        "{problems:?}"
+    );
     assert!(problems[1].1.contains("not found"), "{problems:?}");
     assert!(problems[2].1.contains("available: none"), "{problems:?}");
     // What could be installed was stored anyway.
     assert!(
         store
-            .find("ui", &"1".parse().unwrap(), None)
+            .find("@alice/ui", &"1".parse().unwrap(), None)
             .unwrap()
             .is_some()
     );
 
     // Offline, a missing mod cannot be installed.
-    let problems = unresolved(run(&project("other = \"1\""), None, &store, None, &[]).unwrap_err());
+    let problems = unresolved(
+        run(
+            &project("other = \"@alice/other@1\""),
+            None,
+            &store,
+            None,
+            &[],
+        )
+        .unwrap_err(),
+    );
     assert!(problems[0].1.contains("stored: none"), "{problems:?}");
 }
 
@@ -348,8 +391,8 @@ fn rejects_archives_that_do_not_match() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let mut registry = FakeRegistry::new(URL);
-    registry.publish("ui", "1.0.0", false);
-    let manifest = project("ui = \"1\"");
+    registry.publish("@alice/ui", "1.0.0", false);
+    let manifest = project("ui = \"@alice/ui@1\"");
     let lock = run(
         &manifest,
         None,
@@ -361,12 +404,12 @@ fn rejects_archives_that_do_not_match() {
     .lockfile;
 
     // The registry serves another archive than the one its index lists.
-    registry.mods.get_mut("ui").unwrap()[0].1 = archive("ui", "1.0.0", b"other");
+    registry.mods.get_mut("@alice/ui").unwrap()[0].1 = archive("@alice/ui", "1.0.0", b"other");
     let problems = unresolved(run(&manifest, None, &store, Some(URL), &[&registry]).unwrap_err());
     assert!(problems[0].1.contains("checksum"), "{problems:?}");
 
     // The archive matches the index, but its files do not.
-    registry.mods.get_mut("ui").unwrap()[0].0.checksum = Checksum::of(&other_archive());
+    registry.mods.get_mut("@alice/ui").unwrap()[0].0.checksum = Checksum::of(&other_archive());
     let problems = unresolved(run(&manifest, None, &store, Some(URL), &[&registry]).unwrap_err());
     assert!(
         problems[0].1.contains("content hash the index lists"),
@@ -374,8 +417,8 @@ fn rejects_archives_that_do_not_match() {
     );
 
     // The registry now lists other files than the ones locked.
-    registry.mods.get_mut("ui").unwrap().clear();
-    registry.publish_archive("ui", "1.0.0", false, other_archive());
+    registry.mods.get_mut("@alice/ui").unwrap().clear();
+    registry.publish_archive("@alice/ui", "1.0.0", false, other_archive());
     let problems =
         unresolved(run(&manifest, Some(&lock), &store, Some(URL), &[&registry]).unwrap_err());
     assert!(
@@ -386,15 +429,15 @@ fn rejects_archives_that_do_not_match() {
 }
 
 fn other_archive() -> Vec<u8> {
-    archive("ui", "1.0.0", b"other")
+    archive("@alice/ui", "1.0.0", b"other")
 }
 
 #[test]
 fn locks_hold_when_the_archive_is_built_again() {
     let tmp = tempfile::tempdir().unwrap();
     let mut registry = FakeRegistry::new(URL);
-    registry.publish("ui", "1.0.0", false);
-    let manifest = project("ui = \"1\"");
+    registry.publish("@alice/ui", "1.0.0", false);
+    let manifest = project("ui = \"@alice/ui@1\"");
     let lock = run(
         &manifest,
         None,
@@ -407,13 +450,13 @@ fn locks_hold_when_the_archive_is_built_again() {
 
     // The registry serves the same files compressed otherwise, as after a change of
     // compressor: the archive checksum changes, but not the mod.
-    let archive = recompressed(&registry.mods["ui"][0].1);
-    registry.mods.get_mut("ui").unwrap().clear();
-    registry.publish_archive("ui", "1.0.0", false, archive);
+    let archive = recompressed(&registry.mods["@alice/ui"][0].1);
+    registry.mods.get_mut("@alice/ui").unwrap().clear();
+    registry.publish_archive("@alice/ui", "1.0.0", false, archive);
     let store = ModStore::new(tmp.path().join("b"));
     let installed = run(&manifest, Some(&lock), &store, None, &[&registry]).unwrap();
     assert_eq!(installed.lockfile, lock);
-    assert_eq!(versions(&installed.downloaded_lock()), ["ui 1.0.0"]);
+    assert_eq!(versions(&installed.downloaded_lock()), ["@alice/ui 1.0.0"]);
 }
 
 #[test]
@@ -421,10 +464,15 @@ fn same_files_from_two_registries_are_stored_once() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let mut first = FakeRegistry::new(URL);
-    first.publish("ui", "1.0.0", false);
+    first.publish("@alice/ui", "1.0.0", false);
     let mut mirror = FakeRegistry::new(OTHER_URL);
-    mirror.publish_archive("ui", "1.0.0", false, recompressed(&first.mods["ui"][0].1));
-    let manifest = project("ui = \"1\"\n");
+    mirror.publish_archive(
+        "@alice/ui",
+        "1.0.0",
+        false,
+        recompressed(&first.mods["@alice/ui"][0].1),
+    );
+    let manifest = project("ui = \"@alice/ui@1\"\n");
     let both = [&first, &mirror];
 
     let from_first = run(&manifest, None, &store, Some(URL), &both)
@@ -436,8 +484,8 @@ fn same_files_from_two_registries_are_stored_once() {
     assert!(from_mirror.downloaded.is_empty());
     assert!(mirror.downloads.borrow().is_empty());
     let (a, b) = (
-        from_first.get("ui").unwrap(),
-        from_mirror.lockfile.get("ui").unwrap(),
+        from_first.get("@alice/ui").unwrap(),
+        from_mirror.lockfile.get("@alice/ui").unwrap(),
     );
     assert_eq!(a.content_hash, b.content_hash);
     assert_eq!(b.source, Source::registry(OTHER_URL));
@@ -469,11 +517,11 @@ fn picks_versions_that_work_with_the_project_rune_requirement() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let mut registry = FakeRegistry::new(URL);
-    registry.publish_compat("ui", "1.0.0", "0.2");
-    registry.publish_compat("ui", "1.1.0", ">=0.2, <0.4");
-    registry.publish_compat("ui", "1.2.0", "0.4");
-    registry.publish("plain", "1.0.0", false);
-    let mods = "ui = \"1\"\nplain = \"1\"\n";
+    registry.publish_compat("@alice/ui", "1.0.0", "0.2");
+    registry.publish_compat("@alice/ui", "1.1.0", ">=0.2, <0.4");
+    registry.publish_compat("@alice/ui", "1.2.0", "0.4");
+    registry.publish("@alice/plain", "1.0.0", false);
+    let mods = "ui = \"@alice/ui@1\"\nplain = \"@alice/plain@1\"\n";
 
     let on_04 = run(
         &project_on("0.4", mods),
@@ -483,7 +531,10 @@ fn picks_versions_that_work_with_the_project_rune_requirement() {
         &[&registry],
     )
     .unwrap();
-    assert_eq!(versions(&on_04.lockfile), ["plain 1.0.0", "ui 1.2.0"]);
+    assert_eq!(
+        versions(&on_04.lockfile),
+        ["@alice/plain 1.0.0", "@alice/ui 1.2.0"]
+    );
 
     // The project moves back to 0.3: the locked 1.2.0 no longer works with it, and the
     // newest that does is picked again, from the registry.
@@ -496,13 +547,16 @@ fn picks_versions_that_work_with_the_project_rune_requirement() {
         &[&registry],
     )
     .unwrap();
-    assert_eq!(versions(&installed.lockfile), ["plain 1.0.0", "ui 1.1.0"]);
+    assert_eq!(
+        versions(&installed.lockfile),
+        ["@alice/plain 1.0.0", "@alice/ui 1.1.0"]
+    );
     // Without a registry, the store holds 1.1.0 and 1.2.0: the same is picked.
     let offline = run(&on_03, None, &store, None, &[]).unwrap();
     assert_eq!(offline.lockfile, installed.lockfile);
     // Resolving without a lock prefers the same.
     let resolved = resolve(&on_03, Path::new("."), &store, None).unwrap();
-    let ui = resolved.iter().find(|m| m.name == "ui").unwrap();
+    let ui = resolved.iter().find(|m| m.name == "@alice/ui").unwrap();
     assert_eq!(ui.version, Version::new(1, 1, 0));
 
     // No version works with 0.5, nor with a project that accepts any Rune version.

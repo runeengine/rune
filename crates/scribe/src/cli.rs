@@ -2,7 +2,7 @@
 
 use crate::{CreatedMod, Error, ModOrigin, RuneHome};
 use clap::{Args, Subcommand};
-use rmod_api::{ErrorCode, SearchQuery};
+use rmod_api::{ErrorCode, Role, SearchQuery};
 use rmod_client::Client;
 use rune_manifest::Lockfile;
 use semver::Version;
@@ -81,7 +81,7 @@ pub enum ScribeCommand {
     /// Stop a published version from being picked by projects that do not have it yet. It can
     /// still be downloaded by those whose rune.lock names it
     Yank {
-        /// Name of the mod
+        /// Name of the mod, such as `@alice/physics`
         name: String,
         /// Version to yank
         version: Version,
@@ -92,9 +92,9 @@ pub enum ScribeCommand {
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
     },
-    /// Manage who may publish, yank and choose the owners of a mod
+    /// Manage scopes, which mods in a registry are named in, and who publishes the mods in them
     #[command(subcommand)]
-    Owner(OwnerCommand),
+    Scope(ScopeCommand),
     /// Search the mods of a registry by name
     Search {
         /// Part of the name. Lists every mod when left out.
@@ -112,30 +112,45 @@ pub enum ScribeCommand {
 }
 
 #[derive(Subcommand)]
-pub enum OwnerCommand {
-    /// List the owners of a mod
+pub enum ScopeCommand {
+    /// Create a scope, with yourself as its admin
+    Create {
+        /// The scope, such as `@alice`
+        #[arg(value_parser = parse_scope)]
+        scope: String,
+        /// URL of the registry
+        #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
+        registry: String,
+    },
+    /// List the members of a scope
     List {
-        /// Name of the mod
-        name: String,
+        /// The scope, such as `@alice`
+        #[arg(value_parser = parse_scope)]
+        scope: String,
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
     },
-    /// Make accounts of the registry owners of a mod
+    /// Add accounts of the registry to a scope, to publish and yank its mods
     Add {
-        /// Name of the mod
-        name: String,
+        /// The scope, such as `@alice`
+        #[arg(value_parser = parse_scope)]
+        scope: String,
         /// Logins of the accounts
         #[arg(required = true, value_name = "LOGIN")]
         logins: Vec<String>,
+        /// Make them admins, who also add and remove members. Members can be made admins too
+        #[arg(long)]
+        admin: bool,
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
     },
-    /// Remove owners of a mod, which must keep at least one
+    /// Remove accounts from a scope, which must keep at least one admin
     Remove {
-        /// Name of the mod
-        name: String,
+        /// The scope, such as `@alice`
+        #[arg(value_parser = parse_scope)]
+        scope: String,
         /// Logins of the accounts
         #[arg(required = true, value_name = "LOGIN")]
         logins: Vec<String>,
@@ -143,6 +158,17 @@ pub enum OwnerCommand {
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
     },
+}
+
+/// The scope `argument` names, without its `@`, which may be left out: some shells give it a
+/// meaning of their own.
+fn parse_scope(argument: &str) -> Result<String, String> {
+    let scope = argument.strip_prefix('@').unwrap_or(argument);
+    if rmod::is_valid_scope(scope) {
+        Ok(scope.to_owned())
+    } else {
+        Err("scopes have 1 to 39 lowercase letters, digits and single `-`".to_owned())
+    }
 }
 
 #[derive(Subcommand)]
@@ -194,6 +220,9 @@ pub fn run(args: &ScribeArgs) -> ExitCode {
                     registry.trim_end_matches('/')
                 );
             }
+            if let Some(note) = scope_note(&args.command, &e) {
+                eprintln!("note: {note}");
+            }
             if let Some(note) = note(&args.command, &e) {
                 eprintln!("note: {note}");
             }
@@ -221,6 +250,21 @@ fn note(command: &ScribeCommand, error: &Error) -> Option<&'static str> {
     }
 }
 
+/// How to make the scope of the mod that `command` could not publish for lack of one.
+fn scope_note(command: &ScribeCommand, error: &Error) -> Option<String> {
+    let (ScribeCommand::Publish { dir, .. }, Error::Registry(error)) = (command, error) else {
+        return None;
+    };
+    // Publishing looks for nothing else.
+    if error.code() != Some(ErrorCode::NotFound) {
+        return None;
+    }
+    let dir = dir.as_deref().unwrap_or(Path::new("."));
+    let manifest = rmod::Manifest::from_mod_dir(dir).ok()?;
+    let scope = rmod::split_scope(&manifest.module.name).0?;
+    Some(format!("create it with `scribe scope create @{scope}`"))
+}
+
 /// Says that `created` was made in `dir`, and what is left to do.
 fn print_created(created: &CreatedMod, dir: &Path) {
     println!("Created mod `{}` in {}", created.name, dir.display());
@@ -244,8 +288,10 @@ fn changed_registry(command: &ScribeCommand) -> Option<&str> {
     match command {
         ScribeCommand::Publish { registry, .. }
         | ScribeCommand::Yank { registry, .. }
-        | ScribeCommand::Owner(
-            OwnerCommand::Add { registry, .. } | OwnerCommand::Remove { registry, .. },
+        | ScribeCommand::Scope(
+            ScopeCommand::Create { registry, .. }
+            | ScopeCommand::Add { registry, .. }
+            | ScopeCommand::Remove { registry, .. },
         ) => Some(registry),
         _ => None,
     }
@@ -413,7 +459,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             }
             Ok(())
         }
-        ScribeCommand::Owner(command) => run_owner(command),
+        ScribeCommand::Scope(command) => run_scope(command),
         ScribeCommand::Search {
             query,
             page,
@@ -478,39 +524,54 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
     }
 }
 
-fn run_owner(command: &OwnerCommand) -> Result<(), Error> {
+fn run_scope(command: &ScopeCommand) -> Result<(), Error> {
     match command {
-        OwnerCommand::List { name, registry } => {
-            let owners = Client::new(registry)
-                .owners(name)
+        ScopeCommand::Create { scope, registry } => {
+            signed_in_client(registry)?
+                .create_scope(scope)
+                .map_err(Error::Registry)?;
+            println!("Created @{scope}. Mods named `@{scope}/<name>` can now be published");
+        }
+        ScopeCommand::List { scope, registry } => {
+            let found = Client::new(registry)
+                .scope(scope)
                 .map_err(Error::Registry)?
-                .ok_or_else(|| Error::NotPublished {
-                    name: name.clone(),
+                .ok_or_else(|| Error::NoScope {
+                    scope: scope.clone(),
                     registry: registry.trim_end_matches('/').to_owned(),
                 })?;
-            for user in owners.users {
-                println!("{}", printable(&user.login));
+            for member in found.members {
+                let role = match member.role {
+                    Role::Member => "",
+                    Role::Admin => " (admin)",
+                };
+                println!("{}{role}", printable(&member.login));
             }
         }
-        OwnerCommand::Add {
-            name,
+        ScopeCommand::Add {
+            scope,
             logins,
+            admin,
             registry,
         } => {
+            let (role, added) = match admin {
+                true => (Role::Admin, "admins"),
+                false => (Role::Member, "members"),
+            };
             signed_in_client(registry)?
-                .add_owners(name, &as_strs(logins))
+                .add_members(scope, &as_strs(logins), role)
                 .map_err(Error::Registry)?;
-            println!("{name} is now also owned by {}", logins.join(", "));
+            println!("Added {added} to @{scope}: {}", logins.join(", "));
         }
-        OwnerCommand::Remove {
-            name,
+        ScopeCommand::Remove {
+            scope,
             logins,
             registry,
         } => {
             signed_in_client(registry)?
-                .remove_owners(name, &as_strs(logins))
+                .remove_members(scope, &as_strs(logins))
                 .map_err(Error::Registry)?;
-            println!("{name} is no longer owned by {}", logins.join(", "));
+            println!("Removed from @{scope}: {}", logins.join(", "));
         }
     }
     Ok(())
@@ -523,6 +584,14 @@ fn as_strs(strings: &[String]) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scopes_are_written_with_or_without_their_at() {
+        assert_eq!(parse_scope("@alice").unwrap(), "alice");
+        assert_eq!(parse_scope("alice").unwrap(), "alice");
+        assert!(parse_scope("@@alice").is_err());
+        assert!(parse_scope("@alice/physics").is_err());
+    }
 
     #[test]
     fn text_from_registries_is_made_printable() {

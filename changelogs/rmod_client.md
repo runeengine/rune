@@ -5,6 +5,22 @@
 
 ## Unreleased
 
+### Added
+
+- `Client::scope`, `Client::create_scope`, `Client::add_members` and `Client::remove_members`.
+- `Error::InvalidScope`.
+
+### Changed
+
+- Breaking: names of mods without a scope are refused with `Error::InvalidName`, before a request is
+  made: registries have none.
+- Breaking: the new variant of `Error` has to be handled where it is matched exhaustively.
+
+### Removed
+
+- Breaking: `Client::owners`, `Client::add_owners` and `Client::remove_owners`. The members of a
+  scope publish its mods.
+
 ## 0.1.1 - 2026-12-28
 
 ### Added

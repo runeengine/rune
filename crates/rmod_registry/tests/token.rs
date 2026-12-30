@@ -69,3 +69,27 @@ fn create_list_revoke() {
 
     assert!(!token(dir, &["list", "--login", "nobody"]).status.success());
 }
+
+#[test]
+fn reserved_logins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let refused = |args: &[&str]| {
+        let output = token(dir, args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("reserved"),
+            "{stderr}"
+        );
+    };
+    refused(&["create", "--login", "admin"]);
+    let chosen = ["--reserved-names", "acme"];
+    succeed(
+        dir,
+        &[&["create", "--login", "admin"], &chosen[..]].concat(),
+    );
+    refused(&[&["create", "--login", "acme"], &chosen[..]].concat());
+    refused(&["create", "--login", "scribe", "--reserved-names", ""]);
+    // The account is there now, so it gets tokens whatever is reserved.
+    succeed(dir, &["create", "--login", "admin"]);
+}

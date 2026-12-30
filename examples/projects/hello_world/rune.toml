@@ -10,5 +10,5 @@ rune = "0.0.2"
 [mods]
 # Mods the project depends on, by what it calls them, loaded when the project starts.
 #
-# physics = "@alice/physics@1.2"                    # from a registry, once it has scopes
+# physics = "@alice/physics@1.2"                    # from a registry
 minimal_mod = { path = "../../mods/minimal_mod" }   # local mod directory, relative to this file

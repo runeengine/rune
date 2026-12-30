@@ -139,49 +139,55 @@ impl<'de> Deserialize<'de> for TokenHash {
 /// Something a token may be allowed to do. Reading needs no token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Scope {
+pub enum Permission {
     /// Publish the first version of a package, creating it.
     PublishNew,
-    /// Publish a new version of a package the user owns.
+    /// Publish a new version of a package in a scope the user is in.
     PublishUpdate,
     /// Yank and unyank versions.
     Yank,
-    /// Add and remove owners.
-    ChangeOwners,
+    /// Create scopes, and add and remove the members of those the user is an admin of.
+    ManageScopes,
 }
 
-/// What a token allows: some scopes, on every package its user owns or only on some.
+/// What a token allows: some permissions, on every package its user may change or only on some.
 ///
-/// Ownership is checked separately: a grant never allows acting on a package the user does
-/// not own (except creating it, with [`Scope::PublishNew`]).
+/// Whether its user may is checked separately: a grant never allows acting on a scope the user
+/// is not in, nor on its packages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
-    pub scopes: BTreeSet<Scope>,
-    /// Packages the token is limited to, or `None` for all.
+    pub permissions: BTreeSet<Permission>,
+    /// Packages the token is limited to, or `None` for all. One that is limited cannot manage
+    /// scopes, which are not packages.
     pub packages: Option<BTreeSet<String>>,
 }
 
 impl Grant {
-    /// Every scope on every package.
+    /// Every permission on every package.
     pub fn full() -> Self {
         Self {
-            scopes: [
-                Scope::PublishNew,
-                Scope::PublishUpdate,
-                Scope::Yank,
-                Scope::ChangeOwners,
+            permissions: [
+                Permission::PublishNew,
+                Permission::PublishUpdate,
+                Permission::Yank,
+                Permission::ManageScopes,
             ]
             .into(),
             packages: None,
         }
     }
 
-    pub fn allows(&self, scope: Scope, package: &str) -> bool {
-        self.scopes.contains(&scope)
+    pub fn allows(&self, permission: Permission, package: &str) -> bool {
+        self.permissions.contains(&permission)
             && self
                 .packages
                 .as_ref()
                 .is_none_or(|packages| packages.contains(package))
+    }
+
+    /// Whether the token may create scopes and change their members.
+    pub fn allows_managing_scopes(&self) -> bool {
+        self.permissions.contains(&Permission::ManageScopes) && self.packages.is_none()
     }
 }
 
@@ -235,14 +241,21 @@ mod tests {
     #[test]
     fn grants() {
         let full = Grant::full();
-        assert!(full.allows(Scope::Yank, "anything"));
+        assert!(full.allows(Permission::Yank, "anything"));
+        assert!(full.allows_managing_scopes());
 
         let limited = Grant {
-            scopes: [Scope::PublishUpdate].into(),
+            permissions: [Permission::PublishUpdate].into(),
             packages: Some(["ui".to_owned()].into()),
         };
-        assert!(limited.allows(Scope::PublishUpdate, "ui"));
-        assert!(!limited.allows(Scope::PublishUpdate, "physics"));
-        assert!(!limited.allows(Scope::Yank, "ui"));
+        assert!(limited.allows(Permission::PublishUpdate, "ui"));
+        assert!(!limited.allows(Permission::PublishUpdate, "physics"));
+        assert!(!limited.allows(Permission::Yank, "ui"));
+        assert!(!limited.allows_managing_scopes());
+        let limited = Grant {
+            packages: limited.packages,
+            ..Grant::full()
+        };
+        assert!(!limited.allows_managing_scopes());
     }
 }

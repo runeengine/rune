@@ -102,6 +102,8 @@ pub struct Installed {
 /// - Failing that, the newest matching version that is not yanked is taken from `registry`:
 ///   downloaded, unless the store already holds the same files from elsewhere.
 ///
+/// Mods with a bare name are only looked for in the store: those in registries are in a scope.
+///
 /// A version "works with" the project when its `compat.rune` contains every Rune version the
 /// project's `[project] rune` allows (see [`fits`](crate::fits)); others are never picked.
 ///
@@ -126,16 +128,10 @@ pub fn install<S: ModSource>(
         let pinned = lock
             .and_then(|lock| lock.get(name))
             .filter(|pinned| requirement.matches(&pinned.version));
-        let new = || {
-            install_new(
-                name,
-                requirement,
-                rune,
-                store,
-                registry_source.as_ref(),
-                &connect,
-            )
-        };
+        let registry = registry_source
+            .as_ref()
+            .filter(|_| !rmod::is_valid_bare_name(name));
+        let new = || install_new(name, requirement, rune, store, registry, &connect);
         let result = match pinned {
             // A pinned version that no longer works with the project, whose Rune requirement
             // changed, is picked again, as one that no longer matches is.
@@ -257,7 +253,7 @@ fn install_new<S: ModSource>(
     let source = connect(url);
     let index = source
         .index(name)?
-        .ok_or_else(|| format!("not found in {url}{}", scope_hint(name, requirement)))?;
+        .ok_or_else(|| format!("not found in {url}"))?;
     let entry = select(&index, requirement, rune).ok_or_else(|| {
         let unfit: Vec<_> = index
             .versions

@@ -11,6 +11,10 @@ specific to its package format.
   identity provider and an account is tied to an `Identity`: the provider and its subject
   for the person. `AccountStore` keeps accounts, tokens, browser sessions and short-lived
   sign-in tickets; `authenticate` checks a token sent by a client.
+- **Scopes** (`scopes`): what packages are named in, as in `@alice/physics`. A scope has members,
+  some of them admins. `AccountStore` keeps them too, since scopes and logins share their names:
+  neither can be made with one that the other has, but for a scope with its creator's own login.
+  `ReservedNames` are those neither can be made with, some of which each registry chooses.
 - **Signing in** (`signin`, features `signin` and `workos`): the `IdentityProvider` trait and
   three providers, all authorization code flows with PKCE where supported:
   `WorkOsProvider` (WorkOS AuthKit, through the official `workos` SDK), `GitHubProvider`
@@ -18,8 +22,8 @@ specific to its package format.
 - **Pages** (`web`, feature `web`): an axum router for signing in, choosing a login the first
   time, and creating and revoking API tokens. A registry implements `WebState` and merges it.
 - **API tokens** (`auth`): random tokens prefixed with `rune_`, shown once and stored only as
-  their SHA-256. A token's `Grant` limits it to some scopes (publish new packages, publish
-  updates, yank, change owners) and optionally to some packages.
+  their SHA-256. A token's `Grant` limits it to some permissions (publish new packages,
+  publish updates, yank, manage scopes) and optionally to some packages.
 - **Archive storage** (`storage`): `BlobStore` keeps archives by key outside the database.
   `FsBlobStore` uses a directory, enough for a small self-hosted registry.
 
@@ -93,7 +97,7 @@ database service to third parties; using it as a registry's storage is allowed.
 
 ## Status
 
-- Implemented: tokens and grants, accounts, sessions and tickets in memory and in SurrealDB,
+- Implemented: tokens and grants, accounts, scopes, sessions and tickets in memory and in SurrealDB,
   migrations, sign-in with WorkOS, GitHub and OpenID Connect, the sign-in and token pages,
   blob storage in a directory or in memory.
 - Not yet: object storage, more than one OpenID Connect provider from the command line,
