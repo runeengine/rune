@@ -4,7 +4,7 @@ description = "Web server for the rpak registry, where rpak packages are publish
 version = "0.0.1"
 edition.workspace = true
 rust-version.workspace = true
-# Only an executable: not published on crates.io (see docs/design/toolchains.md).
+# A server, run from its own builds: not published on crates.io (see docs/design/toolchains.md).
 publish = false
 license.workspace = true
 repository.workspace = true
@@ -12,11 +12,26 @@ repository.workspace = true
 [package.metadata.rune]
 release = "registries"
 
+[lib]
+name = "rpak_registry"
+
 [[bin]]
 name = "rpak_registry"
 path = "src/main.rs"
 
 [dependencies]
+axum.workspace = true
+clap = { workspace = true, features = ["derive", "env"] }
+maud.workspace = true
+registry_core = { workspace = true, features = ["surrealdb", "web", "workos"] }
+surrealdb = { workspace = true, features = ["kv-mem", "kv-surrealkv", "protocol-ws", "rustls"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower = { workspace = true, features = ["util"] }
 
 [lints]
 workspace = true

@@ -8989,6 +8989,18 @@ version = "0.0.1"
 [[package]]
 name = "runeengine_rpak_registry"
 version = "0.0.1"
+dependencies = [
+ "axum",
+ "clap",
+ "http-body-util",
+ "maud",
+ "runeengine_registry_core",
+ "surrealdb",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "runeengine_rpak_web"
