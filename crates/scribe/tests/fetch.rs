@@ -103,7 +103,7 @@ impl ModSource for FakeRegistry {
 /// An archive of `name` at `version`, whose entry ends with `extra`.
 fn archive(name: &str, version: &str, extra: &[u8]) -> Vec<u8> {
     let manifest =
-        format!("[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"{name}.wasm\"\n");
+        format!("[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"mod.wasm\"\n");
     let entry = [b"\0asm".as_slice(), extra].concat();
     Package::new(manifest, entry).unwrap().to_archive()
 }
@@ -162,6 +162,30 @@ fn versions(lock: &Lockfile) -> Vec<String> {
         .iter()
         .map(|m| format!("{} {}", m.name, m.version))
         .collect()
+}
+
+#[test]
+fn mods_in_scopes_are_installed_and_locked_by_their_own_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let mut registry = FakeRegistry::new(URL);
+    registry.publish("@alice/physics", "1.2.0", false);
+    registry.publish("@bob/physics", "2.0.0", false);
+    let manifest = project("physics = \"@alice/physics@1\"\nphysics2 = \"@bob/physics@2\"\n");
+    let lockfile = run(&manifest, None, &store, Some(URL), &[&registry])
+        .unwrap()
+        .lockfile;
+    assert_eq!(
+        versions(&lockfile),
+        ["@alice/physics 1.2.0", "@bob/physics 2.0.0"]
+    );
+
+    // Another alias is not another mod: it stays locked.
+    registry.publish("@alice/physics", "1.3.0", false);
+    let manifest = project("world = \"@alice/physics@1\"\n");
+    let again = run(&manifest, Some(&lockfile), &store, Some(URL), &[&registry]).unwrap();
+    assert_eq!(versions(&again.lockfile), ["@alice/physics 1.2.0"]);
+    assert!(again.downloaded.is_empty());
 }
 
 #[test]

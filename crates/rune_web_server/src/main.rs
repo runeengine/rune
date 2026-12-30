@@ -159,8 +159,8 @@ fn pack(launch: &Launch) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
     let mods = list
         .mods
         .into_iter()
-        .map(|module| rmod::Package::from_mod_dir(module.dir))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|module| Ok((module.id, rmod::Package::from_mod_dir(module.dir)?)))
+        .collect::<Result<Vec<_>, rmod::Error>>()?;
     let (package, excluded) = Package::from_project_dir(&launch.project_dir, mods)?;
     Ok((package.to_archive(), excluded.len()))
 }

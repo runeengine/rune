@@ -13,7 +13,8 @@ use std::path::{Component, Path};
 /// File extension of rpak archives, such as `my_game-1.2.0.rpak`.
 pub const ARCHIVE_EXTENSION: &str = "rpak";
 
-/// Directory of an archive that holds the bundled mods, each in a directory named after it.
+/// Directory of an archive that holds the bundled mods, each in a directory named by
+/// the alias `rune.toml` gives it.
 pub const MODS_DIR: &str = "mods";
 
 /// Directory of an archive that holds the project's assets, as in a project directory.
@@ -41,7 +42,7 @@ pub struct Package {
     manifest_toml: String,
     lock: Option<Lockfile>,
     lock_toml: Option<String>,
-    /// The bundled mods, by name: exactly those the manifest declares.
+    /// The bundled mods, by their aliases: exactly those the manifest declares.
     mods: BTreeMap<String, rmod::Package>,
     /// The assets, by path inside [`ASSETS_DIR`].
     assets: BTreeMap<String, Vec<u8>>,
@@ -49,11 +50,11 @@ pub struct Package {
 
 impl Package {
     /// Builds a package from the contents of `rune.toml` and `rune.lock`, the project's
-    /// resolved mods, and its assets by path inside the assets directory.
+    /// resolved mods by their aliases, and its assets by path inside the assets directory.
     pub fn new(
         manifest_toml: String,
         lock_toml: Option<String>,
-        mods: impl IntoIterator<Item = rmod::Package>,
+        mods: impl IntoIterator<Item = (String, rmod::Package)>,
         assets: BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, Error> {
         let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
@@ -62,14 +63,13 @@ impl Package {
             .map(str::parse::<Lockfile>)
             .transpose()
             .map_err(Error::Lockfile)?;
-        let mut by_name = BTreeMap::new();
-        for module in mods {
-            let name = module.manifest().module.name.clone();
-            if by_name.insert(name.clone(), module).is_some() {
-                return Err(Error::Mods(format!("mod `{name}` is bundled twice")));
+        let mut by_alias = BTreeMap::new();
+        for (alias, module) in mods {
+            if by_alias.insert(alias.clone(), module).is_some() {
+                return Err(Error::Mods(format!("mod `{alias}` is bundled twice")));
             }
         }
-        check_mods(&manifest, lock.as_ref(), &by_name)?;
+        check_mods(&manifest, lock.as_ref(), &by_alias)?;
         for path in assets.keys() {
             if archive_path(Path::new(path)).as_ref() != Some(path) {
                 return Err(Error::InvalidArchive(format!(
@@ -82,17 +82,17 @@ impl Package {
             manifest_toml,
             lock,
             lock_toml,
-            mods: by_name,
+            mods: by_alias,
             assets,
         })
     }
 
     /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
-    /// assets, and `mods`, its resolved mods. Also returns the assets that are left out (see
-    /// [`IGNORE_FILE_NAME`]), sorted by path.
+    /// assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
+    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path.
     pub fn from_project_dir(
         dir: impl AsRef<Path>,
-        mods: impl IntoIterator<Item = rmod::Package>,
+        mods: impl IntoIterator<Item = (String, rmod::Package)>,
     ) -> Result<(Self, Vec<Excluded>), Error> {
         let dir = dir.as_ref();
         let read = |name| {
@@ -142,7 +142,7 @@ impl Package {
         }
         let mods = mod_files
             .into_iter()
-            .map(|(name, files)| read_mod(&name, files))
+            .map(|(alias, files)| read_mod(&alias, files).map(|module| (alias, module)))
             .collect::<Result<Vec<_>, _>>()?;
         Self::new(manifest_toml, lock_toml, mods, assets)
     }
@@ -184,7 +184,7 @@ impl Package {
                 format!("{MODS_DIR}/{name}/{}", rmod::MANIFEST_FILE_NAME),
                 module.manifest_toml().as_bytes(),
             );
-            files.insert(Self::entry_path(module), module.entry());
+            files.insert(Self::entry_path(name, module), module.entry());
         }
         for (path, data) in &self.assets {
             files.insert(format!("{ASSETS_DIR}/{path}"), data);
@@ -232,16 +232,18 @@ impl Package {
         self.lock.as_ref()
     }
 
-    /// The bundled mods, in the order they are loaded.
-    pub fn mods(&self) -> impl Iterator<Item = &rmod::Package> {
-        self.mods.values()
+    /// The bundled mods and their aliases, in the order they are loaded.
+    pub fn mods(&self) -> impl Iterator<Item = (&str, &rmod::Package)> {
+        self.mods
+            .iter()
+            .map(|(alias, module)| (alias.as_str(), module))
     }
 
-    /// Path in the archive of the entry component of `module`, a mod of a package.
-    pub fn entry_path(module: &rmod::Package) -> String {
+    /// Path in the archive of the entry component of `module`, which a package has under `alias`.
+    pub fn entry_path(alias: &str, module: &rmod::Package) -> String {
         let info = &module.manifest().module;
         let entry = archive_path(&info.entry).expect("rmod.toml checks that its entry is inside");
-        format!("{MODS_DIR}/{}/{entry}", info.name)
+        format!("{MODS_DIR}/{alias}/{entry}")
     }
 }
 
@@ -257,12 +259,31 @@ fn check_mods(
             "mod `{name}` is bundled but not declared in {MANIFEST_FILE_NAME}"
         )));
     }
+    let mut by_name = BTreeMap::new();
+    for (alias, module) in mods {
+        let name = module.manifest().module.name.as_str();
+        if let Some((other, _)) = by_name.insert(name, (alias, module)) {
+            return Err(Error::Mods(format!(
+                "`{other}` and `{alias}` are the same mod, `{name}`"
+            )));
+        }
+    }
     for (name, dependency) in &manifest.mods {
         let Some(module) = mods.get(name) else {
             return Err(Error::Mods(format!(
                 "mod `{name}` is declared in {MANIFEST_FILE_NAME} but not bundled"
             )));
         };
+        let own_name = &module.manifest().module.name;
+        // What a `path` mod is called is not in the manifest.
+        if let Some(declared) = dependency
+            .name(name)
+            .filter(|declared| declared != own_name)
+        {
+            return Err(Error::Mods(format!(
+                "mod `{name}` is `{own_name}`, not `{declared}` as in {MANIFEST_FILE_NAME}"
+            )));
+        }
         let version = &module.manifest().module.version;
         if let Some(requirement) = dependency.version().filter(|r| !r.matches(version)) {
             return Err(Error::Mods(format!(
@@ -272,16 +293,16 @@ fn check_mods(
         // `path` mods are not locked: they are the project's own files.
         let locked = lock
             .filter(|_| dependency.path().is_none())
-            .and_then(|lock| lock.get(name));
+            .and_then(|lock| lock.get(own_name));
         if locked.is_some_and(|locked| locked.content_hash != module.content_hash()) {
             return Err(Error::Mods(format!(
                 "mod `{name}` is not the one pinned by {LOCK_FILE_NAME}"
             )));
         }
         for (needed, requirement) in &module.manifest().dependencies {
-            let satisfied = mods
-                .get(needed)
-                .is_some_and(|m| requirement.matches(&m.manifest().module.version));
+            let satisfied = by_name
+                .get(needed.as_str())
+                .is_some_and(|(_, m)| requirement.matches(&m.manifest().module.version));
             if !satisfied {
                 return Err(Error::Mods(format!(
                     "mod `{name}` needs `{needed}` `{requirement}`, which is not bundled"
@@ -307,12 +328,6 @@ fn read_mod(name: &str, mut files: BTreeMap<String, Vec<u8>>) -> Result<rmod::Pa
     let manifest: rmod::Manifest = toml
         .parse()
         .map_err(|e| mod_error(rmod::Error::Manifest(e)))?;
-    if manifest.module.name != name {
-        return Err(Error::InvalidArchive(format!(
-            "mod `{}` is in the directory of `{name}`",
-            manifest.module.name
-        )));
-    }
     let entry_path =
         archive_path(&manifest.module.entry).expect("rmod.toml checks that its entry is inside");
     let entry = files

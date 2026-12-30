@@ -45,7 +45,7 @@ fn resolve_mods(project_dir: &Path) -> Result<Vec<ModSource>, scribe::Error> {
                 .strip_prefix(&module.dir)
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
-            name: module.name,
+            name: module.alias,
             dir: module.dir,
         })
         .collect())

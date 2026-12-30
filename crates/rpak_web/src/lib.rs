@@ -14,7 +14,10 @@ const PROJECT: &str = r#"
 export interface Project {
   name: string;
   files: { path: string; data: Uint8Array }[];
-  /** In the order they are loaded. `component` is still to be compiled, and not in `files`. */
+  /**
+   * In the order they are loaded. `name` is what the project calls the mod. `component` is still
+   * to be compiled, and not in `files`.
+   */
   mods: { name: string; hash: string; component: Uint8Array }[];
 }
 "#;
@@ -29,7 +32,10 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     let project = &package.manifest().project;
     check("the project", project.rune.as_ref(), version.as_ref())?;
 
-    let entries: Vec<String> = package.mods().map(Package::entry_path).collect();
+    let entries: Vec<String> = package
+        .mods()
+        .map(|(alias, module)| Package::entry_path(alias, module))
+        .collect();
     let files = Array::new();
     for (path, data) in package.files() {
         if !entries.contains(&path) {
@@ -41,12 +47,11 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     }
 
     let mods = Array::new();
-    for module in package.mods() {
-        let name = &module.manifest().module.name;
+    for (alias, module) in package.mods() {
         let compat = module.manifest().compat.rune.as_ref();
-        check(&format!("mod `{name}`"), compat, version.as_ref())?;
+        check(&format!("mod `{alias}`"), compat, version.as_ref())?;
         mods.push(&object(&[
-            ("name", name.into()),
+            ("name", alias.into()),
             ("hash", module.content_hash().to_string().into()),
             ("component", Uint8Array::from(module.entry()).into()),
         ]));

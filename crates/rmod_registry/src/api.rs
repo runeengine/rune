@@ -385,6 +385,12 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
     })?;
     let manifest = package.manifest();
     let name = &manifest.module.name;
+    // Until the registry has scopes, and paths for the mods in them.
+    if !rmod::is_valid_bare_name(name) {
+        return Err(ApiError::invalid_package(format!(
+            "this registry does not take mods in a scope yet, such as `{name}`"
+        )));
+    }
 
     let owners = registry.packages.owners(name).await?;
     if owners.is_empty() {

@@ -17,8 +17,12 @@
 //! rune = "0.0.1"                           # Rune versions the mod works with
 //!
 //! [dependencies]                           # optional
-//! physics = "1.2"                          # version requirements, resolved from the registry
+//! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 //! ```
+//!
+//! A mod has a bare name, or one in a scope, such as `@alice/minimal_mod`. The keys of
+//! `[dependencies]` are aliases, which nothing outside the manifest sees. `physics = "1.2"` is the
+//! mod whose own name is the bare `physics`.
 //!
 //! In a mod directory, the version can be that of a `Cargo.toml` or a `package.json`, with
 //! `version = { from = "Cargo.toml" }`. [`Manifest::from_mod_dir`] reads it from there. Packages
@@ -27,11 +31,14 @@
 //! The format is a draft and will change.
 
 mod inherit;
+mod name;
 
 pub use inherit::inherit_version;
+pub use name::{ScopedRequirement, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope};
 
 use semver::{Version, VersionReq};
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
@@ -48,8 +55,8 @@ pub struct Manifest {
     pub module: ModInfo,
     #[serde(default)]
     pub compat: Compat,
-    /// Mods this mod depends on, keyed by mod name.
-    #[serde(default)]
+    /// Mods this mod depends on, by their own names, not the aliases the manifest gives them.
+    #[serde(default, deserialize_with = "read_dependencies")]
     pub dependencies: BTreeMap<String, VersionReq>,
 }
 
@@ -72,13 +79,44 @@ pub struct Compat {
     pub rune: Option<VersionReq>,
 }
 
-/// Whether `name` can be used as a mod name: non-empty and made only of lowercase ASCII
-/// letters, digits, `_` and `-`, so that it is also a safe directory name.
-pub fn is_valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+/// Reads `[dependencies]`, whose keys are the aliases this mod gives the mods it depends on. The
+/// aliases of others differ, so only the mods' own names are kept.
+fn read_dependencies<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, VersionReq>, D::Error> {
+    let mut dependencies = BTreeMap::new();
+    for (alias, requirement) in BTreeMap::<String, String>::deserialize(deserializer)? {
+        if !is_valid_bare_name(&alias) {
+            return Err(D::Error::custom(invalid_alias(&alias)));
+        }
+        let (name, version) = if requirement.starts_with('@') {
+            let requirement: ScopedRequirement = requirement.parse().map_err(D::Error::custom)?;
+            (requirement.name, requirement.version)
+        } else {
+            let version = VersionReq::parse(&requirement).map_err(|e| {
+                D::Error::custom(format!(
+                    "`{requirement}`, for `{alias}`, is not a version requirement: {e}"
+                ))
+            })?;
+            (alias, version)
+        };
+        if dependencies.contains_key(&name) {
+            return Err(D::Error::custom(format!(
+                "`{name}` is given more than once"
+            )));
+        }
+        dependencies.insert(name, version);
+    }
+    Ok(dependencies)
+}
+
+/// Why `alias`, a key of a manifest, cannot be the alias of a mod.
+pub fn invalid_alias(alias: &str) -> String {
+    let mut message = format!("`{alias}` must only contain lowercase letters, digits, `_` and `-`");
+    if let (Some(_), bare) = split_scope(alias) {
+        message += &format!("; a mod in a scope is written `{bare} = \"{alias}@1.2\"`");
+    }
+    message
 }
 
 impl Manifest {
@@ -101,7 +139,8 @@ impl Manifest {
         let name = &self.module.name;
         if !is_valid_name(name) {
             return Err(Error::Invalid(format!(
-                "mod name `{name}` must only contain lowercase letters, digits, `_` and `-`"
+                "mod name `{name}` must only contain lowercase letters, digits, `_` and `-`, \
+                 after a scope if it has one (`@scope/name`)"
             )));
         }
         // The entry must stay inside the mod directory.
@@ -127,13 +166,6 @@ impl Manifest {
             return Err(Error::Invalid(format!(
                 "entry must not be `{MANIFEST_FILE_NAME}` itself"
             )));
-        }
-        for dependency in self.dependencies.keys() {
-            if !is_valid_name(dependency) {
-                return Err(Error::Invalid(format!(
-                    "dependency name `{dependency}` is not a valid mod name"
-                )));
-            }
         }
         Ok(())
     }
@@ -234,8 +266,51 @@ mod tests {
     }
 
     #[test]
+    fn dependencies_are_known_by_their_own_names() {
+        let parse = |dependencies: &str| {
+            format!("{MINIMAL}\n[dependencies]\n{dependencies}").parse::<Manifest>()
+        };
+        let manifest =
+            parse("physics = \"@alice/physics@1.2\"\nui = \"@bob/ui@>=1, <3\"\nbare = \"1\"\n")
+                .unwrap();
+        let names: Vec<_> = manifest.dependencies.keys().collect();
+        assert_eq!(names, ["@alice/physics", "@bob/ui", "bare"]);
+        assert_eq!(
+            manifest.dependencies["@bob/ui"],
+            VersionReq::parse(">=1, <3").unwrap()
+        );
+
+        for (dependencies, expected) in [
+            ("a = \"@alice/ui@1\"\nb = \"@alice/ui@2\"", "more than once"),
+            ("a = \"@alice/ui\"", "which versions"),
+            ("a = \"new\"", "not a version requirement"),
+            ("\"@alice/ui\" = \"1\"", "`ui = \"@alice/ui@1.2\"`"),
+            ("\"../a\" = \"1\"", "must only contain"),
+        ] {
+            let error = parse(dependencies).unwrap_err().to_string();
+            assert!(error.contains(expected), "{dependencies}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_name_can_be_in_a_scope() {
+        let manifest: Manifest = MINIMAL
+            .replace("\"minimal_mod\"", "\"@alice/minimal_mod\"")
+            .parse()
+            .unwrap();
+        assert_eq!(manifest.module.name, "@alice/minimal_mod");
+    }
+
+    #[test]
     fn rejects_invalid_name() {
-        for name in ["", "Minimal", "my mod", "../evil"] {
+        for name in [
+            "",
+            "Minimal",
+            "my mod",
+            "../evil",
+            "@alice",
+            "@alice/../evil",
+        ] {
             let toml = MINIMAL.replace("\"minimal_mod\"", &format!("{name:?}"));
             let err = toml.parse::<Manifest>().unwrap_err();
             assert!(matches!(err, Error::Invalid(_)), "{name:?}: {err}");

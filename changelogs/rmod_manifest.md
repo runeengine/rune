@@ -11,6 +11,16 @@
   `"package.json"`, takes the version from there. Earlier versions cannot read it. The format of
   rmods is the same.
 - `inherit_version`, which puts that version into the manifest.
+- The format of `rmod.toml`: names can have a scope (`@alice/physics`), and `[dependencies]` can
+  name such mods, under aliases (`physics = "@alice/physics@1.2"`). Earlier versions cannot read
+  either.
+- `ScopedRequirement`, `split_scope`, `is_valid_scope`, `is_valid_bare_name` and `invalid_alias`.
+
+### Changed
+
+- `is_valid_name` accepts names with a scope, which are two directories deep as a path.
+- `Manifest::dependencies` is keyed by the mods' own names, not by the keys of `[dependencies]`,
+  which are now aliases. For bare names they are the same.
 
 ## 0.1.0 - 2026-12-25
 

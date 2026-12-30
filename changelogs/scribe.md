@@ -13,11 +13,16 @@
   `build_mod` fails if the crate and `rmod.toml` have different versions, and can be told not to
   download anything.
 - `Error::AlreadyExists`, `Error::Build` and `Error::NoCargo`.
+- Mods in scopes, such as `@alice/physics`: `install`, `resolve` and the mod store take them.
+- `ResolvedMod::alias`, what the project calls the mod.
 
 ### Changed
 
 - Breaking: the new variants of `cli::ScribeCommand` and `Error` have to be handled where they
   are matched exhaustively.
+- Breaking: `ResolvedMod` has a new field, `alias`. `ResolvedMod::name` is the mod's own name, which
+  can have a scope: `alias` is what can name it in the runtime.
+- A mod given by `path` may be called something else in its `rmod.toml` than in `rune.toml`.
 
 ## 0.2.0 - 2026-12-28
 

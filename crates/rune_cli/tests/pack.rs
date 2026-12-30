@@ -193,7 +193,13 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
     let manifest = "[project]\nname = \"a\\u001b[2Jb\"\nversion = \"0.1.0\"\n\
                     description = \"one\\nrune: ^9\\u009b1m\"\n[mods]\nui = \"0.2\"\n";
     let assets = [("a\u{1b}[1m".to_owned(), Vec::new())].into();
-    let package = Package::new(manifest.to_owned(), Some(lock), [module], assets).unwrap();
+    let package = Package::new(
+        manifest.to_owned(),
+        Some(lock),
+        [("ui".to_owned(), module)],
+        assets,
+    )
+    .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.rpak");
     fs::write(&path, package.to_archive()).unwrap();

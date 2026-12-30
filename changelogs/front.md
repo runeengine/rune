@@ -17,6 +17,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rmod.toml` can take the version of a mod from its `Cargo.toml` or `package.json`, with
   `version = { from = "Cargo.toml" }`. Earlier versions of `rune` cannot read such a mod from its
   directory. Published and packed, it has the version itself.
+- Mods can have a scope in their name, as in `@alice/physics`. `rune.toml` calls them by an alias:
+  `physics = "@alice/physics@1.2"`. `[dependencies]` in `rmod.toml` is written the same way. Earlier
+  versions of `rune` cannot read either. Registries do not take such mods yet.
+- A mod given by `path` can have another name in its `rmod.toml` than in `rune.toml`.
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
   now.

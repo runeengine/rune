@@ -11,18 +11,23 @@
 //! rune = "0.3"                             # Rune versions it works with
 //!
 //! [mods]
-//! physics = "1.2"                          # version requirement
-//! ui = { version = "0.3" }                 # same, as a table
+//! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
+//! ui = "0.3"                               # a mod in the store whose own name is `ui`
 //! my_mod = { path = "../my_mod" }          # local mod directory
 //! ```
+//!
+//! The keys of `[mods]` are aliases: what the project calls each mod, whatever its own name is.
 
 mod lock;
 
 pub use lock::{LOCK_FILE_NAME, LockError, LockedMod, Lockfile, Source};
 
+use rmod::ScopedRequirement;
 use semver::{Version, VersionReq};
-use serde::Deserialize;
-use std::collections::BTreeMap;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Error as _, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -34,7 +39,7 @@ pub const MANIFEST_FILE_NAME: &str = "rune.toml";
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
     pub project: Project,
-    /// Mods the project depends on, keyed by mod name.
+    /// Mods the project depends on, by the aliases it gives them.
     #[serde(default)]
     pub mods: BTreeMap<String, ModDependency>,
 }
@@ -51,28 +56,86 @@ pub struct Project {
 }
 
 /// One entry of the `[mods]` table.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModDependency {
-    /// `name = "1.2"`: a version requirement resolved from the registry.
+    /// `alias = "@scope/name@1.2"`: a mod of a registry.
+    Scoped(ScopedRequirement),
+    /// `name = "1.2"`: a mod in the store, whose own name is the key.
     Simple(VersionReq),
-    /// `name = { version = "1.2", path = "../name" }`.
+    /// `name = { version = "1.2" }`, the same as `name = "1.2"`, or `alias = { path = "../dir" }`.
     Detailed(DetailedModDependency),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct DetailedModDependency {
-    /// Version requirement resolved from the registry.
+    /// Versions that will do of the mod whose own name is the key.
+    #[serde(default, deserialize_with = "read_bare_version")]
     pub version: Option<VersionReq>,
     /// Path to a local mod's directory (not to a `.wasm` file), relative to the directory
     /// containing `rune.toml`.
     pub path: Option<PathBuf>,
 }
 
+impl<'de> Deserialize<'de> for ModDependency {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct DependencyVisitor;
+
+        impl<'de> Visitor<'de> for DependencyVisitor {
+            type Value = ModDependency;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("`\"@scope/name@version\"` or `{ path = \"...\" }`")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Self::Value, E> {
+                if s.starts_with('@') {
+                    s.parse().map(ModDependency::Scoped).map_err(E::custom)
+                } else {
+                    parse_version(s).map(ModDependency::Simple)
+                }
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                DetailedModDependency::deserialize(MapAccessDeserializer::new(map))
+                    .map(ModDependency::Detailed)
+            }
+        }
+
+        deserializer.deserialize_any(DependencyVisitor)
+    }
+}
+
+fn parse_version<E: serde::de::Error>(s: &str) -> Result<VersionReq, E> {
+    VersionReq::parse(s).map_err(|e| E::custom(format!("`{s}` is not a version requirement: {e}")))
+}
+
+fn read_bare_version<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<VersionReq>, D::Error> {
+    let version = String::deserialize(deserializer)?;
+    if version.starts_with('@') {
+        return Err(D::Error::custom(format!(
+            "a mod in a scope is written without a table: `\"{version}\"`"
+        )));
+    }
+    parse_version(&version).map(Some)
+}
+
 impl ModDependency {
+    /// The mod's own name, which `rune.lock` and other mods know it by, when it is declared
+    /// under `alias`. `None` for a local mod: only its `rmod.toml` says it.
+    pub fn name<'a>(&'a self, alias: &'a str) -> Option<&'a str> {
+        match self {
+            Self::Scoped(scoped) => Some(&scoped.name),
+            _ if self.path().is_some() => None,
+            _ => Some(alias),
+        }
+    }
+
     /// The version requirement, if the dependency has one.
     pub fn version(&self) -> Option<&VersionReq> {
         match self {
+            Self::Scoped(scoped) => Some(&scoped.version),
             Self::Simple(version) => Some(version),
             Self::Detailed(detailed) => detailed.version.as_ref(),
         }
@@ -81,7 +144,7 @@ impl ModDependency {
     /// The local mod directory, if the dependency is a local mod.
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::Simple(_) => None,
+            Self::Scoped(_) | Self::Simple(_) => None,
             Self::Detailed(detailed) => detailed.path.as_deref(),
         }
     }
@@ -104,7 +167,18 @@ impl Manifest {
     }
 
     fn validate(&self) -> Result<(), Error> {
+        let mut aliases = HashMap::new();
         for (name, dependency) in &self.mods {
+            if !rmod::is_valid_bare_name(name) {
+                return Err(Error::Invalid(rmod::invalid_alias(name)));
+            }
+            if let Some(own) = dependency.name(name)
+                && let Some(other) = aliases.insert(own, name)
+            {
+                return Err(Error::Invalid(format!(
+                    "`{other}` and `{name}` are the same mod, `{own}`"
+                )));
+            }
             if dependency.version().is_none() && dependency.path().is_none() {
                 return Err(Error::Invalid(format!(
                     "mod `{name}` must specify `version` or `path`"
@@ -196,6 +270,48 @@ mod tests {
         let my_mod = &manifest.mods["my_mod"];
         assert_eq!(my_mod.version(), None);
         assert_eq!(my_mod.path(), Some(Path::new("../my_mod")));
+    }
+
+    fn with_mods(mods: &str) -> Result<Manifest, Error> {
+        format!("[project]\nname = \"game\"\nversion = \"0.1.0\"\n[mods]\n{mods}").parse()
+    }
+
+    #[test]
+    fn mods_have_aliases() {
+        let manifest = with_mods(
+            "physics = \"@alice/physics@1.2\"\nphysics2 = \"@bob/physics@>=1.2, <2\"\n\
+             ui = \"0.3\"\nmy_mod = { path = \"../my_mod\" }\n",
+        )
+        .unwrap();
+        let name = |alias: &'static str| manifest.mods[alias].name(alias);
+        assert_eq!(name("physics"), Some("@alice/physics"));
+        assert_eq!(name("physics2"), Some("@bob/physics"));
+        assert_eq!(name("ui"), Some("ui"));
+        assert_eq!(name("my_mod"), None);
+        assert_eq!(
+            manifest.mods["physics2"].version(),
+            Some(&VersionReq::parse(">=1.2, <2").unwrap())
+        );
+    }
+
+    #[test]
+    fn mods_that_are_written_wrong_say_how_to_write_them() {
+        for (mods, expected) in [
+            ("a = \"@alice/ui\"", "`@alice/ui@1.2`"),
+            ("a = \"new\"", "`new` is not a version requirement"),
+            ("a = { version = \"@alice/ui@1\" }", "without a table"),
+            ("a = { version = \"new\" }", "not a version requirement"),
+            ("a = 1", "@scope/name@version"),
+            ("\"@alice/ui\" = \"1\"", "`ui = \"@alice/ui@1.2\"`"),
+            ("\"../a\" = { path = \"a\" }", "must only contain"),
+            (
+                "a = \"@alice/ui@1\"\nb = \"@alice/ui@2\"",
+                "`a` and `b` are the same mod, `@alice/ui`",
+            ),
+        ] {
+            let error = with_mods(mods).unwrap_err().to_string();
+            assert!(error.contains(expected), "{mods}: {error}");
+        }
     }
 
     #[test]

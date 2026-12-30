@@ -15,7 +15,7 @@ version = "0.1.0"
 rune = "0.0.3"
 
 [mods]
-physics = "1.2"
+physics = "@alice/physics@1.2"
 ui = { path = "../only/where/it/was/made" }
 "#;
 
@@ -54,12 +54,15 @@ impl Setup {
     fn write_rpak(&self, compat: &str) -> PathBuf {
         let module = |name: &str, version: &str| {
             let toml = format!(
-                "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"{name}.wasm\"\n\
+                "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"mod.wasm\"\n\
                  [compat]\nrune = \"{compat}\"\n"
             );
             rmod::Package::new(toml, b"component".to_vec()).unwrap()
         };
-        let mods = [module("physics", "1.2.3"), module("ui", "0.1.0")];
+        let mods = [
+            ("physics".to_owned(), module("@alice/physics", "1.2.3")),
+            ("ui".to_owned(), module("ui", "0.1.0")),
+        ];
         let assets = BTreeMap::from([("img/a.png".to_owned(), b"png".to_vec())]);
         let package = Package::new(PROJECT.to_owned(), None, mods, assets).unwrap();
         let path = self.path("game.rpak");
@@ -105,6 +108,8 @@ fn runs_unpacked_with_the_mods_it_bundles() {
     for name in ["physics", "ui"] {
         let dir = dir.join("mods").join(name);
         assert!(stdout.contains(dir.to_str().unwrap()), "{stdout}");
+        // Runtimes only take names without a scope.
+        assert!(stdout.contains(&format!("id = \"{name}\"")), "{stdout}");
     }
 
     // Not unpacked again.

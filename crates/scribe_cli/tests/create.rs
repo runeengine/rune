@@ -179,3 +179,21 @@ fn mods_are_not_made_where_they_cannot_be() {
     let cargo = fs::read_to_string(dir.path().join("My Mod/Cargo.toml")).unwrap();
     assert!(cargo.contains("name = \"mod_2d\""), "{cargo}");
 }
+
+#[test]
+fn a_new_mod_can_be_in_a_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_succeeds(&scribe(
+        dir.path(),
+        &["new", "ui", "--name", "@alice/my-ui"],
+    ));
+    let manifest = rmod::Manifest::from_mod_dir(dir.path().join("ui")).unwrap();
+    assert_eq!(manifest.module.name, "@alice/my-ui");
+    assert_eq!(manifest.module.entry, Path::new("my-ui.wasm"));
+    let cargo = fs::read_to_string(dir.path().join("ui/Cargo.toml")).unwrap();
+    assert!(cargo.contains("name = \"my-ui\""), "{cargo}");
+    assert_fails(
+        &scribe(dir.path(), &["new", "x", "--name", "@alice"]),
+        "@scope/name",
+    );
+}

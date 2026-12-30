@@ -7,5 +7,6 @@
 
 ### Added
 
-- Building, reading, checking and unpacking rpaks. The format is a draft.
+- Building, reading, checking and unpacking rpaks. The format is a draft. Mods are kept by the
+  aliases `rune.toml` gives them.
 - `.rpakignore`, which leaves assets out.

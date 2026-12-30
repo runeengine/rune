@@ -16,10 +16,16 @@ version = "0.1.0"
 description = "A minimal Rune project"   # optional
 
 [mods]                                   # optional
-physics = "1.2"                          # version requirement, resolved from the rmod registry
-ui = { version = "0.3" }                 # same, as a table
+physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
+ui = "0.3"                               # a mod in the store whose own name is `ui`
 my_mod = { path = "../my_mod" }          # local mod directory
 ```
+
+The keys of `[mods]` are aliases: what the project calls each mod, whatever its own name is. Two
+mods called `physics`, in different scopes, get different aliases; the same mod cannot have two.
+The value says which mod it is. After the leading `@`, the next `@` parts its name from the
+versions that will do, which cannot be left out: `"@bob/physics@>=1.2, <2"`. `{ version = "0.3" }`
+is the same as `"0.3"`, and does not take a name.
 
 `path` points to the mod's directory (not to a `.wasm` file), relative to the directory
 containing `rune.toml`. Mods installed from the registry are unpacked into a directory with
@@ -36,11 +42,13 @@ in it.
 version = 1
 
 [[mod]]
-name = "physics"
+name = "@alice/physics"
 version = "1.2.0"
 source = "registry+https://mods.example.com"   # or "local", for `scribe store add`
 content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517"
 ```
+
+`name` is the mod's own name, not its alias.
 
 `content_hash` is the mod's [content hash](https://github.com/runeengine/rune/tree/main/crates/rmod): the SHA-256 of its `rmod.toml` and entry,
 independent of the archive they were downloaded in, so a mod is the same whichever registry or
