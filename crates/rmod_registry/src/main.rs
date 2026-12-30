@@ -111,14 +111,14 @@ struct SignInArgs {
     /// `http://<listen address>`.
     #[arg(long, env = "RMOD_REGISTRY_PUBLIC_URL", value_name = "URL")]
     public_url: Option<String>,
-    /// Client id of a WorkOS environment, to sign in with WorkOS AuthKit
+    /// Client id of a WorkOS application, to sign in with WorkOS AuthKit
     #[arg(
         long,
         env = "RMOD_REGISTRY_WORKOS_CLIENT_ID",
         requires = "workos_api_key"
     )]
     workos_client_id: Option<String>,
-    /// API key of the WorkOS environment
+    /// API key of the WorkOS application
     #[arg(
         long,
         env = "RMOD_REGISTRY_WORKOS_API_KEY",
@@ -126,6 +126,15 @@ struct SignInArgs {
         requires = "workos_client_id"
     )]
     workos_api_key: Option<String>,
+    /// Client id of the WorkOS environment's default application, if `--workos-client-id` is
+    /// another one. It names the environment in accounts, so that registries with different
+    /// applications recognize the same person.
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_WORKOS_ENVIRONMENT_CLIENT_ID",
+        requires = "workos_client_id"
+    )]
+    workos_environment_client_id: Option<String>,
     /// Text of the WorkOS sign-in button
     #[arg(
         long,
@@ -180,10 +189,12 @@ impl SignInArgs {
         let mut config = WebConfig::new(public_url, "rmod registry")
             .with_search(rmod_registry::web::SEARCH_PATH);
         if let (Some(client_id), Some(api_key)) = (self.workos_client_id, self.workos_api_key) {
-            config = config.with_provider(
-                WorkOsProvider::from_credentials(api_key, client_id)
-                    .with_display_name(self.workos_display_name),
-            );
+            let mut provider = WorkOsProvider::from_credentials(api_key, client_id)
+                .with_display_name(self.workos_display_name);
+            if let Some(environment) = self.workos_environment_client_id {
+                provider = provider.with_environment_client_id(environment);
+            }
+            config = config.with_provider(provider);
         }
         if let (Some(client_id), Some(secret)) = (self.github_client_id, self.github_client_secret)
         {

@@ -53,6 +53,17 @@ pub trait IdentityProvider: Send + Sync {
         code: &'a str,
         continuation: &'a str,
     ) -> BoxFuture<'a, Result<SignedIn, SignInError>>;
+
+    /// Where to send the browser to end the provider's own `session` (a
+    /// [`SignedIn::provider_session`]) when the person signs out of the registry. The
+    /// provider sends it on to `return_to`.
+    ///
+    /// Only for providers whose sign-in belongs to the registries, as WorkOS's does. People
+    /// use GitHub, or their employer's OpenID Connect provider, for other things too, and do
+    /// not expect a registry to sign them out of it: `None`, the default, leaves it alone.
+    fn sign_out_url(&self, _session: &str, _return_to: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A sign-in in progress.
@@ -73,6 +84,9 @@ pub struct SignedIn {
     /// [`is_valid_name`](crate::scopes::is_valid_name)). The person may choose another.
     pub suggested_login: Option<String>,
     pub email: Option<String>,
+    /// The provider's identifier of its own session, if signing out must end it too (see
+    /// [`IdentityProvider::sign_out_url`]).
+    pub provider_session: Option<String>,
 }
 
 /// Error returned when a sign-in cannot be started or finished.

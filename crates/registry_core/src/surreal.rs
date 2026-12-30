@@ -10,8 +10,8 @@
 
 use crate::StoreError;
 use crate::accounts::{
-    AccountStore, ApiToken, Identity, NewToken, Session, Ticket, TokenId, User, UserId,
-    scope_exists, scope_is_login,
+    AccountStore, ApiToken, Identity, NewToken, ProviderSession, Session, Ticket, TokenId, User,
+    UserId, scope_exists, scope_is_login,
 };
 use crate::auth::{Grant, Permission, TokenHash};
 use crate::scopes::{Scope, ScopeMember, ScopeRole};
@@ -443,11 +443,15 @@ impl AccountStore for SurrealAccountStore {
     }
 
     async fn insert_session(&self, session: Session) -> Result<(), StoreError> {
+        let (provider, provider_session) =
+            session.provider_session.map(|s| (s.provider, s.id)).unzip();
         let row = SessionRow {
             hash: session.hash.to_string(),
             user: session.user.0,
             created_at: to_datetime(session.created_at),
             expires_at: to_datetime(session.expires_at),
+            provider,
+            provider_session,
         };
         self.db
             .query("CREATE web_session CONTENT $row RETURN NONE")
@@ -466,8 +470,8 @@ impl AccountStore for SurrealAccountStore {
         let row: Option<SessionRow> = self
             .db
             .query(
-                "SELECT hash, user, created_at, expires_at FROM web_session
-                 WHERE hash = $hash AND expires_at > $now",
+                "SELECT hash, user, created_at, expires_at, provider, provider_session
+                 FROM web_session WHERE hash = $hash AND expires_at > $now",
             )
             .bind(("hash", hash.to_string()))
             .bind(("now", to_datetime(now)))
@@ -668,6 +672,8 @@ struct SessionRow {
     user: String,
     created_at: Datetime,
     expires_at: Datetime,
+    provider: Option<String>,
+    provider_session: Option<String>,
 }
 
 impl TryFrom<SessionRow> for Session {
@@ -682,6 +688,10 @@ impl TryFrom<SessionRow> for Session {
             user: UserId(row.user),
             created_at: from_datetime(&row.created_at),
             expires_at: from_datetime(&row.expires_at),
+            provider_session: row
+                .provider
+                .zip(row.provider_session)
+                .map(|(provider, id)| ProviderSession { provider, id }),
         })
     }
 }

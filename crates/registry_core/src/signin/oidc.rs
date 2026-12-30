@@ -215,6 +215,7 @@ impl IdentityProvider for OidcProvider {
                 },
                 suggested_login,
                 email: claims.email,
+                provider_session: None,
             })
         })
     }

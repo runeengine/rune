@@ -43,12 +43,16 @@ DEFINE FIELD admins ON package_scope TYPE array<string>;
 DEFINE FIELD created_at ON package_scope TYPE datetime;
 DEFINE INDEX package_scope_name ON package_scope FIELDS name UNIQUE;
 
--- Browser sessions, stored as the SHA-256 of their cookie.
+-- Browser sessions, stored as the SHA-256 of their cookie. `provider` and `provider_session`
+-- are the identity provider's own session, if it has one that signing out ends too: the
+-- provider's name in the registry's URLs, and its identifier of the session.
 DEFINE TABLE web_session SCHEMAFULL;
 DEFINE FIELD hash ON web_session TYPE string;
 DEFINE FIELD user ON web_session TYPE string;
 DEFINE FIELD created_at ON web_session TYPE datetime;
 DEFINE FIELD expires_at ON web_session TYPE datetime;
+DEFINE FIELD provider ON web_session TYPE option<string>;
+DEFINE FIELD provider_session ON web_session TYPE option<string>;
 DEFINE INDEX web_session_hash ON web_session FIELDS hash UNIQUE;
 
 -- Short-lived records used once, such as sign-ins in progress.
