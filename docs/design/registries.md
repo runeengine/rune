@@ -41,7 +41,7 @@ registry are to be too, instead of having flat names, each with its owners, as o
 - Mods given by `path` or added with `scribe store add` may have a bare name, as now.
 - Scopes have the characters of logins: lowercase letters, digits and `-`, by the same rules
   (`is_valid_login` in `registry_core`).
-- `@rune`, `@runeengine`, `@rpak`, `@rmod`, `@mod` and `@mods` are reserved.
+- `@rune`, `@runeengine`, `@rpak`, `@rmod`, `@mod`, `@mods` and `@admin` are reserved.
 
 ### Who owns a scope
 
