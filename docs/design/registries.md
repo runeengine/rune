@@ -1,6 +1,6 @@
 # What the rmod registry can take from JSR
 
-Status: [scopes](#scopes) are decided, but not implemented. The rest are ideas, none of them
+Status: [scopes](#scopes) are implemented, but for `scribe add`. The rest are ideas, none of them
 decided or implemented. What the registry does today is in the READMEs of
 [`rmod_registry`](../../crates/rmod_registry), [`rmod_api`](../../crates/rmod_api) and
 [`registry_core`](../../crates/registry_core).
@@ -17,16 +17,16 @@ registry to turn on.
 
 - **Versions are immutable**: they can be yanked, never replaced. JSR also lets a version be deleted
   within 24 hours if hardly anyone has downloaded it. Here it cannot be.
-- **What is resolved against is apart from the API**: `GET /index/{name}` can be served as static
-  files, as JSR's `meta.json` can be cached apart from `api.jsr.io`. Archives never change, so they
-  can be kept forever; only the index, which says what is yanked, has to be asked for again.
+- **What is resolved against is apart from the API**: `GET /index/{scope}/{name}` can be served as
+  static files, as JSR's `meta.json` can be cached apart from `api.jsr.io`. Archives never change, so
+  they can be kept forever; only the index, which says what is yanked, has to be asked for again.
 - **Names that differ only in `-` and `_`** cannot both exist, as those that differ by a hyphen
   cannot on JSR.
 
 ## Scopes
 
-Decided, not implemented. Every package on JSR is in a scope, whose members publish it. Mods in a
-registry are to be too, instead of having flat names, each with its owners, as on crates.io:
+Implemented, but for `scribe add`. Every package on JSR is in a scope, whose members publish it.
+Mods in a registry are too, instead of having flat names, each with its owners, as on crates.io:
 
 - Good names do not run out, similar names are harder to pass off as a known mod, and a team is
   managed once rather than for each mod.
@@ -40,7 +40,7 @@ registry are to be too, instead of having flat names, each with its owners, as o
 - A mod in a registry is named `@scope/name`. Publishing one without a scope is refused.
 - Mods given by `path` or added with `scribe store add` may have a bare name, as now.
 - Scopes have the characters of logins: lowercase letters, digits and `-`, by the same rules
-  (`is_valid_login` in `registry_core`).
+  (`scopes::is_valid_name` in `registry_core`).
 - Some names are [reserved](#reserved-names).
 
 ### Reserved names
@@ -97,8 +97,8 @@ my_mod = { path = "../my_mod" }
 - `rune.lock` records the mod's own name (`@alice/physics`), not the alias. Whether a mod's
   dependencies are there is also checked by their own names, since each mod and project chooses its
   own aliases.
-- `scribe add @alice/physics@1.2` uses what follows the `/` as the alias. If the project already has
-  that alias, it asks for another to be given.
+- Not implemented yet: `scribe add @alice/physics@1.2` uses what follows the `/` as the
+  alias. If the project already has that alias, it asks for another to be given.
 
 ### In the runtime and in rpaks
 
@@ -108,10 +108,10 @@ The `id` a runtime is given for each mod, and the directory `mods/<name>` in an 
   `id`, which every alias fits and `@alice/physics` would not. It uses the `id` in messages and to
   name the mod's asset source (`rmod-<id>`), and never reads `rmod.toml`, so it cannot notice that
   the mod's own name differs. This is from reading its code; it has not been run with an alias.
-- **What reads projects and rpaks has to change**: `scribe` and `rpak` refuse a mod whose
-  `rmod.toml` has another name than its key or directory, and look mods up in `rune.lock` by key.
-  `rpak_web` passes on the name in `rmod.toml`, and has to pass the alias. No release of `rune`
-  reads rpaks yet, so none has to be kept working with the new ones.
+- **What reads projects and rpaks had to change**: `scribe` and `rpak` refused a mod whose
+  `rmod.toml` has another name than its key or directory, and looked mods up in `rune.lock` by key.
+  `rpak_web` passed on the name in `rmod.toml`, and now passes the alias. No release of `rune` read
+  rpaks yet, so none had to be kept working with the new ones.
 
 ### Left out for now
 
