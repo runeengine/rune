@@ -295,9 +295,10 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert_eq!(location(&response), "/account");
     assert_ne!(session_cookie(&response), cookie);
 
-    // Signing out ends the session.
+    // Signing out ends the session. It goes home rather than to the sign-in page, which would
+    // go straight to the only provider; this one's own session is left alone.
     let (response, _) = send(&app, post_req("/logout", Some(&cookie), &[("csrf", &csrf)])).await;
-    assert_eq!(location(&response), "/login");
+    assert_eq!(location(&response), "/");
     let (response, _) = send(&app, get_req("/account", Some(&cookie))).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
 }
@@ -442,6 +443,7 @@ async fn workos_client(client_id: &'static str) -> (String, workos::Client) {
                     "iss": "https://api.workos.com/user_management/client_default",
                     "client_id": client_id,
                     "sub": "user_01ABC",
+                    "sid": "session_01XYZ",
                 })),
                 "refresh_token": "rt",
             }))
@@ -489,6 +491,60 @@ async fn workos_identity_is_the_environment_and_user_id() {
     assert_eq!(signed_in.identity.subject, "user_01ABC");
     assert_eq!(signed_in.suggested_login.as_deref(), Some("jane-doe"));
     assert_eq!(signed_in.email.as_deref(), Some("Jane.Doe@example.com"));
+    assert_eq!(signed_in.provider_session.as_deref(), Some("session_01XYZ"));
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_workos_session() {
+    let (url, client) = workos_client("client_default").await;
+    let registry = Arc::new(TestRegistry {
+        accounts: MemoryAccountStore::new(),
+        web: WebConfig::new("http://registry.test", "test registry")
+            .with_provider(WorkOsProvider::new(client)),
+    });
+    let app = router(registry);
+    let callback = async || {
+        let (response, _) = send(&app, get_req("/auth/workos/login", None)).await;
+        let state = query_param(&location(&response), "state");
+        let uri = format!("/auth/workos/callback?code=the-code&state={state}");
+        send(&app, get_req(&uri, None)).await.0
+    };
+    let sign_out = async |cookie: &str| {
+        let (_, html) = send(&app, get_req("/account", Some(cookie))).await;
+        let csrf = hidden_field(&html, "csrf");
+
+        // Not without the session's CSRF token.
+        let forged = post_req("/logout", Some(cookie), &[("csrf", "forged")]);
+        let (response, _) = send(&app, forged).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let form = post_req("/logout", Some(cookie), &[("csrf", &csrf)]);
+        let (response, _) = send(&app, form).await;
+        let logout = location(&response);
+        assert!(
+            logout.starts_with(&format!("{url}/user_management/sessions/logout?")),
+            "{logout}"
+        );
+        assert_eq!(query_param(&logout, "session_id"), "session_01XYZ");
+        assert_eq!(query_param(&logout, "return_to"), "http://registry.test/");
+        assert_eq!(session_cookie(&response), "rune_session=");
+        let (response, _) = send(&app, get_req("/account", Some(cookie))).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    };
+
+    // The WorkOS session is known both after signing up and after signing in again.
+    let signup = location(&callback().await);
+    let (_, html) = send(&app, get_req(&signup, None)).await;
+    let ticket = hidden_field(&html, "ticket");
+    let form = [("ticket", ticket.as_str()), ("login", "jane")];
+    let (response, _) = send(&app, post_req("/signup", None, &form)).await;
+    sign_out(&session_cookie(&response)).await;
+    sign_out(&session_cookie(&callback().await)).await;
+
+    // Without a session, there is only the home page to go to.
+    let form = post_req("/logout", None, &[("csrf", "")]);
+    let (response, _) = send(&app, form).await;
+    assert_eq!(location(&response), "/");
 }
 
 #[tokio::test]

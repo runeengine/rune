@@ -5,6 +5,7 @@ use crate::accounts::Identity;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
+use workos::user_management::GetLogoutUrlParams;
 use workos::{AuthKitAuthorizationUrlParams, AuthKitPkceCodeExchangeParams};
 
 /// Sign-in with WorkOS AuthKit, which offers whatever the WorkOS environment allows (email,
@@ -79,22 +80,36 @@ fn sdk_error(error: workos::Error) -> SignInError {
     SignInError::new(format!("WorkOS: {error}"))
 }
 
-/// The client id of the environment's default application, from the issuer of an access token
-/// (`https://api.workos.com/user_management/client_...`), which is the same for all of the
-/// environment's applications. `None` if the issuer names no client, as in WorkOS's legacy
-/// issuer mode.
-///
-/// The token's signature is not checked: it comes straight from WorkOS over TLS.
-fn issuer_client_id(access_token: &str) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Claims {
-        iss: String,
+/// What is read from an access token.
+#[derive(Default, Deserialize)]
+struct AccessClaims {
+    #[serde(default)]
+    iss: String,
+    /// The AuthKit session, ended by [`WorkOsProvider::sign_out_url`].
+    sid: Option<String>,
+}
+
+impl AccessClaims {
+    /// The claims of `access_token`, or none if it cannot be read.
+    ///
+    /// The token's signature is not checked: it comes straight from WorkOS over TLS.
+    fn read(access_token: &str) -> Self {
+        let claims = || {
+            let payload = access_token.split('.').nth(1)?;
+            let payload = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+            serde_json::from_slice(&payload).ok()
+        };
+        claims().unwrap_or_default()
     }
-    let payload = access_token.split('.').nth(1)?;
-    let payload = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
-    let claims: Claims = serde_json::from_slice(&payload).ok()?;
-    let last = claims.iss.trim_end_matches('/').rsplit('/').next()?;
-    last.starts_with("client_").then(|| last.to_owned())
+
+    /// The client id of the environment's default application, from the issuer
+    /// (`https://api.workos.com/user_management/client_...`), which is the same for all of
+    /// the environment's applications. `None` if the issuer names no client, as in WorkOS's
+    /// legacy issuer mode.
+    fn environment_client_id(&self) -> Option<&str> {
+        let last = self.iss.trim_end_matches('/').rsplit('/').next()?;
+        last.starts_with("client_").then_some(last)
+    }
 }
 
 impl IdentityProvider for WorkOsProvider {
@@ -139,7 +154,8 @@ impl IdentityProvider for WorkOsProvider {
                 })
                 .await
                 .map_err(sdk_error)?;
-            if let Some(actual) = issuer_client_id(answer.access_token.expose())
+            let claims = AccessClaims::read(answer.access_token.expose());
+            if let Some(actual) = claims.environment_client_id()
                 && actual != self.environment_client_id
             {
                 return Err(SignInError::new(format!(
@@ -157,7 +173,18 @@ impl IdentityProvider for WorkOsProvider {
                 },
                 suggested_login,
                 email: Some(user.email),
+                provider_session: claims.sid,
             })
         })
+    }
+
+    fn sign_out_url(&self, session: &str, return_to: &str) -> Option<String> {
+        self.client
+            .user_management()
+            .get_logout_url(GetLogoutUrlParams {
+                session_id: session.to_owned(),
+                return_to: Some(return_to.to_owned()),
+            })
+            .ok()
     }
 }

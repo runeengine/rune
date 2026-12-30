@@ -201,17 +201,39 @@ check ──► build (matrix, 4 targets, no secrets) ──► release (environ
   `xcode-27` label yet: `.github/actionlint.yaml` declares it.
 - **Test**: `cargo test --workspace --locked`, after building the wasm mod the runtime's
   minimal-mode test loads (components are not committed). On Linux (in the same `fedora:44`
-  container as release builds) and Windows x64, and for `main` and release branches (pushes
-  to them and pull requests into them) also on Linux Arm and Windows Arm; not on macOS [for
-  now](#macos-is-paused). Pull requests into other branches skip the Arm runners, which are
-  slower and scarcer: an Arm-only failure there shows up once the branch's pull request into
-  `main` is opened. A release needs CI to have passed on the push to its release branch, so
-  every target is tested before it is released.
+  container as release builds) and Windows x64, and for release branches (pushes to them and
+  pull requests into them) also on Linux Arm and Windows Arm; not on macOS [for
+  now](#macos-is-paused). `main` and other pull requests skip the Arm runners, which are
+  slower and scarcer: an Arm-only failure shows up once the change reaches a release branch.
+  A release of the runtime needs CI to have passed on the push to its release branch, so
+  every target is tested before it is released. The front is released from `main`, so its Arm
+  executables are built, but not tested.
+
+**Changes to documentation alone** skip Test and Package, which take the longest. The job
+`changes` finds them with [`docs-only.sh`](../../.github/scripts/docs-only.sh): Markdown in
+`docs/`, `changelogs/` and the root, and anything in `book/`. What is under `crates/` and
+`examples/` never counts, READMEs included, since they are packaged.
+
+- **Everything runs when in doubt**: when the job fails, or has nothing to compare with.
+- **On `main`, compared with the last commit CI passed on**, not with the one before, whose run
+  may have failed or been cancelled: CI passing on a commit still means that its code was tested.
+- **Never on a push to a release branch**: every target is tested on the commit released.
+- **Not by `paths-ignore`, nor in a matrix**: `main` [requires](#setting-up-the-repository) these
+  checks by name. A skipped job counts as passed, but a workflow that does not run, or a skipped
+  matrix, never reports the names. So each is a job of its own, the Arm ones too.
+
+**A newer commit cancels the run of the one before** on `main`, as on a pull request. CI has then
+not passed on the older commit, so nothing can be released from it: not a front or shared crate,
+nor the front. Release from a newer commit that CI passed on. A release branch may still start
+on it, since each commit there has a run of its own, which is never cancelled.
 
 Unlike release builds, it uses a cache (`Swatinem/rust-cache`): what it builds is never
-published. Each job has a time limit (30 minutes for lint, 60 for a test job, where a cold
-Windows build takes about 25), so a hung test fails the run instead of holding a runner for
-GitHub's default of six hours.
+published. GitHub keeps 10 GB of caches for the repository and drops those used longest ago
+beyond that, and a pull request's cache is of no use to others, so only `main` saves them,
+and the rest restores what it saved. The Arm jobs use none, and debug information is left out
+(`CARGO_PROFILE_DEV_DEBUG=0`) to keep them small. Each job has a time limit (30 minutes for
+lint, 60 for a test job, where a cold Windows build takes about 25), so a hung test fails the
+run instead of holding a runner for GitHub's default of six hours.
 
 Security advisories are checked apart, by
 [`advisories.yml`](../../.github/workflows/advisories.yml) (`cargo deny check advisories`):
