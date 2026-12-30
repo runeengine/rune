@@ -33,6 +33,20 @@ updates:
       include: scope
     cooldown:
       default-days: 7
+    # Kept at the versions jco (`js-component-bindgen`) uses, so that there is only one of each
+    # (see crates/wasvy_jco_compiler and crates/xtask): raise them by hand, along with jco.
+    # By update type, since this then leaves security updates on.
+    ignore:
+      - dependency-name: wasmparser
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+      - dependency-name: oxc
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
     # Compatible updates come as one pull request; each breaking one comes on its own, since
     # it may need code changes.
     groups:

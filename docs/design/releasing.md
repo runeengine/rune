@@ -228,6 +228,7 @@ dependencies, the test mod's lockfile included; CI tests them like any other. It
 release only once it has been out for a week, so that a compromised one is more likely to
 have been pulled first. Dependabot does not update the actionlint image (named by digest in
 `ci.yml`), the zizmor version given to its action, or cargo-deny: those are raised by hand.
+Nor does it raise wasmparser and oxc, which are kept at the versions jco uses, and raised with it.
 
 ### Dependabot
 
@@ -627,6 +628,9 @@ The workflows rely on settings made by hand, once:
     the organization, installed on this repository alone, with the repository permissions
     Contents, Pull requests and Workflows, all read and write (Workflows for raised actions), and
     no webhook.
+- **Actions policy** `dependabot-review: pull_request_target` (Settings, Actions, Policies): allows
+  that event for `.github/workflows/dependabot-review.yml` alone. GitHub blocks it by default in
+  public repositories, and the workflow then fails to start.
 - **Repository `runeengine/docs`**: a deploy key with write access, used by nothing else;
   Pages deployed from the root of `main`, once the first publish has created it, with the
   domain `docs.runeengine.org`, a `CNAME` record to `runeengine.github.io`. No ruleset may
