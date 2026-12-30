@@ -1,0 +1,164 @@
+//! `rune run` and `rune pack`, which build the mods of the project's own that are written in Rust.
+
+use rpak::{Limits, Package};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// What is in place of the component before the mod is built.
+const OUTDATED: &str = "outdated";
+
+struct Project {
+    dir: tempfile::TempDir,
+}
+
+impl Project {
+    /// A project with a mod that has nothing to download, and whose component is outdated.
+    fn new() -> Self {
+        let project = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        project.write(
+            "rune.toml",
+            "[project]\nname = \"game\"\nversion = \"0.1.0\"\nrune = \"0.3\"\n\
+             [mods]\nui = { path = \"mods/ui\" }\n",
+        );
+        project.write(
+            "mods/ui/rmod.toml",
+            "[mod]\nname = \"ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n",
+        );
+        project.write(
+            "mods/ui/Cargo.toml",
+            "[package]\nname = \"ui\"\nversion = \"0.2.0\"\nedition = \"2024\"\n\
+             [lib]\ncrate-type = [\"cdylib\"]\n[workspace]\n",
+        );
+        project.write("mods/ui/src/lib.rs", "");
+        project.write("mods/ui/ui.wasm", OUTDATED);
+        project
+    }
+
+    fn path(&self, path: &str) -> PathBuf {
+        self.dir.path().join(path)
+    }
+
+    fn write(&self, path: &str, contents: &str) {
+        let path = self.path(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    fn component(&self) -> Vec<u8> {
+        fs::read(self.path("mods/ui/ui.wasm")).unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rune"));
+        command
+            .args(args)
+            .arg("--offline")
+            .current_dir(self.dir.path())
+            .env("RUNE_HOME", self.path("home"))
+            .env_remove("CARGO_TARGET_DIR");
+        command
+    }
+
+    fn rune(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    /// The same where there is no Cargo.
+    fn rune_without_cargo(&self, args: &[&str]) -> Output {
+        self.command(args)
+            .env("PATH", self.path("nothing"))
+            .output()
+            .unwrap()
+    }
+
+    fn packed_component(&self) -> Vec<u8> {
+        let archive = fs::read(self.path("game-0.1.0.rpak")).unwrap();
+        let package = Package::from_archive(&archive, Limits::default()).unwrap();
+        package.mods().next().unwrap().entry().to_vec()
+    }
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[track_caller]
+fn assert_succeeds(output: &Output) {
+    assert!(output.status.success(), "{}", stderr(output));
+}
+
+#[track_caller]
+fn assert_fails(output: &Output, message: &str) {
+    let stderr = stderr(output);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains(message), "{stderr}");
+}
+
+/// That `rune run` got as far as looking for a runtime, of which there is none.
+#[track_caller]
+fn assert_resolved(project: &Project, output: &Output) {
+    assert!(!output.status.success());
+    let runs = project.path("home/cache/runs");
+    assert!(Path::new(&runs).is_dir(), "{}", stderr(output));
+    fs::remove_dir_all(runs).unwrap();
+}
+
+#[test]
+fn mods_are_built_before_they_are_packed() {
+    let project = Project::new();
+    assert_succeeds(&project.rune(&["pack"]));
+    let first = project.packed_component();
+    assert!(first.starts_with(b"\0asm"));
+    assert_eq!(first, project.component());
+
+    // Again after a change, though there is a component.
+    project.write(
+        "mods/ui/src/lib.rs",
+        "#[unsafe(no_mangle)]\npub static CHANGED: [u8; 7] = *b\"changed\";\n",
+    );
+    assert_succeeds(&project.rune(&["pack"]));
+    assert_ne!(first, project.packed_component());
+
+    // Not with an outdated component if it cannot be built, unless told to.
+    let built = project.component();
+    fs::remove_file(project.path("game-0.1.0.rpak")).unwrap();
+    project.write("mods/ui/src/lib.rs", "not Rust");
+    assert_fails(&project.rune(&["pack"]), "--no-build");
+    assert!(!project.path("game-0.1.0.rpak").exists());
+    assert_succeeds(&project.rune(&["pack", "--no-build"]));
+    assert_eq!(project.packed_component(), built);
+}
+
+#[test]
+fn mods_are_built_before_they_are_run() {
+    let project = Project::new();
+    assert_resolved(&project, &project.rune(&["run", "--no-build"]));
+    assert_eq!(project.component(), OUTDATED.as_bytes());
+
+    fs::remove_file(project.path("mods/ui/ui.wasm")).unwrap();
+    assert_fails(&project.rune(&["run", "--no-build"]), "does not exist");
+    assert_resolved(&project, &project.rune(&["run"]));
+    assert!(project.component().starts_with(b"\0asm"));
+
+    project.write("mods/ui/src/lib.rs", "not Rust");
+    assert_fails(&project.rune(&["run"]), "could not build the mod");
+    assert!(!project.path("home/cache/runs").exists());
+}
+
+#[test]
+fn without_cargo_components_can_be_run_but_not_packed() {
+    let project = Project::new();
+    let output = project.rune_without_cargo(&["run"]);
+    assert_resolved(&project, &output);
+    assert!(stderr(&output).contains("warning: "), "{}", stderr(&output));
+    assert_fails(&project.rune_without_cargo(&["pack"]), "https://rustup.rs");
+    assert_succeeds(&project.rune_without_cargo(&["pack", "--no-build"]));
+    assert_eq!(project.packed_component(), OUTDATED.as_bytes());
+
+    fs::remove_file(project.path("mods/ui/ui.wasm")).unwrap();
+    let output = project.rune_without_cargo(&["run"]);
+    assert_fails(&output, "https://rustup.rs");
+}

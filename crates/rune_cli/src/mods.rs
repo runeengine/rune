@@ -9,6 +9,17 @@ use semver::VersionReq;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// Whether [`resolve`] builds the mods a project names by `path` and that are written in Rust.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Build {
+    /// Their components are used as they are.
+    Never,
+    /// Without Cargo, components that are there are used as they are, with a warning.
+    IfCargo,
+    /// Not without Cargo either.
+    Always,
+}
+
 /// The mods of the project in `project_dir`: as `rune.lock` pins them, from the project and
 /// the mod store, each fitting the project's Rune requirement.
 ///
@@ -18,8 +29,10 @@ use std::path::{Path, PathBuf};
 /// then written if it changed; a project that cannot be written to (such as an unpacked rpak)
 /// still runs.
 ///
+/// Mods of the project's own are then built, as `build` says; `offline` holds for Cargo too.
+///
 /// [`REGISTRY_ENV`]: scribe::cli::REGISTRY_ENV
-pub fn resolve(project_dir: &Path, offline: bool) -> Result<ModList, String> {
+pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModList, String> {
     let manifest = Manifest::from_project_dir(project_dir).map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
         return Ok(ModList::default());
@@ -67,9 +80,46 @@ pub fn resolve(project_dir: &Path, offline: bool) -> Result<ModList, String> {
         }
         Some(installed.lockfile)
     };
+    if build != Build::Never {
+        build_mods(&manifest, project_dir, offline, build)?;
+    }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
     list(manifest.project.rune.as_ref(), resolved)
+}
+
+/// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
+/// without a `Cargo.toml`. Cargo sees by itself which have changed.
+fn build_mods(
+    manifest: &Manifest,
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+) -> Result<(), String> {
+    let paths = manifest.mods.values().filter_map(|module| module.path());
+    for dir in paths.map(|path| project_dir.join(path)) {
+        if !dir.join("Cargo.toml").is_file() {
+            continue;
+        }
+        let Err(e) = scribe::build_mod(&dir, offline) else {
+            continue;
+        };
+        let is_built = rmod::Manifest::from_mod_dir(&dir)
+            .is_ok_and(|manifest| dir.join(manifest.module.entry).is_file());
+        match e {
+            scribe::Error::NoCargo { .. } if is_built && build == Build::IfCargo => {
+                eprintln!("warning: {e}; using the component that is there, which may be outdated");
+            }
+            scribe::Error::NoCargo { .. } | scribe::Error::Build { .. } if is_built => {
+                return Err(format!(
+                    "{e}\nto use the component that is there, which may be outdated, pass \
+                     --no-build"
+                ));
+            }
+            e => return Err(e.to_string()),
+        }
+    }
+    Ok(())
 }
 
 /// The mod list of `resolved`, the mods of a project with `requirement`, if all of them fit it.

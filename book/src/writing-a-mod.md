@@ -29,12 +29,7 @@ files that are there.
 
 ## Building and running it
 
-```sh
-rune scribe build mods/my_mod
-```
-
-This builds the crate and puts the component where `rmod.toml` says, `mods/my_mod/my_mod.wasm`.
-Then name the mod in the project's `rune.toml`, and run the project:
+Name the mod in the project's `rune.toml`, and run the project:
 
 ```toml
 [mods]
@@ -45,7 +40,15 @@ my_mod = { path = "mods/my_mod" }
 rune run
 ```
 
-`rune run` does not build mods: after a change, build the mod again first.
+`rune run` builds the crate and puts the component where `rmod.toml` says,
+`mods/my_mod/my_mod.wasm`. After a change, just run the project again. `rune pack` builds mods
+too.
+
+With `--no-build`, both use the component that is there. To only build the mod:
+
+```sh
+rune scribe build mods/my_mod
+```
 
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in the
 project's `rune.toml` and in the mod's `rmod.toml` have to agree.

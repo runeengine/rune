@@ -58,6 +58,8 @@ pub enum Error {
     AlreadyExists { path: PathBuf },
     /// The mod in `dir` could not be built.
     Build { dir: PathBuf, reason: String },
+    /// The mod in `dir` could not be built, as there is no Cargo to build it with.
+    NoCargo { dir: PathBuf },
     /// A mod package could not be read or written.
     Package(rmod::Error),
     /// A registry refused a request or could not be reached.
@@ -97,6 +99,12 @@ impl fmt::Display for Error {
             Self::Build { dir, reason } => {
                 write!(f, "could not build the mod in {}: {reason}", dir.display())
             }
+            Self::NoCargo { dir } => write!(
+                f,
+                "could not build the mod in {}: cargo, which comes with Rust \
+                 (https://rustup.rs), was not found",
+                dir.display()
+            ),
             Self::AlreadyStored { name, version } => {
                 write!(f, "`{name}` {version} is already in the store")
             }
