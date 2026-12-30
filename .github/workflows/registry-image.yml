@@ -2,8 +2,8 @@
 # publishes it from main to ghcr.io/runeengine/rmod-registry.
 # Design: docs/design/releasing.md#the-registrys-image.
 #
-# Pull requests only build it when they change how it is built: it takes about 20 minutes,
-# and ci.yml already tests the server.
+# Pull requests only build it when they change how it is built: ci.yml already tests the
+# server. It takes about 6 minutes with the dependencies cached, and 18 when they changed.
 
 name: Registry image
 
@@ -31,6 +31,11 @@ on:
       - .github/scripts/check-registry-image.sh
   # On main, to take fixes of the base image without a change here.
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build the dependencies again, and replace their cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,26 +50,56 @@ defaults:
 
 env:
   IMAGE: ghcr.io/runeengine/rmod-registry
+  # The Dockerfile's layers up to the dependencies, public like the image.
+  CACHE: ghcr.io/runeengine/rmod-registry-cache:latest
 
 jobs:
   build:
     name: Build the registry image
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      cache: ${{ steps.build.outputs.cache }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The source label links the package to this repository.
+      # The source label links the package to this repository. Without a cache to read, such as
+      # before the first is published, everything is built.
       - name: Build
+        id: build
+        env:
+          REBUILD: ${{ inputs.rebuild }}
         run: |
-          docker build --pull --file crates/rmod_registry/Dockerfile \
+          # Docker's own builder cannot export a cache.
+          docker buildx create --name cached --driver docker-container
+          cache=()
+          if [ "$REBUILD" != true ]; then
+            cache=(--cache-from "type=registry,ref=$CACHE")
+          fi
+          docker buildx build --builder cached --progress plain --load --pull "${cache[@]}" \
+            --file crates/rmod_registry/Dockerfile \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.description=Server of the rmod registry, where Rune mods are published" \
             --label "org.opencontainers.image.licenses=MIT OR Apache-2.0" \
-            --tag "$IMAGE:sha-$GITHUB_SHA" .
+            --tag "$IMAGE:sha-$GITHUB_SHA" . 2>&1 | tee "$RUNNER_TEMP/build.txt"
+
+          # Whether the dependencies were built, rather than taken from the cache: only then does
+          # their step have output of cargo's.
+          step=$(sed -n 's/^#\([0-9]*\) \[dependencies .*cargo chef cook.*/\1/p' \
+            "$RUNNER_TEMP/build.txt" | sort -u)
+          if ! [[ "$step" =~ ^[0-9]+$ ]]; then
+            echo "::error::the step that builds the dependencies was not found in the output"
+            exit 1
+          fi
+          if grep -qE "^#$step [0-9.]+ .*Finished " "$RUNNER_TEMP/build.txt"; then
+            echo "The dependencies were built." >> "$GITHUB_STEP_SUMMARY"
+            echo "cache=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The dependencies were cached." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Check that it runs
         run: bash .github/scripts/check-registry-image.sh "$IMAGE:sha-$GITHUB_SHA"
@@ -78,6 +113,24 @@ jobs:
           path: ${{ runner.temp }}/image.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+      # Built already, by the same builder: this only writes the layers.
+      - name: Export the cache
+        if: steps.build.outputs.cache == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          docker buildx build --builder cached --progress plain \
+            --file crates/rmod_registry/Dockerfile --target dependencies --output type=cacheonly \
+            --cache-to "type=local,dest=$RUNNER_TEMP/cache,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd" .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.cache == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: registry-cache
+          path: ${{ runner.temp }}/cache
+          if-no-files-found: error
+          retention-days: 1
+          # Compressed already.
+          compression-level: 0
 
   # A job of its own, so that no build script runs where the package can be written.
   publish:
@@ -112,3 +165,30 @@ jobs:
       - name: Sign out
         if: always()
         run: docker logout ghcr.io
+
+  # Only copies files, for the same reason. Apart from the image, which does not need it.
+  publish-cache:
+    name: Publish the cache of dependencies
+    needs: build
+    if: needs.build.outputs.cache == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: registry-cache
+          path: cache
+
+      - name: Sign in to ghcr.io
+        run: skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+        env:
+          TOKEN: ${{ github.token }}
+
+      - name: Push
+        run: skopeo copy --preserve-digests oci:cache "docker://$CACHE"
+
+      - name: Sign out
+        if: always()
+        run: skopeo logout ghcr.io
