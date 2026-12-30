@@ -4,16 +4,16 @@ Client for the [rmod registry](https://github.com/runeengine/rune/tree/main/crat
 [`rmod_api`](https://github.com/runeengine/rune/tree/main/crates/rmod_api).
 
 Used by [scribe](https://github.com/runeengine/rune/tree/main/crates/scribe) to read the index and download mods while installing the mods a
-`rune.toml` declares, and to search, publish, yank and manage owners.
+`rune.toml` declares, and to search, publish, yank and manage scopes.
 
 ```rust
 use rmod_client::Client;
 
 let client = Client::new("https://mods.example.com").with_token(token);
 let published = client.publish(&archive)?;
-if let Some(index) = client.index("physics")? {
+if let Some(index) = client.index("@alice/physics")? {
     let newest = index.versions.last().unwrap();
-    let archive = client.download("physics", &newest.version, &newest.checksum)?;
+    let archive = client.download("@alice/physics", &newest.version, &newest.checksum)?;
 }
 ```
 
@@ -22,7 +22,7 @@ if let Some(index) = client.index("physics")? {
 - Downloads are checked against the archive checksum the index lists. The content hash,
   which identifies the mod, is checked by the caller once it unpacks the archive.
 - Errors the registry answers carry its `ErrorBody`; `Error::code` gives the code to act on.
-  A missing mod is `Ok(None)` from `index`, `details` and `owners`.
+  A missing mod is `Ok(None)` from `index` and `details`, as is a missing scope from `scope`.
 
 ## Status
 

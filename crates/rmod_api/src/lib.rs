@@ -4,19 +4,20 @@
 //! All bodies are JSON except archives, which are sent and received as raw bytes
 //! (`application/octet-stream`). Paths are built with the functions in [`paths`].
 //!
-//! | Method   | Path                                         | Body / response                      |
-//! |----------|----------------------------------------------|--------------------------------------|
-//! | `GET`    | `/index/{name}`                              | → [`ModIndex`]                       |
-//! | `GET`    | `/api/v1/mods?q=&page=`                      | → [`SearchResults`]                  |
-//! | `GET`    | `/api/v1/mods/{name}`                        | → [`ModDetails`]                     |
-//! | `PUT`    | `/api/v1/mods`                               | archive → [`Published`]              |
-//! | `GET`    | `/api/v1/mods/{name}/{version}/download`     | → archive                            |
-//! | `PUT`    | `/api/v1/mods/{name}/{version}/yank`         | → [`Success`]                           |
-//! | `PUT`    | `/api/v1/mods/{name}/{version}/unyank`       | → [`Success`]                           |
-//! | `GET`    | `/api/v1/mods/{name}/owners`                 | → [`Owners`]                         |
-//! | `PUT`    | `/api/v1/mods/{name}/owners`                 | [`OwnersChange`] → [`Success`]          |
-//! | `DELETE` | `/api/v1/mods/{name}/owners`                 | [`OwnersChange`] → [`Success`]          |
-//! | `GET`    | `/api/v1/me`                                 | → [`User`]                           |
+//! | Method   | Path                                              | Body / response              |
+//! |----------|---------------------------------------------------|------------------------------|
+//! | `GET`    | `/index/@{scope}/{name}`                          | → [`ModIndex`]               |
+//! | `GET`    | `/api/v1/mods?q=&page=`                           | → [`SearchResults`]          |
+//! | `GET`    | `/api/v1/mods/@{scope}/{name}`                    | → [`ModDetails`]             |
+//! | `PUT`    | `/api/v1/mods`                                    | archive → [`Published`]      |
+//! | `GET`    | `/api/v1/mods/@{scope}/{name}/{version}/download` | → archive                    |
+//! | `PUT`    | `/api/v1/mods/@{scope}/{name}/{version}/yank`     | → [`Success`]                |
+//! | `PUT`    | `/api/v1/mods/@{scope}/{name}/{version}/unyank`   | → [`Success`]                |
+//! | `GET`    | `/api/v1/scopes/{scope}`                          | → [`ScopeDetails`]           |
+//! | `PUT`    | `/api/v1/scopes/{scope}`                          | → [`Success`]                |
+//! | `PUT`    | `/api/v1/scopes/{scope}/members`                  | [`NewMembers`] → [`Success`] |
+//! | `DELETE` | `/api/v1/scopes/{scope}/members`                  | [`Members`] → [`Success`]    |
+//! | `GET`    | `/api/v1/me`                                      | → [`User`]                   |
 //!
 //! Reading needs no authentication. Changes and `/api/v1/me` need an API token, sent as
 //! `Authorization: Bearer <token>`. Failures answer with an [`ErrorBody`].
@@ -61,13 +62,13 @@ pub struct IndexVersion {
     pub yanked: bool,
 }
 
-/// A mod's page: its description, owners and versions.
+/// A mod's page: its description and versions. Who may publish it is up to its scope: see
+/// [`ScopeDetails`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModDetails {
     pub name: String,
     /// Description of the newest version that is not yanked.
     pub description: Option<String>,
-    pub owners: Vec<User>,
     /// Newest first.
     pub versions: Vec<VersionDetails>,
 }
@@ -135,16 +136,46 @@ pub struct Published {
     pub content_hash: ContentHash,
 }
 
-/// The owners of a mod, who may publish new versions, yank them and change owners.
+/// A scope that mods are named in, and who is in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Owners {
-    pub users: Vec<User>,
+pub struct ScopeDetails {
+    /// Without its `@`.
+    pub name: String,
+    pub members: Vec<Member>,
 }
 
-/// Owners to add or remove, by login. Nothing changes if there is no account with one of
-/// them, or if the mod would be left without owners.
+/// An account in a scope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OwnersChange {
+pub struct Member {
+    pub login: String,
+    pub role: Role,
+}
+
+/// What a member of a scope may do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Publish and yank the mods of the scope.
+    #[default]
+    Member,
+    /// That, and add and remove members.
+    Admin,
+}
+
+/// Accounts to add to a scope, by login. Those who are in it already become admins if that is
+/// the `role`, and keep theirs otherwise. Nothing changes if there is no account with one of the
+/// logins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewMembers {
+    pub logins: Vec<String>,
+    #[serde(default)]
+    pub role: Role,
+}
+
+/// Accounts to remove from a scope, by login. Nothing changes if there is no account with one of
+/// them, or if the scope would be left without an admin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Members {
     pub logins: Vec<String>,
 }
 
@@ -179,9 +210,9 @@ pub enum ErrorCode {
     BadRequest,
     /// No valid API token was sent.
     Unauthorized,
-    /// The token does not allow this, or its user does not own the mod.
+    /// The token does not allow this, or its user is not in the scope or not an admin of it.
     Forbidden,
-    /// The mod or version does not exist.
+    /// The mod, version or scope does not exist.
     NotFound,
     /// The archive or its `rmod.toml` is invalid.
     InvalidPackage,
@@ -189,7 +220,7 @@ pub enum ErrorCode {
     TooLarge,
     /// This version is already published; versions are never replaced.
     VersionExists,
-    /// The name is taken by another mod, or too close to one.
+    /// The name is taken by another mod or too close to one, or, for a scope, taken or reserved.
     NameTaken,
     /// The registry failed; retrying may help.
     Internal,
@@ -215,7 +246,7 @@ mod tests {
         let checksum = Checksum::of(b"physics");
         let content_hash = ContentHash::of_files([("rmod.toml", &b"physics"[..])]);
         let index = ModIndex {
-            name: "physics".into(),
+            name: "@alice/physics".into(),
             versions: vec![
                 IndexVersion {
                     version: Version::new(1, 0, 0),
@@ -227,7 +258,8 @@ mod tests {
                 },
                 IndexVersion {
                     version: Version::new(1, 2, 0),
-                    dependencies: [("math".to_owned(), VersionReq::parse("^0.3").unwrap())].into(),
+                    dependencies: [("@alice/math".to_owned(), VersionReq::parse("^0.3").unwrap())]
+                        .into(),
                     rune: Some(VersionReq::parse("0.0.1").unwrap()),
                     checksum,
                     content_hash,
@@ -239,7 +271,7 @@ mod tests {
         assert_eq!(
             value,
             json!({
-                "name": "physics",
+                "name": "@alice/physics",
                 "versions": [
                     {
                         "version": "1.0.0",
@@ -249,7 +281,7 @@ mod tests {
                     },
                     {
                         "version": "1.2.0",
-                        "dependencies": { "math": "^0.3" },
+                        "dependencies": { "@alice/math": "^0.3" },
                         "rune": "^0.0.1",
                         "checksum": checksum.to_string(),
                         "content_hash": content_hash.to_string(),
@@ -259,6 +291,20 @@ mod tests {
             })
         );
         assert_eq!(serde_json::from_value::<ModIndex>(value).unwrap(), index);
+    }
+
+    #[test]
+    fn members_are_added_as_members_by_default() {
+        let new: NewMembers = serde_json::from_value(json!({ "logins": ["bob"] })).unwrap();
+        assert_eq!(new.role, Role::Member);
+        let admin = Member {
+            login: "alice".into(),
+            role: Role::Admin,
+        };
+        assert_eq!(
+            serde_json::to_value(admin).unwrap(),
+            json!({ "login": "alice", "role": "admin" })
+        );
     }
 
     #[test]

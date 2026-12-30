@@ -16,6 +16,7 @@ async fn get(path: &str) -> (StatusCode, Option<String>, String) {
     let app = router(Arc::new(Registry {
         accounts: MemoryAccountStore::default(),
         web,
+        reserved_names: Default::default(),
     }));
     let request = Request::get(path).body(Body::empty()).unwrap();
     let response = app.oneshot(request).await.unwrap();

@@ -8,19 +8,20 @@
 //! use rmod_client::Client;
 //!
 //! let client = Client::new("https://mods.example.com");
-//! if let Some(index) = client.index("physics")? {
+//! if let Some(index) = client.index("@alice/physics")? {
 //!     let newest = index.versions.last().unwrap();
-//!     let archive = client.download("physics", &newest.version, &newest.checksum)?;
+//!     let archive = client.download("@alice/physics", &newest.version, &newest.checksum)?;
 //! }
 //! # Ok::<(), rmod_client::Error>(())
 //! ```
 
 use rmod::Checksum;
 use rmod_api::{
-    ErrorBody, ErrorCode, ModDetails, ModIndex, Owners, OwnersChange, Published, SearchQuery,
-    SearchResults, Success, User, paths,
+    ErrorBody, ErrorCode, Members, ModDetails, ModIndex, NewMembers, Published, Role, ScopeDetails,
+    SearchQuery, SearchResults, Success, User, paths,
 };
 use semver::Version;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::time::Duration;
@@ -91,10 +92,10 @@ impl Client {
         parse_json(read_body(response, MAX_JSON_SIZE, &url)?, &url)
     }
 
-    /// The owners of `name`, or `None` if the registry has no such mod.
-    pub fn owners(&self, name: &str) -> Result<Option<Owners>, Error> {
-        check_name(name)?;
-        not_found_as_none(self.get_json(&paths::owners(name)))
+    /// The scope `scope`, without its `@`, or `None` if the registry has no such scope.
+    pub fn scope(&self, scope: &str) -> Result<Option<ScopeDetails>, Error> {
+        check_scope(scope)?;
+        not_found_as_none(self.get_json(&paths::scope(scope)))
     }
 
     /// Downloads the archive of `name` at `version` and checks that it has `checksum`, as
@@ -142,19 +143,34 @@ impl Client {
         self.put_empty(&paths::unyank(name, version))
     }
 
-    /// Makes the accounts with `logins` owners of `name`, besides those it has. Needs a token.
-    pub fn add_owners(&self, name: &str, logins: &[&str]) -> Result<(), Error> {
-        check_name(name)?;
-        let url = self.url(&paths::owners(name));
-        self.change_owners(self.agent.put(&url), &url, logins)
+    /// Creates the scope `scope`, without its `@`, with the token's account as its admin. Needs a
+    /// token.
+    pub fn create_scope(&self, scope: &str) -> Result<(), Error> {
+        check_scope(scope)?;
+        self.put_empty(&paths::scope(scope))
     }
 
-    /// Removes the accounts with `logins` from the owners of `name`, ignoring those that are
-    /// not. The registry refuses to remove the last owners. Needs a token.
-    pub fn remove_owners(&self, name: &str, logins: &[&str]) -> Result<(), Error> {
-        check_name(name)?;
-        let url = self.url(&paths::owners(name));
-        self.change_owners(self.agent.delete(&url).force_send_body(), &url, logins)
+    /// Adds the accounts with `logins` to `scope`, without its `@`. Those who are in it already
+    /// become admins if that is the `role`, and keep theirs otherwise. Needs a token.
+    pub fn add_members(&self, scope: &str, logins: &[&str], role: Role) -> Result<(), Error> {
+        check_scope(scope)?;
+        let url = self.url(&paths::scope_members(scope));
+        let new = NewMembers {
+            logins: owned(logins),
+            role,
+        };
+        self.send_json(self.agent.put(&url), &url, &new)
+    }
+
+    /// Removes the accounts with `logins` from `scope`, without its `@`, ignoring those who are
+    /// not in it. The registry refuses to remove the last admin. Needs a token.
+    pub fn remove_members(&self, scope: &str, logins: &[&str]) -> Result<(), Error> {
+        check_scope(scope)?;
+        let url = self.url(&paths::scope_members(scope));
+        let members = Members {
+            logins: owned(logins),
+        };
+        self.send_json(self.agent.delete(&url).force_send_body(), &url, &members)
     }
 
     /// The account the client's token belongs to: a check that the token works. Needs a
@@ -186,16 +202,13 @@ impl Client {
         parse_json(read_body(response, MAX_JSON_SIZE, &url)?, &url)
     }
 
-    fn change_owners(
+    fn send_json(
         &self,
         request: ureq::RequestBuilder<ureq::typestate::WithBody>,
         url: &str,
-        logins: &[&str],
+        body: &impl Serialize,
     ) -> Result<(), Error> {
-        let change = OwnersChange {
-            logins: logins.iter().map(|&login| login.to_owned()).collect(),
-        };
-        let body = serde_json::to_vec(&change).expect("a list of strings serializes");
+        let body = serde_json::to_vec(body).expect("the types of the API serialize");
         let response = self
             .authorized(request)?
             .header("content-type", "application/json")
@@ -237,8 +250,11 @@ pub enum Error {
     },
     /// The request needs a token, and the client has none.
     NoToken,
-    /// A mod name that cannot exist, refused before making a request.
+    /// The name of a mod that a registry cannot have, refused before making a request. Those in
+    /// registries are in a scope.
     InvalidName(String),
+    /// A scope that cannot exist, refused before making a request.
+    InvalidScope(String),
 }
 
 impl Error {
@@ -268,7 +284,16 @@ impl fmt::Display for Error {
                 "{url}: the archive's checksum is {actual}, but the index lists {expected}"
             ),
             Self::NoToken => f.write_str("this needs an API token"),
-            Self::InvalidName(name) => write!(f, "`{name}` is not a valid mod name"),
+            Self::InvalidName(name) => write!(
+                f,
+                "`{name}` cannot name a mod in a registry; those are in a scope, as in \
+                 `@alice/physics`"
+            ),
+            Self::InvalidScope(scope) => write!(
+                f,
+                "`{scope}` cannot be a scope: scopes have 1 to 39 lowercase letters, digits and \
+                 single `-`"
+            ),
         }
     }
 }
@@ -284,11 +309,23 @@ impl std::error::Error for Error {
 }
 
 fn check_name(name: &str) -> Result<(), Error> {
-    if rmod::is_valid_name(name) {
+    if rmod::is_valid_name(name) && rmod::split_scope(name).0.is_some() {
         Ok(())
     } else {
         Err(Error::InvalidName(name.to_owned()))
     }
+}
+
+fn check_scope(scope: &str) -> Result<(), Error> {
+    if rmod::is_valid_scope(scope) {
+        Ok(())
+    } else {
+        Err(Error::InvalidScope(scope.to_owned()))
+    }
+}
+
+fn owned(logins: &[&str]) -> Vec<String> {
+    logins.iter().map(|&login| login.to_owned()).collect()
 }
 
 fn transport(url: &str) -> impl FnOnce(ureq::Error) -> Error + '_ {

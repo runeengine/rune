@@ -5,6 +5,21 @@
 
 ## Unreleased
 
+### Added
+
+- Scopes, which mods in a registry are named in: `ScopeDetails`, `Member`, `Role`, `NewMembers`,
+  `Members`, `paths::scope` and `paths::scope_members`.
+
+### Changed
+
+- Breaking: the paths of a mod have two segments for its name, `@alice/physics`. In the route
+  patterns, they are `{scope}`, with its `@`, and `{name}`.
+
+### Removed
+
+- Breaking: owners of mods. `Owners`, `OwnersChange`, `ModDetails::owners`, `paths::owners` and
+  `paths::OWNERS_ROUTE` are gone: the members of a scope publish its mods.
+
 ## 0.1.1 - 2026-12-28
 
 ### Changed

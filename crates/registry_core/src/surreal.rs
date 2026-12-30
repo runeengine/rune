@@ -11,13 +11,15 @@
 use crate::StoreError;
 use crate::accounts::{
     AccountStore, ApiToken, Identity, NewToken, ProviderSession, Session, Ticket, TokenId, User,
-    UserId,
+    UserId, scope_exists, scope_is_login,
 };
-use crate::auth::{Grant, Scope, TokenHash};
+use crate::auth::{Grant, Permission, TokenHash};
+use crate::scopes::{Scope, ScopeMember, ScopeRole};
 use jiff::Timestamp;
-use surrealdb::Surreal;
+use sha2::{Digest, Sha256};
 use surrealdb::engine::any::Any;
-use surrealdb::types::{Datetime, SurrealValue};
+use surrealdb::types::{Datetime, QueryError, SurrealValue};
+use surrealdb::{IndexedResults, Surreal};
 
 pub use surrealdb;
 
@@ -40,31 +42,36 @@ pub async fn connect(
 /// A schema change, applied once and recorded in the `_migration` table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Migration {
-    /// Position in its component's list, from 1. Never change or reuse a released one.
+    /// Position in its component's list, from 1. Until the registry is 1.0.0, change the first
+    /// instead of adding others. From then on, never change or reuse a released one.
     pub version: u32,
     pub name: &'static str,
     /// SurrealQL to run, in the same transaction as recording the migration.
     pub sql: &'static str,
 }
 
-/// Migrations of the tables defined by this crate (accounts and tokens).
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "accounts and api tokens",
-        sql: include_str!("surreal/0001_accounts.surql"),
-    },
-    Migration {
-        version: 2,
-        name: "instance id, sessions and tickets",
-        sql: include_str!("surreal/0002_signin.surql"),
-    },
-    Migration {
-        version: 3,
-        name: "sessions of identity providers",
-        sql: include_str!("surreal/0003_provider_sessions.surql"),
-    },
-];
+impl Migration {
+    /// SHA-256 of the SQL, recorded with the migration to tell whether it changed since. Lines
+    /// of comments, blank lines and indentation do not count, as they change nothing in the
+    /// database.
+    fn hash(&self) -> String {
+        let mut hasher = Sha256::new();
+        for line in self.sql.lines().map(str::trim) {
+            if !line.is_empty() && !line.starts_with("--") {
+                hasher.update(line);
+                hasher.update("\n");
+            }
+        }
+        crate::auth::hex(&hasher.finalize())
+    }
+}
+
+/// Migrations of the tables defined by this crate (accounts, tokens, scopes, sessions and tickets).
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "accounts, api tokens, scopes, sessions and tickets",
+    sql: include_str!("surreal/0001_accounts.surql"),
+}];
 
 /// Component name under which [`MIGRATIONS`] are recorded.
 pub const COMPONENT: &str = "registry_core";
@@ -74,15 +81,24 @@ const MIGRATION_TABLE: &str = "
     DEFINE FIELD IF NOT EXISTS component ON _migration TYPE string;
     DEFINE FIELD IF NOT EXISTS version ON _migration TYPE int;
     DEFINE FIELD IF NOT EXISTS name ON _migration TYPE string;
+    DEFINE FIELD IF NOT EXISTS hash ON _migration TYPE option<string>;
     DEFINE FIELD IF NOT EXISTS applied_at ON _migration TYPE datetime;
     DEFINE INDEX IF NOT EXISTS _migration_version ON _migration FIELDS component, version UNIQUE;
 ";
 
+#[derive(Debug, Clone, SurrealValue)]
+struct AppliedRow {
+    version: i64,
+    /// Missing if applied before hashes were recorded.
+    hash: Option<String>,
+}
+
 /// Applies the migrations of `component` that the database does not have yet, in order.
 ///
 /// Each registry runs this crate's [`MIGRATIONS`] under [`COMPONENT`], then its own under
-/// its own component name. Fails if the database has migrations newer than `migrations`,
-/// which means it was last used by a newer registry.
+/// its own component name. Fails, changing nothing, if a migration the database has is not the
+/// one in `migrations` anymore, so that the database has to be made anew, or if it has newer
+/// ones, which means it was last used by a newer registry.
 pub async fn migrate(
     db: &Surreal<Any>,
     component: &str,
@@ -101,16 +117,31 @@ pub async fn migrate(
         .await
         .and_then(|r| r.check())
         .map_err(backend)?;
-    // Taken as a list rather than with `math::max`, which gives a float (-inf) for none.
-    let applied: Vec<i64> = db
-        .query("SELECT VALUE version FROM _migration WHERE component = $component")
+    let applied: Vec<AppliedRow> = db
+        .query("SELECT version, hash FROM _migration WHERE component = $component")
         .bind(("component", component.to_owned()))
         .await
         .and_then(|r| r.check())
         .map_err(backend)?
         .take(0)
         .map_err(backend)?;
-    let applied = applied.into_iter().max().unwrap_or(0);
+    let changed = migrations.iter().find(|migration| {
+        applied.iter().any(|row| {
+            row.version == i64::from(migration.version) && row.hash != Some(migration.hash())
+        })
+    });
+    if let Some(migration) = changed {
+        return Err(StoreError::Backend(
+            format!(
+                "the database was made with another version of the schema: migration {} ({}) of \
+                 `{component}` has changed since. Such changes are not migrated: use a new \
+                 database, or the version of the registry that made this one",
+                migration.version, migration.name
+            )
+            .into(),
+        ));
+    }
+    let applied = applied.iter().map(|row| row.version).max().unwrap_or(0);
     if applied > migrations.len() as i64 {
         return Err(StoreError::Backend(
             format!(
@@ -127,7 +158,7 @@ pub async fn migrate(
             "BEGIN TRANSACTION;
              {}
              CREATE _migration SET component = $component, version = $version, name = $name,
-                 applied_at = time::now() RETURN NONE;
+                 hash = $hash, applied_at = time::now() RETURN NONE;
              COMMIT TRANSACTION;",
             migration.sql
         );
@@ -135,6 +166,7 @@ pub async fn migrate(
             .bind(("component", component.to_owned()))
             .bind(("version", i64::from(migration.version)))
             .bind(("name", migration.name.to_owned()))
+            .bind(("hash", migration.hash()))
             .await
             .and_then(|r| r.check())
             .map_err(|e| {
@@ -164,7 +196,7 @@ impl SurrealAccountStore {
 
 const ACCOUNT_FIELDS: &str = "uid, provider, subject, login, created_at";
 const TOKEN_FIELDS: &str =
-    "uid, user, name, hash, scopes, packages, created_at, expires_at, last_used_at";
+    "uid, user, name, hash, permissions, packages, created_at, expires_at, last_used_at";
 
 #[derive(Debug, Clone, SurrealValue)]
 struct AccountRow {
@@ -195,7 +227,7 @@ struct TokenRow {
     user: String,
     name: String,
     hash: String,
-    scopes: Vec<String>,
+    permissions: Vec<String>,
     packages: Option<Vec<String>>,
     created_at: Datetime,
     expires_at: Option<Datetime>,
@@ -208,10 +240,12 @@ impl TryFrom<TokenRow> for ApiToken {
     fn try_from(row: TokenRow) -> Result<Self, StoreError> {
         let corrupt =
             |what: String| StoreError::Backend(format!("token `{}`: {what}", row.uid).into());
-        let scopes = row
-            .scopes
+        let permissions = row
+            .permissions
             .iter()
-            .map(|s| parse_scope(s).ok_or_else(|| corrupt(format!("unknown scope `{s}`"))))
+            .map(|p| {
+                parse_permission(p).ok_or_else(|| corrupt(format!("unknown permission `{p}`")))
+            })
             .collect::<Result<_, _>>()?;
         let hash = row.hash.parse().map_err(corrupt)?;
         Ok(ApiToken {
@@ -220,7 +254,7 @@ impl TryFrom<TokenRow> for ApiToken {
             name: row.name,
             hash,
             grant: Grant {
-                scopes,
+                permissions,
                 packages: row.packages.map(|p| p.into_iter().collect()),
             },
             created_at: from_datetime(&row.created_at),
@@ -255,6 +289,11 @@ impl AccountStore for SurrealAccountStore {
         if self.user_by_login(&login).await?.is_some() {
             return Err(StoreError::Conflict(format!("login `{login}` is taken")));
         }
+        if self.scope(&login).await?.is_some() {
+            return Err(StoreError::Conflict(format!(
+                "login `{login}` is taken by the scope `@{login}`"
+            )));
+        }
         let row = AccountRow {
             uid: new_uid(),
             provider: identity.provider,
@@ -262,13 +301,19 @@ impl AccountStore for SurrealAccountStore {
             login,
             created_at: to_datetime(now),
         };
-        // The unique indexes catch a concurrent sign-in of the same identity or login.
+        // The unique indexes catch a concurrent sign-in of the same identity or login, and a
+        // scope made at the same time with the login as its name.
         self.db
-            .query("CREATE account CONTENT $row RETURN NONE")
+            .query(
+                "BEGIN TRANSACTION;
+                 CREATE claimed_name SET name = $row.login RETURN NONE;
+                 CREATE account CONTENT $row RETURN NONE;
+                 COMMIT TRANSACTION;",
+            )
             .bind(("row", row.clone()))
             .await
-            .and_then(|r| r.check())
-            .map_err(write_error)?;
+            .map_err(write_error)
+            .and_then(check_transaction)?;
         Ok(row.into())
     }
 
@@ -322,11 +367,11 @@ impl AccountStore for SurrealAccountStore {
             user: token.user.0,
             name: token.name,
             hash: token.hash.to_string(),
-            scopes: token
+            permissions: token
                 .grant
-                .scopes
+                .permissions
                 .iter()
-                .map(|s| scope_name(*s).to_owned())
+                .map(|p| permission_name(*p).to_owned())
                 .collect(),
             packages: token.grant.packages.map(|p| p.into_iter().collect()),
             created_at: to_datetime(token.created_at),
@@ -511,6 +556,114 @@ impl AccountStore for SurrealAccountStore {
         let ticket: Option<Ticket> = rows.into_iter().next().map(TryInto::try_into).transpose()?;
         Ok(ticket.filter(|t| t.expires_at > now))
     }
+
+    async fn scope(&self, name: &str) -> Result<Option<Scope>, StoreError> {
+        let row: Option<ScopeRow> = self
+            .db
+            .query("SELECT name, members, admins, created_at FROM package_scope WHERE name = $name")
+            .bind(("name", name.to_owned()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(row.map(Into::into))
+    }
+
+    async fn create_scope(
+        &self,
+        name: &str,
+        creator: &UserId,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        if self.scope(name).await?.is_some() {
+            return Err(scope_exists(name));
+        }
+        // An account's login is claimed already.
+        let claim = match self.user_by_login(name).await? {
+            Some(user) if user.id != *creator => return Err(scope_is_login(name)),
+            Some(_) => "",
+            None => "CREATE claimed_name SET name = $row.name RETURN NONE;",
+        };
+        let row = ScopeRow {
+            name: name.to_owned(),
+            members: vec![creator.0.clone()],
+            admins: vec![creator.0.clone()],
+            created_at: to_datetime(now),
+        };
+        // The unique indexes catch a scope or an account made with the name at the same time.
+        self.db
+            .query(format!(
+                "BEGIN TRANSACTION;
+                 {claim}
+                 CREATE package_scope CONTENT $row RETURN NONE;
+                 COMMIT TRANSACTION;"
+            ))
+            .bind(("row", row))
+            .await
+            .map_err(write_error)
+            .and_then(check_transaction)?;
+        Ok(())
+    }
+
+    async fn add_scope_members(
+        &self,
+        name: &str,
+        users: &[UserId],
+        role: ScopeRole,
+    ) -> Result<bool, StoreError> {
+        let admins = match role {
+            ScopeRole::Member => "",
+            ScopeRole::Admin => ", admins = array::union(admins, $users)",
+        };
+        self.change_scope(
+            &format!(
+                "UPDATE package_scope SET members = array::union(members, $users){admins}
+                 WHERE name = $name RETURN VALUE name"
+            ),
+            name,
+            users,
+        )
+        .await
+    }
+
+    async fn remove_scope_members(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
+        self.change_scope(
+            "UPDATE package_scope SET members = array::complement(members, $users),
+                 admins = array::complement(admins, $users)
+             WHERE name = $name AND array::len(array::complement(admins, $users)) > 0
+             RETURN VALUE name",
+            name,
+            users,
+        )
+        .await
+    }
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct ScopeRow {
+    name: String,
+    members: Vec<String>,
+    /// Those of `members` who are admins.
+    admins: Vec<String>,
+    created_at: Datetime,
+}
+
+impl From<ScopeRow> for Scope {
+    fn from(row: ScopeRow) -> Self {
+        let role = |user: &String| match row.admins.contains(user) {
+            true => ScopeRole::Admin,
+            false => ScopeRole::Member,
+        };
+        let members = row.members.iter().map(|user| ScopeMember {
+            user: UserId(user.clone()),
+            role: role(user),
+        });
+        Scope {
+            members: members.collect(),
+            name: row.name,
+        }
+    }
 }
 
 #[derive(Debug, Clone, SurrealValue)]
@@ -568,6 +721,28 @@ impl TryFrom<TicketRow> for Ticket {
 }
 
 impl SurrealAccountStore {
+    /// Runs `query`, which changes the scope `$name` by `$users` and returns the names of the
+    /// scopes it changed. Returns whether there was one.
+    async fn change_scope(
+        &self,
+        query: &str,
+        name: &str,
+        users: &[UserId],
+    ) -> Result<bool, StoreError> {
+        let users: Vec<String> = users.iter().map(|user| user.0.clone()).collect();
+        let changed: Vec<String> = self
+            .db
+            .query(query)
+            .bind(("name", name.to_owned()))
+            .bind(("users", users))
+            .await
+            .and_then(|r| r.check())
+            .map_err(write_error)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(!changed.is_empty())
+    }
+
     async fn find_account(&self, field: &str, value: String) -> Result<Option<User>, StoreError> {
         let row: Option<AccountRow> = self
             .db
@@ -589,13 +764,30 @@ pub fn backend(error: surrealdb::Error) -> StoreError {
     StoreError::Backend(Box::new(error))
 }
 
-/// Like [`backend`], but a unique index violation (such as a concurrent write of the same
-/// unique value) is a conflict.
+/// Like [`backend`], but a unique index violation (such as an earlier write of the same unique
+/// value) is a conflict, and so is a write of the same record at the same time.
 pub fn write_error(error: surrealdb::Error) -> StoreError {
     if error.is_already_exists() {
         StoreError::Conflict(error.message().to_owned())
+    } else if matches!(error.query_details(), Some(QueryError::TransactionConflict)) {
+        StoreError::Conflict("someone else changed this at the same time; try again".to_owned())
     } else {
         backend(error)
+    }
+}
+
+/// Checks the response to a query that is one transaction, with errors as [`write_error`] gives
+/// them. When a statement fails, the others and the commit fail for that reason: a unique value
+/// that exists already is looked for first, then anything that says more than "not executed".
+fn check_transaction(mut response: IndexedResults) -> Result<(), StoreError> {
+    let says_little = |e: &surrealdb::Error| {
+        let not_executed = matches!(e.query_details(), Some(QueryError::NotExecuted));
+        (!e.is_already_exists(), not_executed)
+    };
+    let errors = response.take_errors().into_values();
+    match errors.min_by_key(says_little) {
+        Some(error) => Err(write_error(error)),
+        None => Ok(()),
     }
 }
 
@@ -606,24 +798,24 @@ pub fn new_uid() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn scope_name(scope: Scope) -> &'static str {
-    match scope {
-        Scope::PublishNew => "publish_new",
-        Scope::PublishUpdate => "publish_update",
-        Scope::Yank => "yank",
-        Scope::ChangeOwners => "change_owners",
+fn permission_name(permission: Permission) -> &'static str {
+    match permission {
+        Permission::PublishNew => "publish_new",
+        Permission::PublishUpdate => "publish_update",
+        Permission::Yank => "yank",
+        Permission::ManageScopes => "manage_scopes",
     }
 }
 
-fn parse_scope(name: &str) -> Option<Scope> {
+fn parse_permission(name: &str) -> Option<Permission> {
     [
-        Scope::PublishNew,
-        Scope::PublishUpdate,
-        Scope::Yank,
-        Scope::ChangeOwners,
+        Permission::PublishNew,
+        Permission::PublishUpdate,
+        Permission::Yank,
+        Permission::ManageScopes,
     ]
     .into_iter()
-    .find(|scope| scope_name(*scope) == name)
+    .find(|permission| permission_name(*permission) == name)
 }
 
 /// A timestamp as a SurrealDB datetime.
@@ -688,6 +880,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn databases_of_changed_migrations_are_refused() {
+        let migration = |sql| Migration {
+            version: 1,
+            name: "first",
+            sql,
+        };
+        const SQL: &str = "-- Things.\nDEFINE TABLE thing SCHEMAFULL;\n";
+        let db = connect("mem://", "test", "test").await.unwrap();
+        migrate(&db, "test", &[migration(SQL)]).await.unwrap();
+
+        // Comments and layout change nothing in the database.
+        let same = "-- Other words.\r\n\r\n  DEFINE TABLE thing SCHEMAFULL;";
+        migrate(&db, "test", &[migration(same)]).await.unwrap();
+
+        let refused = async |sql| {
+            let err = migrate(&db, "test", &[migration(sql)]).await.unwrap_err();
+            assert!(err.to_string().contains("use a new database"), "{err}");
+        };
+        refused("DEFINE TABLE thing SCHEMALESS;").await;
+        migrate(&db, "test", &[migration(SQL)]).await.unwrap();
+
+        // As applied before hashes were recorded, with others that no longer exist.
+        db.query(
+            "UPDATE _migration UNSET hash;
+             CREATE _migration SET component = 'test', version = 2, name = 'second',
+                 applied_at = time::now();",
+        )
+        .await
+        .and_then(|r| r.check())
+        .unwrap();
+        refused(SQL).await;
+    }
+
+    #[tokio::test]
     async fn failed_migrations_are_not_recorded() {
         let db = connect("mem://", "test", "test").await.unwrap();
         const BROKEN: &[Migration] = &[Migration {
@@ -726,38 +952,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn local_accounts_move_to_the_instance_provider() {
-        let db = connect("mem://", "test", "test").await.unwrap();
-        migrate(&db, COMPONENT, &MIGRATIONS[..1]).await.unwrap();
-        let store = SurrealAccountStore::new(db.clone());
-        let local = Identity {
-            provider: "local".into(),
-            subject: "alice".into(),
-        };
-        store.sign_in(local, "alice".into(), now()).await.unwrap();
-        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
-        let alice = store.user_by_login("alice").await.unwrap().unwrap();
-        let instance = store.instance_id().await.unwrap();
-        assert_eq!(alice.identity.provider, Identity::local_provider(&instance));
+    async fn scopes() {
+        crate::accounts::exercise_scopes(&store().await).await;
     }
 
     #[tokio::test]
-    async fn sessions_from_before_provider_sessions_are_kept() {
-        let db = connect("mem://", "test", "test").await.unwrap();
-        migrate(&db, COMPONENT, &MIGRATIONS[..2]).await.unwrap();
-        let hash = TokenHash::of("old session");
-        db.query(
-            "CREATE web_session SET hash = $hash, user = 'u', created_at = time::now(),
-                 expires_at = time::now() + 1h",
-        )
-        .bind(("hash", hash.to_string()))
-        .await
-        .and_then(|r| r.check())
-        .unwrap();
-        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
-        let store = SurrealAccountStore::new(db);
-        let session = store.session(&hash, Timestamp::now()).await.unwrap();
-        assert_eq!(session.unwrap().provider_session, None);
+    async fn names_made_at_the_same_time_are_not_shared() {
+        let store = store().await;
+        let alice = store.sign_in(github("1"), "alice".into(), now()).await;
+        let alice = alice.unwrap().id;
+        for n in 0..10 {
+            let name = format!("acme-{n}");
+            let subject = format!("other-{n}");
+            let (account, scope) = tokio::join!(
+                store.sign_in(github(&subject), name.clone(), now()),
+                store.create_scope(&name, &alice, now()),
+            );
+            assert!(account.is_err() || scope.is_err(), "{name}");
+        }
+
+        // As when either is made after the other looked for it: a conflict, not a failure.
+        let claimed = "CREATE claimed_name SET name = 'late'";
+        store.db.query(claimed).await.unwrap().check().unwrap();
+        let account = store.sign_in(github("late"), "late".into(), now()).await;
+        assert!(matches!(account, Err(StoreError::Conflict(_))));
+        assert_eq!(store.user_by_login("late").await.unwrap(), None);
+        let scope = store.create_scope("late", &alice, now()).await;
+        assert!(matches!(scope, Err(StoreError::Conflict(_))));
+        assert_eq!(store.scope("late").await.unwrap(), None);
+        // Here it is the second statement of the transaction that fails.
+        let accounts = tokio::join!(
+            store.sign_in(github("same"), "one".into(), now()),
+            store.sign_in(github("same"), "two".into(), now()),
+        );
+        for account in [accounts.0, accounts.1] {
+            assert!(
+                matches!(account, Ok(_) | Err(StoreError::Conflict(_))),
+                "{account:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -770,7 +1003,7 @@ mod tests {
             .unwrap();
 
         let grant = Grant {
-            scopes: [Scope::PublishUpdate, Scope::Yank].into(),
+            permissions: [Permission::PublishUpdate, Permission::Yank].into(),
             packages: Some(["ui".to_owned()].into()),
         };
         let (token, secret) = issue_token(&store, &user.id, "laptop".into(), grant, now, None)

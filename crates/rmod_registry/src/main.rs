@@ -11,10 +11,13 @@
 //! Every option can also be set by environment variable (`RMOD_REGISTRY_*`).
 
 use clap::{Args, Parser, Subcommand};
-use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider, is_valid_login};
+use registry_core::scopes::is_valid_name;
+use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider};
 use registry_core::surreal::{SurrealAccountStore, connect};
 use registry_core::web::WebConfig;
-use registry_core::{AccountStore, FsBlobStore, Grant, Identity, TokenId, User, issue_token};
+use registry_core::{
+    AccountStore, FsBlobStore, Grant, Identity, ReservedNames, TokenId, User, issue_token,
+};
 use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -51,6 +54,8 @@ enum Command {
         #[arg(long, env = "RMOD_REGISTRY_MAX_UPLOAD", default_value_t = 64 * 1024 * 1024)]
         max_upload: usize,
         #[command(flatten)]
+        names: NameArgs,
+        #[command(flatten)]
         signin: Box<SignInArgs>,
     },
     /// Manage accounts' API tokens
@@ -67,6 +72,8 @@ enum TokenCommand {
     Create {
         #[command(flatten)]
         db: DbArgs,
+        #[command(flatten)]
+        names: NameArgs,
         /// Login of the account
         #[arg(long)]
         login: String,
@@ -209,6 +216,19 @@ impl SignInArgs {
 }
 
 #[derive(Debug, Args)]
+struct NameArgs {
+    /// Names that no account or scope can be made with, separated by commas, besides those of
+    /// Rune's own products
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_RESERVED_NAMES",
+        value_name = "NAMES",
+        default_value_t
+    )]
+    reserved_names: ReservedNames,
+}
+
+#[derive(Debug, Args)]
 struct DbArgs {
     /// Database endpoint: `surrealkv://<dir>` (embedded), `ws://<host>` (SurrealDB server)
     /// or `mem://` (in memory, lost on exit)
@@ -318,6 +338,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             listen,
             storage,
             max_upload,
+            names,
             signin,
         } => {
             // Before anything slow, so that a signal received while starting is not lost.
@@ -325,16 +346,13 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             let web = signin.web_config(listen).await?;
             let db = open(&db).await?;
             let blobs = FsBlobStore::new(storage);
-            let filled = surreal::backfill_content_hashes(&db, &blobs).await?;
-            if filled > 0 {
-                tracing::info!("computed the content hash of {filled} published versions");
-            }
             let mut registry = Registry::new(
                 SurrealAccountStore::new(db.clone()),
                 SurrealPackageStore::new(db),
                 blobs,
             );
             registry.max_upload = max_upload;
+            registry.reserved_names = names.reserved_names;
             let listener = tokio::net::TcpListener::bind(listen).await?;
             // Not `listen`, whose port may be 0 for any free one.
             tracing::info!(
@@ -361,15 +379,31 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             Ok(())
         }
         Command::Token {
-            command: TokenCommand::Create { db, login, name },
+            command:
+                TokenCommand::Create {
+                    db,
+                    names,
+                    login,
+                    name,
+                },
         } => {
-            if !is_valid_login(&login) {
+            if !is_valid_name(&login) {
                 return Err(format!(
                     "login `{login}` must be 1 to 39 lowercase letters, digits and `-`"
                 )
                 .into());
             }
             let accounts = SurrealAccountStore::new(open(&db).await?);
+            // An account made before the name was reserved can still get tokens.
+            if names.reserved_names.contains(&login)
+                && accounts.user_by_login(&login).await?.is_none()
+            {
+                return Err(format!(
+                    "the login `{login}` is reserved; `--reserved-names` sets which are, but for \
+                     those of Rune's own products"
+                )
+                .into());
+            }
             let now = jiff::Timestamp::now();
             // An account of this registry alone, which no identity provider vouches for.
             let identity = Identity {

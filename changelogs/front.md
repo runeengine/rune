@@ -21,7 +21,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   directory. Published and packed, it has the version itself.
 - Mods can have a scope in their name, as in `@alice/physics`. `rune.toml` calls them by an alias:
   `physics = "@alice/physics@1.2"`. `[dependencies]` in `rmod.toml` is written the same way. Earlier
-  versions of `rune` cannot read either. Registries do not take such mods yet.
+  versions of `rune` cannot read either.
+- `rune scribe scope create`, `list`, `add` and `remove`, for the scopes that mods in a registry are
+  named in, and who publishes the mods in them.
 - A mod given by `path` can have another name in its `rmod.toml` than in `rune.toml`.
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
@@ -34,8 +36,14 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   runtime, which no release has yet.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
+### Changed
+
+- Registries only have mods in scopes. One with a bare name, as in `physics = "1.2"`, is only looked
+  for in the mod store.
+
 ### Removed
 
+- `rune scribe owner`: the members of a scope publish its mods.
 - Archives for macOS, for now: build `rune` from source there.
 
 ## 0.1.3 - 2026-12-28

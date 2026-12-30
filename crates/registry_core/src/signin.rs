@@ -21,6 +21,7 @@ pub use oidc::OidcProvider;
 pub use workos::WorkOsProvider;
 
 use crate::accounts::Identity;
+use crate::scopes::{MAX_NAME_LEN, is_valid_name};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
@@ -80,7 +81,7 @@ pub struct Authorization {
 pub struct SignedIn {
     pub identity: Identity,
     /// A login to offer when the account is created, already valid (see
-    /// [`is_valid_login`]). The person may choose another.
+    /// [`is_valid_name`](crate::scopes::is_valid_name)). The person may choose another.
     pub suggested_login: Option<String>,
     pub email: Option<String>,
     /// The provider's identifier of its own session, if signing out must end it too (see
@@ -112,22 +113,6 @@ impl From<reqwest::Error> for SignInError {
     }
 }
 
-/// Longest login.
-pub const MAX_LOGIN_LEN: usize = 39;
-
-/// Whether `login` can name an account: 1 to 39 lowercase ASCII letters, digits and `-`,
-/// not starting or ending with `-` and without `--`.
-pub fn is_valid_login(login: &str) -> bool {
-    !login.is_empty()
-        && login.len() <= MAX_LOGIN_LEN
-        && login
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && !login.starts_with('-')
-        && !login.ends_with('-')
-        && !login.contains("--")
-}
-
 /// The closest valid login to `name`, such as a provider's user name or the start of an
 /// email address. `None` if nothing is left of it.
 pub fn suggest_login(name: &str) -> Option<String> {
@@ -140,9 +125,9 @@ pub fn suggest_login(name: &str) -> Option<String> {
             login.push('-');
         }
     }
-    login.truncate(MAX_LOGIN_LEN);
+    login.truncate(MAX_NAME_LEN);
     let login = login.trim_matches('-').to_owned();
-    is_valid_login(&login).then_some(login)
+    is_valid_name(&login).then_some(login)
 }
 
 /// A PKCE verifier and its S256 challenge.
@@ -203,22 +188,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logins() {
-        for good in ["a", "alice", "a-b", "0x1", &"a".repeat(39)] {
-            assert!(is_valid_login(good), "{good}");
-        }
-        for bad in [
-            "",
-            "-a",
-            "a-",
-            "a--b",
-            "Alice",
-            "a_b",
-            "a.b",
-            &"a".repeat(40),
-        ] {
-            assert!(!is_valid_login(bad), "{bad}");
-        }
+    fn suggested_logins() {
         assert_eq!(suggest_login("Alice.Smith").as_deref(), Some("alice-smith"));
         assert_eq!(suggest_login("--x__y--").as_deref(), Some("x-y"));
         assert_eq!(suggest_login("\u{65e5}\u{672c}"), None);

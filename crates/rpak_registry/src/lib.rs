@@ -10,8 +10,8 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use maud::html;
-use registry_core::AccountStore;
 use registry_core::web::{WebConfig, WebResult, WebState, page, signed_in_login};
+use registry_core::{AccountStore, ReservedNames};
 use std::sync::Arc;
 
 /// Everything the registry needs to serve requests.
@@ -20,6 +20,8 @@ pub struct Registry<A> {
     pub accounts: A,
     /// The sign-in and account pages: where the registry is and how people sign in.
     pub web: WebConfig,
+    /// Names that nobody can take as a login.
+    pub reserved_names: ReservedNames,
 }
 
 impl<A: AccountStore + 'static> WebState for Registry<A> {
@@ -31,6 +33,10 @@ impl<A: AccountStore + 'static> WebState for Registry<A> {
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn reserved_names(&self) -> &ReservedNames {
+        &self.reserved_names
     }
 }
 

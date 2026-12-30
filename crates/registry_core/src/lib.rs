@@ -1,5 +1,5 @@
 //! Shared building blocks for the rpak and rmod registry servers: accounts and API tokens,
-//! and storage of package archives.
+//! the scopes packages are named in, and storage of package archives.
 //!
 //! Each registry server is self-contained, with its own database and storage, so that it can
 //! be hosted on its own. This crate defines the parts every registry needs as traits
@@ -12,6 +12,7 @@
 
 pub mod accounts;
 pub mod auth;
+pub mod scopes;
 #[cfg(feature = "signin")]
 pub mod signin;
 pub mod storage;
@@ -24,7 +25,8 @@ pub use accounts::{
     AccountStore, ApiToken, Identity, MemoryAccountStore, NewToken, ProviderSession, Session,
     Ticket, TokenId, User, UserId, authenticate, issue_token,
 };
-pub use auth::{Grant, Scope, TOKEN_PREFIX, TokenHash, TokenSecret, random_secret};
+pub use auth::{Grant, Permission, TOKEN_PREFIX, TokenHash, TokenSecret, random_secret};
+pub use scopes::{ReservedNames, Scope, ScopeMember, ScopeRole};
 pub use storage::{BlobKey, BlobStore, FsBlobStore, InvalidBlobKey, MemoryBlobStore};
 
 use std::fmt;

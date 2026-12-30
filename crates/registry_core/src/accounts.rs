@@ -1,4 +1,4 @@
-//! Registry accounts and their API tokens, and the store that keeps them.
+//! Registry accounts, their API tokens and scopes, and the store that keeps them.
 //!
 //! A registry does not manage passwords: people sign in with an identity provider (WorkOS,
 //! GitHub, or any OpenID Connect provider), and an account is tied to that provider's
@@ -11,6 +11,7 @@
 
 use crate::StoreError;
 use crate::auth::{Grant, TokenHash, TokenSecret};
+use crate::scopes::{Scope, ScopeMember, ScopeRole};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -57,7 +58,7 @@ impl Identity {
 pub struct User {
     pub id: UserId,
     pub identity: Identity,
-    /// Name shown publicly and used to add owners; unique within the registry.
+    /// Name shown publicly and used to add members to scopes; unique within the registry.
     pub login: String,
     pub created_at: Timestamp,
 }
@@ -120,7 +121,7 @@ pub struct NewToken {
     pub expires_at: Option<Timestamp>,
 }
 
-/// Persistence of accounts and tokens.
+/// Persistence of accounts, tokens and scopes.
 ///
 /// Methods return `Send` futures so that they can be awaited from web handlers.
 pub trait AccountStore: Send + Sync {
@@ -132,7 +133,8 @@ pub trait AccountStore: Send + Sync {
     /// existing account keeps its login: logins are chosen in the registry, not taken from
     /// the provider.
     ///
-    /// Fails with [`StoreError::Conflict`] if a new account's `login` is taken.
+    /// Fails with [`StoreError::Conflict`] if a new account's `login` is taken by another or by
+    /// a scope. Whether it is reserved is for the caller to check.
     fn sign_in(
         &self,
         identity: Identity,
@@ -219,6 +221,40 @@ pub trait AccountStore: Send + Sync {
         kind: &str,
         now: Timestamp,
     ) -> impl Future<Output = Result<Option<Ticket>, StoreError>> + Send;
+
+    /// The scope `name`, without its `@`.
+    fn scope(&self, name: &str) -> impl Future<Output = Result<Option<Scope>, StoreError>> + Send;
+
+    /// Creates the scope `name` with `creator` as its admin.
+    ///
+    /// Fails with [`StoreError::Conflict`] if there is one, or if `name` is the login of an
+    /// account other than `creator`. Whether it is reserved is for the caller to check.
+    fn create_scope(
+        &self,
+        name: &str,
+        creator: &UserId,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+
+    /// Adds `users` to the scope `name` with `role`. Those who are in it already become admins
+    /// if that is the `role`, and keep theirs otherwise. Returns whether the scope exists.
+    fn add_scope_members(
+        &self,
+        name: &str,
+        users: &[UserId],
+        role: ScopeRole,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
+
+    /// Removes `users` from the scope `name`, ignoring those who are not in it. Changes
+    /// nothing and returns `false` if no admin would be left, or the scope does not exist.
+    ///
+    /// The check and the change are one step, so that admins removing each other at the same
+    /// time cannot leave none.
+    fn remove_scope_members(
+        &self,
+        name: &str,
+        users: &[UserId],
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
 }
 
 /// Creates a token for `user`. The secret is returned only here: show it to the user once.
@@ -265,6 +301,16 @@ pub async fn authenticate<S: AccountStore>(
     Ok(Some((user, token)))
 }
 
+pub(crate) fn scope_exists(name: &str) -> StoreError {
+    StoreError::Conflict(format!("the scope `@{name}` exists already"))
+}
+
+pub(crate) fn scope_is_login(name: &str) -> StoreError {
+    StoreError::Conflict(format!(
+        "`@{name}` cannot be made: `{name}` is the login of someone else"
+    ))
+}
+
 /// [`AccountStore`] in memory, for tests and trying out a registry.
 #[derive(Debug, Default)]
 pub struct MemoryAccountStore {
@@ -278,6 +324,7 @@ struct MemoryState {
     tokens: Vec<ApiToken>,
     sessions: Vec<Session>,
     tickets: Vec<Ticket>,
+    scopes: Vec<Scope>,
     next_id: u64,
 }
 
@@ -321,6 +368,11 @@ impl AccountStore for MemoryAccountStore {
         }
         if state.users.iter().any(|u| u.login == login) {
             return Err(StoreError::Conflict(format!("login `{login}` is taken")));
+        }
+        if state.scopes.iter().any(|s| s.name == login) {
+            return Err(StoreError::Conflict(format!(
+                "login `{login}` is taken by the scope `@{login}`"
+            )));
         }
         let user = User {
             id: UserId(state.next_id("user-")),
@@ -483,6 +535,77 @@ impl AccountStore for MemoryAccountStore {
         state.tickets.retain(|t| t.expires_at > now);
         Ok(found.filter(|t| t.expires_at > now))
     }
+
+    async fn scope(&self, name: &str) -> Result<Option<Scope>, StoreError> {
+        Ok(self.state().scopes.iter().find(|s| s.name == name).cloned())
+    }
+
+    async fn create_scope(
+        &self,
+        name: &str,
+        creator: &UserId,
+        _now: Timestamp,
+    ) -> Result<(), StoreError> {
+        let mut state = self.state();
+        if state.scopes.iter().any(|s| s.name == name) {
+            return Err(scope_exists(name));
+        }
+        if state
+            .users
+            .iter()
+            .any(|u| u.login == name && u.id != *creator)
+        {
+            return Err(scope_is_login(name));
+        }
+        state.scopes.push(Scope {
+            name: name.to_owned(),
+            members: vec![ScopeMember {
+                user: creator.clone(),
+                role: ScopeRole::Admin,
+            }],
+        });
+        Ok(())
+    }
+
+    async fn add_scope_members(
+        &self,
+        name: &str,
+        users: &[UserId],
+        role: ScopeRole,
+    ) -> Result<bool, StoreError> {
+        let mut state = self.state();
+        let Some(scope) = state.scopes.iter_mut().find(|s| s.name == name) else {
+            return Ok(false);
+        };
+        for user in users {
+            match scope.members.iter_mut().find(|m| m.user == *user) {
+                Some(member) if role == ScopeRole::Admin => member.role = role,
+                Some(_) => {}
+                None => scope.members.push(ScopeMember {
+                    user: user.clone(),
+                    role,
+                }),
+            }
+        }
+        Ok(true)
+    }
+
+    async fn remove_scope_members(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
+        let mut state = self.state();
+        let Some(scope) = state.scopes.iter_mut().find(|s| s.name == name) else {
+            return Ok(false);
+        };
+        let stays = |m: &ScopeMember| !users.contains(&m.user);
+        if !scope
+            .members
+            .iter()
+            .any(|m| m.role == ScopeRole::Admin && stays(m))
+        {
+            return Ok(false);
+        }
+        scope.members.retain(stays);
+        Ok(true)
+    }
 }
 
 /// Checks the behavior every [`AccountStore`] must have, apart from tokens.
@@ -618,10 +741,102 @@ pub(crate) async fn exercise<S: AccountStore>(store: &S) {
     );
 }
 
+/// Checks how every [`AccountStore`] must keep scopes.
+#[cfg(test)]
+pub(crate) async fn exercise_scopes<S: AccountStore>(store: &S) {
+    let now = Timestamp::now();
+    let sign_in = async |login: &str| {
+        let identity = Identity {
+            provider: "github".into(),
+            subject: format!("id of {login}"),
+        };
+        let user = store.sign_in(identity, login.into(), now).await?;
+        Ok::<_, StoreError>(user.id)
+    };
+    let conflict = |result: Result<(), StoreError>, says: &str| {
+        let error = result.unwrap_err();
+        assert!(matches!(error, StoreError::Conflict(_)), "{error}");
+        assert!(error.to_string().contains(says), "{error}");
+    };
+    let member = |user: &UserId, role| ScopeMember {
+        user: user.clone(),
+        role,
+    };
+    use ScopeRole::{Admin, Member};
+    let members = async |name: &str| store.scope(name).await.unwrap().unwrap().members;
+
+    let alice = sign_in("alice").await.unwrap();
+    let bob = sign_in("bob").await.unwrap();
+    let carol = sign_in("carol").await.unwrap();
+
+    // Scopes are named like nothing else, but for the login of who makes them.
+    assert_eq!(store.scope("alice").await.unwrap(), None);
+    store.create_scope("alice", &alice, now).await.unwrap();
+    let scope = store.scope("alice").await.unwrap().unwrap();
+    assert_eq!(scope.name, "alice");
+    assert_eq!(scope.members, [member(&alice, Admin)]);
+    assert_eq!(scope.role(&alice), Some(Admin));
+    assert_eq!(scope.role(&bob), None);
+    store.create_scope("acme", &alice, now).await.unwrap();
+    for creator in [&alice, &bob] {
+        conflict(store.create_scope("acme", creator, now).await, "exists");
+        conflict(store.create_scope("alice", creator, now).await, "exists");
+    }
+    conflict(store.create_scope("bob", &alice, now).await, "someone else");
+    assert_eq!(store.scope("bob").await.unwrap(), None);
+    conflict(sign_in("acme").await.map(drop), "scope");
+    // Nothing is left of what failed.
+    store.create_scope("bob", &bob, now).await.unwrap();
+
+    // Adding again changes nothing, but for making a member an admin.
+    let added = [bob.clone(), alice.clone(), bob.clone()];
+    assert!(
+        store
+            .add_scope_members("acme", &added, Member)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        members("acme").await,
+        [member(&alice, Admin), member(&bob, Member)]
+    );
+    assert_eq!(members("alice").await, [member(&alice, Admin)]);
+
+    // The last admin stays, whoever else is a member.
+    let only_alice = std::slice::from_ref(&alice);
+    assert!(
+        !store
+            .remove_scope_members("acme", only_alice)
+            .await
+            .unwrap()
+    );
+    assert!(!store.remove_scope_members("acme", &added).await.unwrap());
+    assert_eq!(members("acme").await.len(), 2);
+    let new_admins = [bob.clone(), carol.clone()];
+    assert!(
+        store
+            .add_scope_members("acme", &new_admins, Admin)
+            .await
+            .unwrap()
+    );
+    assert!(store.remove_scope_members("acme", &added).await.unwrap());
+    assert_eq!(members("acme").await, [member(&carol, Admin)]);
+    // Those who are not in it are ignored.
+    assert!(store.remove_scope_members("acme", &added).await.unwrap());
+
+    assert!(
+        !store
+            .add_scope_members("other", &added, Member)
+            .await
+            .unwrap()
+    );
+    assert!(!store.remove_scope_members("other", &added).await.unwrap());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::Scope;
+    use crate::auth::Permission;
     use jiff::ToSpan;
 
     fn github(subject: &str) -> Identity {
@@ -634,6 +849,11 @@ mod tests {
     #[tokio::test]
     async fn accounts_sessions_and_tickets() {
         exercise(&MemoryAccountStore::new()).await;
+    }
+
+    #[tokio::test]
+    async fn scopes() {
+        exercise_scopes(&MemoryAccountStore::new()).await;
     }
 
     #[tokio::test]
@@ -651,7 +871,7 @@ mod tests {
                 .unwrap();
         let (found_user, found_token) = authenticate(&store, &secret, now).await.unwrap().unwrap();
         assert_eq!(found_user, user);
-        assert!(found_token.grant.allows(Scope::Yank, "ui"));
+        assert!(found_token.grant.allows(Permission::Yank, "ui"));
         let listed = store.tokens(&user.id).await.unwrap();
         assert_eq!(listed[0].last_used_at, Some(now));
 

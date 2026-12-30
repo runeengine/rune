@@ -7,6 +7,7 @@
 //! Every option can also be set by environment variable (`RPAK_REGISTRY_*`).
 
 use clap::{Args, Parser, Subcommand};
+use registry_core::ReservedNames;
 use registry_core::signin::WorkOsProvider;
 use registry_core::surreal::{COMPONENT, MIGRATIONS, SurrealAccountStore, connect, migrate};
 use registry_core::web::WebConfig;
@@ -212,6 +213,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
     let registry = Registry {
         accounts: SurrealAccountStore::new(db),
         web,
+        reserved_names: ReservedNames::default(),
     };
     axum::serve(listener, router(Arc::new(registry)))
         .with_graceful_shutdown(async {

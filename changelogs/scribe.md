@@ -15,6 +15,8 @@
 - `Error::AlreadyExists`, `Error::Build` and `Error::NoCargo`.
 - Mods in scopes, such as `@alice/physics`: `install`, `resolve` and the mod store take them.
 - `ResolvedMod::alias`, what the project calls the mod.
+- The commands `scope create`, `scope list`, `scope add` and `scope remove`, as
+  `cli::ScopeCommand`, and `Error::NoScope`.
 
 ### Changed
 
@@ -23,6 +25,12 @@
 - Breaking: `ResolvedMod` has a new field, `alias`. `ResolvedMod::name` is the mod's own name, which
   can have a scope: `alias` is what can name it in the runtime.
 - A mod given by `path` may be called something else in its `rmod.toml` than in `rune.toml`.
+- `install` looks for mods with a bare name only in the store: those in registries are in a scope.
+
+### Removed
+
+- Breaking: the commands `owner list`, `owner add` and `owner remove`, with `cli::OwnerCommand` and
+  `Error::NotPublished`. The members of a scope publish its mods.
 
 ## 0.2.0 - 2026-12-28
 

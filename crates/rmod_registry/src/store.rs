@@ -1,4 +1,5 @@
-//! Persistence of mods: their owners and published versions.
+//! Persistence of mods: their published versions. Who may publish them is up to their scope,
+//! which [`AccountStore`](registry_core::AccountStore) keeps.
 
 use jiff::Timestamp;
 use registry_core::{StoreError, UserId};
@@ -79,17 +80,13 @@ pub struct SearchPage {
 
 /// Persistence of mods. A mod exists once its first version is published.
 pub trait PackageStore: Send + Sync {
-    /// Owners of `name`; empty if the mod does not exist.
-    fn owners(&self, name: &str) -> impl Future<Output = Result<Vec<UserId>, StoreError>> + Send;
-
     /// Versions of `name`, oldest first; empty if the mod does not exist.
     fn versions(
         &self,
         name: &str,
     ) -> impl Future<Output = Result<Vec<VersionRecord>, StoreError>> + Send;
 
-    /// Records a new version. If the mod does not exist yet, it is created with the
-    /// publisher as its owner.
+    /// Records a new version, creating the mod if it does not exist yet.
     fn publish(
         &self,
         record: VersionRecord,
@@ -104,25 +101,6 @@ pub trait PackageStore: Send + Sync {
         offset: u64,
         limit: u64,
     ) -> impl Future<Output = Result<SearchPage, StoreError>> + Send;
-
-    /// Makes `users` owners of `name`, besides those it has. Returns whether the mod exists.
-    fn add_owners(
-        &self,
-        name: &str,
-        users: &[UserId],
-    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
-
-    /// Removes `users` from the owners of `name`, ignoring those that are not. Changes
-    /// nothing and returns `false` if no owner would be left, or the mod does not exist: a
-    /// mod without owners would be anyone's to take.
-    ///
-    /// The check and the change are one step, so that owners removing each other at the same
-    /// time cannot leave none.
-    fn remove_owners(
-        &self,
-        name: &str,
-        users: &[UserId],
-    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
 
     /// Sets whether `name` at `version` is yanked. Returns whether that version exists.
     fn set_yanked(
@@ -153,7 +131,6 @@ pub struct MemoryPackageStore {
 #[derive(Debug)]
 struct MemoryMod {
     name: String,
-    owners: Vec<UserId>,
     versions: Vec<VersionRecord>,
 }
 
@@ -168,15 +145,6 @@ impl MemoryPackageStore {
 }
 
 impl PackageStore for MemoryPackageStore {
-    async fn owners(&self, name: &str) -> Result<Vec<UserId>, StoreError> {
-        Ok(self
-            .mods()
-            .iter()
-            .find(|m| m.name == name)
-            .map(|m| m.owners.clone())
-            .unwrap_or_default())
-    }
-
     async fn versions(&self, name: &str) -> Result<Vec<VersionRecord>, StoreError> {
         let mut versions = self
             .mods()
@@ -212,7 +180,6 @@ impl PackageStore for MemoryPackageStore {
             None => {
                 mods.push(MemoryMod {
                     name: record.name().to_owned(),
-                    owners: vec![record.published_by.clone()],
                     versions: vec![record],
                 });
                 Ok(())
@@ -236,31 +203,6 @@ impl PackageStore for MemoryPackageStore {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .collect();
         Ok(SearchPage { names, total })
-    }
-
-    async fn add_owners(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
-        let mut mods = self.mods();
-        let Some(existing) = mods.iter_mut().find(|m| m.name == name) else {
-            return Ok(false);
-        };
-        for user in users {
-            if !existing.owners.contains(user) {
-                existing.owners.push(user.clone());
-            }
-        }
-        Ok(true)
-    }
-
-    async fn remove_owners(&self, name: &str, users: &[UserId]) -> Result<bool, StoreError> {
-        let mut mods = self.mods();
-        let Some(existing) = mods.iter_mut().find(|m| m.name == name) else {
-            return Ok(false);
-        };
-        if existing.owners.iter().all(|owner| users.contains(owner)) {
-            return Ok(false);
-        }
-        existing.owners.retain(|owner| !users.contains(owner));
-        Ok(true)
     }
 
     async fn set_yanked(
@@ -306,12 +248,10 @@ pub(crate) mod tests {
 
     /// Checks the behavior every [`PackageStore`] must have.
     pub async fn exercise(store: &impl PackageStore) {
-        assert!(store.owners("ui").await.unwrap().is_empty());
         assert!(store.versions("ui").await.unwrap().is_empty());
 
         store.publish(record("ui", "1.1.0", "alice")).await.unwrap();
         store.publish(record("ui", "1.0.0", "alice")).await.unwrap();
-        assert_eq!(store.owners("ui").await.unwrap(), [UserId("alice".into())]);
         let versions: Vec<_> = store
             .versions("ui")
             .await
@@ -365,32 +305,6 @@ pub(crate) mod tests {
         assert_eq!(store.search("ui", 1, 10).await.unwrap(), page(&["ui"], 2));
         assert_eq!(store.search("ui", 0, 1).await.unwrap(), page(&["my_ui"], 2));
         assert_eq!(store.search("nothing", 0, 10).await.unwrap(), page(&[], 0));
-
-        let [alice, bob, carol] = ["alice", "bob", "carol"].map(|id| UserId(id.into()));
-        // Those who already are owners stay so once.
-        let added = [alice.clone(), bob.clone(), bob.clone()];
-        assert!(store.add_owners("ui", &added).await.unwrap());
-        assert_eq!(
-            store.owners("ui").await.unwrap(),
-            [alice.clone(), bob.clone()]
-        );
-        assert_eq!(
-            store.owners("my_ui").await.unwrap(),
-            std::slice::from_ref(&alice)
-        );
-        // The last owners cannot be removed, together or alone.
-        let all = [alice.clone(), bob.clone()];
-        assert!(!store.remove_owners("ui", &all).await.unwrap());
-        assert_eq!(store.owners("ui").await.unwrap(), all);
-        let removed = [alice, carol];
-        assert!(store.remove_owners("ui", &removed).await.unwrap());
-        let bob = [bob];
-        assert_eq!(store.owners("ui").await.unwrap(), bob);
-        assert!(!store.remove_owners("ui", &bob).await.unwrap());
-        assert_eq!(store.owners("ui").await.unwrap(), bob);
-        assert!(!store.add_owners("other", &bob).await.unwrap());
-        assert!(!store.remove_owners("other", &bob).await.unwrap());
-        assert!(store.owners("other").await.unwrap().is_empty());
 
         let v1 = Version::new(1, 0, 0);
         assert!(store.set_yanked("ui", &v1, true).await.unwrap());

@@ -11,7 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use registry_core::signin::{GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider};
 use registry_core::web::{WebConfig, WebState, router};
-use registry_core::{AccountStore, MemoryAccountStore, TokenSecret, authenticate};
+use registry_core::{AccountStore, MemoryAccountStore, ReservedNames, TokenSecret, authenticate};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -91,6 +91,7 @@ async fn oidc_issuer(subject: &'static str) -> String {
 struct TestRegistry {
     accounts: MemoryAccountStore,
     web: WebConfig,
+    reserved: ReservedNames,
 }
 
 impl WebState for TestRegistry {
@@ -102,6 +103,10 @@ impl WebState for TestRegistry {
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn reserved_names(&self) -> &ReservedNames {
+        &self.reserved
     }
 }
 
@@ -202,6 +207,7 @@ async fn sign_up_sign_in_and_manage_tokens() {
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
         web: WebConfig::new("http://registry.test", "test registry").with_provider(provider),
+        reserved: ReservedNames::default(),
     });
     let app = router(registry.clone());
 
@@ -218,17 +224,12 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert!(html.contains("alice@example.com"), "{html}");
     let ticket = hidden_field(&html, "ticket");
 
-    let (response, html) = send(
-        &app,
-        post_req(
-            "/signup",
-            None,
-            &[("ticket", &ticket), ("login", "Not Valid")],
-        ),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(html.contains("not valid"), "{html}");
+    for (login, says) in [("Not Valid", "not valid"), ("admin", "reserved")] {
+        let form = [("ticket", ticket.as_str()), ("login", login)];
+        let (response, html) = send(&app, post_req("/signup", None, &form)).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(html.contains(says), "{html}");
+    }
     let (response, _) = send(
         &app,
         post_req("/signup", None, &[("ticket", &ticket), ("login", "alice")]),
@@ -256,7 +257,7 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert!(html.contains("<strong>alice</strong>"), "{html}");
     let csrf = hidden_field(&html, "csrf");
 
-    // Creating a token shows it once; it authenticates with the chosen scopes.
+    // Creating a token shows it once; it authenticates with the chosen permissions.
     let form = [
         ("csrf", csrf.as_str()),
         ("name", "laptop"),
@@ -271,7 +272,7 @@ async fn sign_up_sign_in_and_manage_tokens() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(token.grant.scopes.len(), 1);
+    assert_eq!(token.grant.permissions.len(), 1);
 
     // Forms without the session's CSRF token are refused.
     let forged = [("csrf", "forged"), ("name", "evil"), ("yank", "on")];
@@ -312,6 +313,7 @@ async fn bad_sign_ins_are_refused() {
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
         web: WebConfig::new("http://registry.test", "test registry").with_provider(provider),
+        reserved: ReservedNames::default(),
     });
     let app = router(registry);
 
@@ -499,6 +501,7 @@ async fn signing_out_ends_the_workos_session() {
     let (url, client) = workos_client("client_default").await;
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
+        reserved: ReservedNames::default(),
         web: WebConfig::new("http://registry.test", "test registry")
             .with_provider(WorkOsProvider::new(client)),
     });

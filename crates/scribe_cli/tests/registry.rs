@@ -96,14 +96,14 @@ fn write_mod(dir: &Path, name: &str, version: &str) {
     std::fs::create_dir_all(dir).unwrap();
     let manifest = format!(
         "[mod]\nname = \"{name}\"\nversion = \"{version}\"\ndescription = \"The {name} mod\"\n\
-         entry = \"{name}.wasm\"\n"
+         entry = \"mod.wasm\"\n"
     );
     std::fs::write(dir.join("rmod.toml"), manifest).unwrap();
-    std::fs::write(dir.join(format!("{name}.wasm")), b"\0asm").unwrap();
+    std::fs::write(dir.join("mod.wasm"), b"\0asm").unwrap();
 }
 
 #[test]
-fn publish_yank_owners_and_search() {
+fn publish_yank_scopes_and_search() {
     let (url, [alice_token, bob_token]) = start_registry();
     let tmp = tempfile::tempdir().unwrap();
     let [alice_home, bob_home, dir] = ["alice", "bob", "ui"].map(|name| tmp.path().join(name));
@@ -116,51 +116,79 @@ fn publish_yank_owners_and_search() {
         home: &bob_home,
         registry: &url,
     };
-    write_mod(&dir, "ui", "1.0.0");
+    write_mod(&dir, "@acme/ui", "1.0.0");
 
     // Changes need a token, and say how to save one; reading does not.
     for args in [
         &["publish", ui][..],
-        &["yank", "ui", "1.0.0"],
-        &["owner", "add", "ui", "bob"],
+        &["yank", "@acme/ui", "1.0.0"],
+        &["scope", "create", "@acme"],
+        &["scope", "add", "@acme", "bob"],
     ] {
         let stderr = alice.fail(args);
         let hint = format!("scribe login --registry {url}");
         assert!(stderr.contains(&hint), "{stderr}");
     }
     assert_eq!(alice.succeed(&["search"]), "");
-    let stderr = alice.fail(&["owner", "list", "ui"]);
-    assert!(stderr.contains("has no mod named `ui`"), "{stderr}");
+    let stderr = alice.fail(&["scope", "list", "@acme"]);
+    assert!(stderr.contains("has no scope named `@acme`"), "{stderr}");
     assert!(!stderr.contains("scribe login"), "{stderr}");
 
     alice.login(&alice_token);
     bob.login(&bob_token);
+
+    // Mods are published in a scope, which has to be made first.
+    write_mod(&dir, "ui", "1.0.0");
+    let stderr = alice.fail(&["publish", ui]);
+    assert!(stderr.contains("`@alice/ui`"), "{stderr}");
+    write_mod(&dir, "@acme/ui", "1.0.0");
+    let stderr = alice.fail(&["publish", ui]);
+    assert!(stderr.contains("`scribe scope create @acme`"), "{stderr}");
+    alice.succeed(&["scope", "create", "@acme"]);
+    let stderr = bob.fail(&["scope", "create", "acme"]);
+    assert!(stderr.contains("exists already"), "{stderr}");
     assert_eq!(
         alice.succeed(&["publish", ui]),
-        format!("Published ui 1.0.0 to {url}\n")
+        format!("Published @acme/ui 1.0.0 to {url}\n")
     );
     let stderr = alice.fail(&["publish", ui]);
     assert!(stderr.contains("already published"), "{stderr}");
 
-    // Owners.
-    write_mod(&dir, "ui", "1.1.0");
+    // Members.
+    write_mod(&dir, "@acme/ui", "1.1.0");
     let stderr = bob.fail(&["publish", ui]);
-    assert!(stderr.contains("not an owner"), "{stderr}");
+    assert!(stderr.contains("not a member"), "{stderr}");
     assert!(!stderr.contains("scribe login"), "{stderr}");
-    alice.succeed(&["owner", "add", "ui", "bob"]);
-    assert_eq!(bob.succeed(&["owner", "list", "ui"]), "alice\nbob\n");
+    alice.succeed(&["scope", "add", "@acme", "bob"]);
+    // The `@` can be left out, since it means something in some shells.
+    assert_eq!(
+        bob.succeed(&["scope", "list", "acme"]),
+        "alice (admin)\nbob\n"
+    );
     bob.succeed(&["publish", ui]);
-    bob.succeed(&["owner", "remove", "ui", "alice"]);
-    assert_eq!(bob.succeed(&["owner", "list", "ui"]), "bob\n");
-    let stderr = bob.fail(&["owner", "remove", "ui", "bob"]);
-    assert!(stderr.contains("must keep an owner"), "{stderr}");
+    let stderr = bob.fail(&["scope", "remove", "@acme", "alice"]);
+    assert!(stderr.contains("not an admin"), "{stderr}");
+    alice.succeed(&["scope", "add", "@acme", "bob", "--admin"]);
+    bob.succeed(&["scope", "remove", "@acme", "alice"]);
+    assert_eq!(bob.succeed(&["scope", "list", "@acme"]), "bob (admin)\n");
+    let stderr = bob.fail(&["scope", "remove", "@acme", "bob"]);
+    assert!(stderr.contains("must keep an admin"), "{stderr}");
 
     // Yanked versions are not the newest found.
-    assert_eq!(bob.succeed(&["search", "U"]), "ui 1.1.0 - The ui mod\n");
-    bob.succeed(&["yank", "ui", "1.1.0"]);
-    assert_eq!(bob.succeed(&["search"]), "ui 1.0.0 - The ui mod\n");
-    bob.succeed(&["yank", "ui", "1.1.0", "--undo"]);
-    assert_eq!(bob.succeed(&["search"]), "ui 1.1.0 - The ui mod\n");
+    assert_eq!(
+        bob.succeed(&["search", "U"]),
+        "@acme/ui 1.1.0 - The @acme/ui mod\n"
+    );
+    bob.succeed(&["yank", "@acme/ui", "1.1.0"]);
+    assert_eq!(
+        bob.succeed(&["search"]),
+        "@acme/ui 1.0.0 - The @acme/ui mod\n"
+    );
+    bob.succeed(&["yank", "@acme/ui", "1.1.0", "--undo"]);
+    assert_eq!(
+        bob.succeed(&["search"]),
+        "@acme/ui 1.1.0 - The @acme/ui mod\n"
+    );
 
     let (success, stdout, stderr) = bob.run(&["search", "nothing"], "");
     assert!(success);

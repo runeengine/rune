@@ -1,9 +1,9 @@
 -- Mods, created with their first version. `canonical` is the name with `-` read as `_`,
--- so that names differing only there cannot both exist.
+-- so that names differing only there cannot both exist. They are published by the members of
+-- their scope, which `registry_core` keeps.
 DEFINE TABLE rmod SCHEMAFULL;
 DEFINE FIELD name ON rmod TYPE string;
 DEFINE FIELD canonical ON rmod TYPE string;
-DEFINE FIELD owners ON rmod TYPE array<string>;
 DEFINE FIELD created_at ON rmod TYPE datetime;
 DEFINE INDEX rmod_name ON rmod FIELDS name UNIQUE;
 DEFINE INDEX rmod_canonical ON rmod FIELDS canonical UNIQUE;
@@ -11,12 +11,15 @@ DEFINE INDEX rmod_canonical ON rmod FIELDS canonical UNIQUE;
 -- Published versions. `version_key` is the version without build metadata, so that
 -- versions differing only there cannot both be published. `manifest` is the version's
 -- rmod.toml as published, from which dependencies and Rune compatibility are read.
+-- `checksum` is that of the archive; `content_hash` is that of the mod's files (rmod.toml and
+-- its entry), which identifies the mod in lockfiles whatever archive carries it.
 DEFINE TABLE rmod_version SCHEMAFULL;
 DEFINE FIELD name ON rmod_version TYPE string;
 DEFINE FIELD version ON rmod_version TYPE string;
 DEFINE FIELD version_key ON rmod_version TYPE string;
 DEFINE FIELD manifest ON rmod_version TYPE string;
 DEFINE FIELD checksum ON rmod_version TYPE string;
+DEFINE FIELD content_hash ON rmod_version TYPE string;
 DEFINE FIELD size ON rmod_version TYPE int;
 DEFINE FIELD yanked ON rmod_version TYPE bool;
 DEFINE FIELD published_at ON rmod_version TYPE datetime;
