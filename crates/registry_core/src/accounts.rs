@@ -83,6 +83,18 @@ pub struct Session {
     pub user: UserId,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
+    /// The provider's own session to end when signing out, if it has one.
+    pub provider_session: Option<ProviderSession>,
+}
+
+/// A session kept by an identity provider besides the registry's, which would sign the
+/// browser straight back in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderSession {
+    /// Name of the provider in this registry's URLs, such as `workos`.
+    pub provider: String,
+    /// The provider's identifier of the session.
+    pub id: String,
 }
 
 /// A short-lived record used once, such as a sign-in in progress, found by the hash of a
@@ -527,8 +539,25 @@ pub(crate) async fn exercise<S: AccountStore>(store: &S) {
         user: alice.id.clone(),
         created_at: now,
         expires_at: now + 1.hour(),
+        provider_session: Some(ProviderSession {
+            provider: "workos".into(),
+            id: "session_1".into(),
+        }),
     };
     store.insert_session(session.clone()).await.unwrap();
+    let without_provider = Session {
+        hash: TokenHash::of("session without a provider's"),
+        provider_session: None,
+        ..session.clone()
+    };
+    store
+        .insert_session(without_provider.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        store.session(&without_provider.hash, now).await.unwrap(),
+        Some(without_provider)
+    );
     assert_eq!(
         store.session(&session.hash, now).await.unwrap(),
         Some(session.clone())

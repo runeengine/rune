@@ -10,7 +10,7 @@
 //! | `GET /account` | the account and its API tokens |
 //! | `POST /account/tokens` | creates a token, shown once |
 //! | `POST /account/tokens/{id}/revoke` | revokes a token |
-//! | `POST /logout` | signs out |
+//! | `POST /logout` | signs out, of the provider too if its sign-in belongs to the registries |
 //!
 //! A signed-in browser holds a session cookie, whose hash is stored as a [`Session`]. Forms
 //! that change something carry a token derived from the cookie, which other sites cannot
@@ -20,7 +20,7 @@
 //! its own router. Its own pages use [`page`], so that every page has the same header and
 //! style; pages are written with [`maud`], which escapes what they show.
 
-use crate::accounts::{AccountStore, Session, Ticket, TokenId, User, issue_token};
+use crate::accounts::{AccountStore, ProviderSession, Session, Ticket, TokenId, User, issue_token};
 use crate::auth::{Grant, Scope, TokenHash, random_secret};
 use crate::signin::{IdentityProvider, SignedIn, is_valid_login};
 use crate::{Identity, StoreError};
@@ -93,6 +93,11 @@ impl WebConfig {
 
     fn redirect_uri(&self, provider: &str) -> String {
         format!("{}/auth/{provider}/callback", self.public_url)
+    }
+
+    /// Where providers send the browser back after signing out.
+    fn home_url(&self) -> String {
+        format!("{}/", self.public_url)
     }
 
     fn secure(&self) -> bool {
@@ -317,10 +322,11 @@ fn csrf_token(secret: &str) -> String {
     TokenHash::from_bytes(digest.into()).to_string()
 }
 
-/// The signed-in account of a request, with its session cookie.
+/// The signed-in account of a request, with what is needed of its session.
 struct SignedInUser {
     user: User,
     csrf: String,
+    provider_session: Option<ProviderSession>,
 }
 
 async fn current_user<S: WebState>(
@@ -340,6 +346,7 @@ async fn current_user<S: WebState>(
     Ok(Some(SignedInUser {
         user,
         csrf: csrf_token(secret),
+        provider_session: session.provider_session,
     }))
 }
 
@@ -371,7 +378,12 @@ fn check_csrf(user: &SignedInUser, sent: &str) -> WebResult<()> {
 }
 
 /// Starts a session for `user` and sends the browser to `return_to`.
-async fn start_session<S: WebState>(state: &S, user: &User, return_to: &str) -> WebResult {
+async fn start_session<S: WebState>(
+    state: &S,
+    user: &User,
+    provider_session: Option<ProviderSession>,
+    return_to: &str,
+) -> WebResult {
     let secret = random_secret();
     let created_at = now();
     let lifetime = state.web().session_lifetime;
@@ -382,6 +394,7 @@ async fn start_session<S: WebState>(state: &S, user: &User, return_to: &str) -> 
             user: user.id.clone(),
             created_at,
             expires_at: created_at + lifetime,
+            provider_session,
         })
         .await?;
     let mut response = Redirect::to(return_to).into_response();
@@ -482,6 +495,7 @@ struct SignupTicket {
     identity: Identity,
     suggested_login: Option<String>,
     email: Option<String>,
+    provider_session: Option<ProviderSession>,
     return_to: String,
 }
 
@@ -525,13 +539,17 @@ async fn callback<S: WebState>(
             tracing::warn!("sign-in with {provider_name} failed: {e}");
             WebError::new(StatusCode::BAD_GATEWAY, format!("The sign-in failed: {e}"))
         })?;
+    let provider_session = signed_in.provider_session.map(|id| ProviderSession {
+        provider: provider_name,
+        id,
+    });
 
     if let Some(user) = state
         .accounts()
         .user_by_identity(&signed_in.identity)
         .await?
     {
-        return start_session(&*state, &user, &ticket.return_to).await;
+        return start_session(&*state, &user, provider_session, &ticket.return_to).await;
     }
 
     // First sign-in: the person chooses a login before the account is made.
@@ -540,6 +558,7 @@ async fn callback<S: WebState>(
         identity: signed_in.identity,
         suggested_login: signed_in.suggested_login,
         email: signed_in.email,
+        provider_session,
         return_to: ticket.return_to,
     };
     state
@@ -656,7 +675,7 @@ async fn signup<S: WebState>(
         .accounts()
         .take_ticket(&TokenHash::of(&form.ticket), SIGNUP_TICKET, now())
         .await?;
-    start_session(&*state, &user, &ticket.return_to).await
+    start_session(&*state, &user, ticket.provider_session, &ticket.return_to).await
 }
 
 /// The scopes offered when creating a token, with their labels.
@@ -835,13 +854,24 @@ async fn revoke_token<S: WebState>(
     Ok(Redirect::to("/account").into_response())
 }
 
+/// Ends the session and goes to the home page, not `/login`: with a single provider that goes
+/// straight to it, which could sign the browser back in.
 async fn logout<S: WebState>(
     State(state): State<Arc<S>>,
     headers: HeaderMap,
     Form(form): Form<CsrfForm>,
 ) -> WebResult {
+    let config = state.web();
+    let mut next = "/".to_owned();
     if let Some(user) = current_user(&*state, &headers).await? {
         check_csrf(&user, &form.csrf)?;
+        // The provider may have been removed from the configuration since.
+        if let Some(session) = user.provider_session
+            && let Some(provider) = config.provider(&session.provider)
+            && let Some(url) = provider.sign_out_url(&session.id, &config.home_url())
+        {
+            next = url;
+        }
         if let Some(secret) = cookie(&headers, SESSION_COOKIE) {
             state
                 .accounts()
@@ -849,10 +879,10 @@ async fn logout<S: WebState>(
                 .await?;
         }
     }
-    let mut response = Redirect::to("/login").into_response();
+    let mut response = Redirect::to(&next).into_response();
     response
         .headers_mut()
-        .insert(header::SET_COOKIE, session_cookie(state.web(), "", 0));
+        .insert(header::SET_COOKIE, session_cookie(config, "", 0));
     Ok(response)
 }
 

@@ -21,8 +21,8 @@ pub mod surreal;
 pub mod web;
 
 pub use accounts::{
-    AccountStore, ApiToken, Identity, MemoryAccountStore, NewToken, Session, Ticket, TokenId, User,
-    UserId, authenticate, issue_token,
+    AccountStore, ApiToken, Identity, MemoryAccountStore, NewToken, ProviderSession, Session,
+    Ticket, TokenId, User, UserId, authenticate, issue_token,
 };
 pub use auth::{Grant, Scope, TOKEN_PREFIX, TokenHash, TokenSecret, random_secret};
 pub use storage::{BlobKey, BlobStore, FsBlobStore, InvalidBlobKey, MemoryBlobStore};

@@ -62,10 +62,15 @@ made on the server (`token create`) need no provider at all.
 | `GET`, `POST /signup` | choosing a login on the first sign-in |
 | `GET /account` | the account and its tokens |
 | `POST /account/tokens`, `/account/tokens/{id}/revoke` | creating (shown once) and revoking tokens |
-| `POST /logout` | signing out |
+| `POST /logout` | signing out, then `/` |
 
 - Providers send the browser back to `<public URL>/auth/<provider>/callback`; register that
   URL with the provider.
+- Signing out also ends the WorkOS session, whose sign-in page belongs to the registries:
+  otherwise the next sign-in would not ask who is signing in. WorkOS sends the browser back to
+  `<public URL>/`; register that as a sign-out URI of the application. GitHub and OpenID
+  Connect sessions are left alone, since people use them for other things too. Other
+  registries stay signed in.
 - The sign-in state (PKCE verifier, nonce) is kept in a ticket in the database, used once and
   valid for 15 minutes; the browser only sees a random `state`.
 - A session is a random cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on `https`), stored as
