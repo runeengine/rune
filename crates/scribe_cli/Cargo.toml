@@ -24,6 +24,7 @@ scribe = { workspace = true, features = ["cli"] }
 axum.workspace = true
 jiff.workspace = true
 registry_core.workspace = true
+rmod.workspace = true
 rmod_registry.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }

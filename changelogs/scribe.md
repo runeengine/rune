@@ -8,6 +8,14 @@
 ### Added
 
 - `RuneHome::rpaks_dir`, where the front unpacks rpaks.
+- `new_mod` and `init_mod`, which start a mod written in Rust, and `build_mod`, which builds one.
+  They are the commands `new`, `init` and `build`, as variants of `cli::ScribeCommand`.
+- `Error::AlreadyExists` and `Error::Build`.
+
+### Changed
+
+- Breaking: the new variants of `cli::ScribeCommand` and `Error` have to be handled where they
+  are matched exhaustively.
 
 ## 0.2.0 - 2026-12-28
 

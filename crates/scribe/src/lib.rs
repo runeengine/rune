@@ -6,17 +6,23 @@
 //! missing from the store and pins what it picked in `rune.lock`, and [`resolve_project`]
 //! finds the directory of each one, in the store or, for `path` dependencies, in the project
 //! itself, without the network. `scribe login` keeps registry tokens in [`Credentials`].
+//!
+//! [`new_mod`] and [`init_mod`] start a mod, and [`build_mod`] builds it.
 
+mod build;
 #[cfg(feature = "cli")]
 pub mod cli;
 mod compat;
+mod create;
 mod credentials;
 mod fetch;
 mod home;
 mod resolve;
 mod store;
 
+pub use build::build_mod;
 pub use compat::{Incompatible, fits, incompatible_mods};
+pub use create::{CreatedMod, init_mod, new_mod};
 pub use credentials::Credentials;
 pub use fetch::{Installed, ModSource, install, select};
 pub use home::{RUNE_HOME_ENV, RuneHome};
@@ -47,6 +53,11 @@ pub enum Error {
     InvalidName(String),
     /// A mod directory does not contain the entry its `rmod.toml` names.
     MissingEntry { path: PathBuf },
+    /// There is something already where a mod was to be made: the directory itself, or an
+    /// `rmod.toml` in it.
+    AlreadyExists { path: PathBuf },
+    /// The mod in `dir` could not be built.
+    Build { dir: PathBuf, reason: String },
     /// A mod package could not be read or written.
     Package(rmod::Error),
     /// A registry refused a request or could not be reached.
@@ -82,6 +93,10 @@ impl fmt::Display for Error {
             Self::Registry(source) => source.fmt(f),
             Self::InvalidName(name) => write!(f, "invalid mod name `{name}`"),
             Self::MissingEntry { path } => write!(f, "mod entry {} does not exist", path.display()),
+            Self::AlreadyExists { path } => write!(f, "{} already exists", path.display()),
+            Self::Build { dir, reason } => {
+                write!(f, "could not build the mod in {}: {reason}", dir.display())
+            }
             Self::AlreadyStored { name, version } => {
                 write!(f, "`{name}` {version} is already in the store")
             }

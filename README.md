@@ -91,8 +91,9 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 
 ## What works
 
-- Starting projects, with `rune new` and `rune init`. They have no mods: there is no template for
-  one yet.
+- Starting projects, with `rune new` and `rune init`.
+- Starting mods in Rust, with `rune scribe new` and `rune scribe init`, and building them, with
+  `rune scribe build`.
 - Running projects, in a window or headless (`--minimal`), with mods from a directory or from
   a registry.
 - Several versions of the runtime side by side, picked for each project.

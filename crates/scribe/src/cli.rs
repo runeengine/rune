@@ -1,12 +1,12 @@
 //! Command-line interface shared by the standalone `scribe` binary and `rune scribe`.
 
-use crate::{Error, ModOrigin, RuneHome};
+use crate::{CreatedMod, Error, ModOrigin, RuneHome};
 use clap::{Args, Subcommand};
 use rmod_api::{ErrorCode, SearchQuery};
 use rmod_client::Client;
 use rune_manifest::Lockfile;
 use semver::Version;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Environment variable giving the registry that commands use when not told another.
@@ -20,6 +20,27 @@ pub struct ScribeArgs {
 
 #[derive(Subcommand)]
 pub enum ScribeCommand {
+    /// Start a mod, written in Rust, in a new directory
+    New {
+        /// Directory to make
+        path: PathBuf,
+        /// Name of the mod. Defaults to that of the directory
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Start a mod, written in Rust, in a directory that is there, keeping its files
+    Init {
+        /// Directory of the mod. Defaults to the current directory
+        path: Option<PathBuf>,
+        /// Name of the mod. Defaults to that of the directory
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Build a mod written in Rust, with Cargo, into the entry its rmod.toml names
+    Build {
+        /// Mod directory containing rmod.toml and Cargo.toml. Defaults to the current directory
+        dir: Option<PathBuf>,
+    },
     /// Resolve the mods declared in rune.toml, downloading those missing from the store
     Install {
         /// Project directory containing rune.toml. Defaults to the current directory.
@@ -173,9 +194,49 @@ pub fn run(args: &ScribeArgs) -> ExitCode {
                     registry.trim_end_matches('/')
                 );
             }
+            if let Some(note) = note(&args.command, &e) {
+                eprintln!("note: {note}");
+            }
             ExitCode::FAILURE
         }
     }
+}
+
+/// What to do about `error`, which `command` failed with, when it is about making or building a
+/// mod.
+fn note(command: &ScribeCommand, error: &Error) -> Option<&'static str> {
+    use ScribeCommand::{Init, New, Publish, Store};
+    match (command, error) {
+        (New { .. } | Init { .. }, Error::InvalidName(_)) => Some(
+            "names of mods have only lowercase letters, digits, `_` and `-`; give one with \
+             `--name`",
+        ),
+        (New { .. }, Error::AlreadyExists { .. }) => {
+            Some("to start a mod in a directory that is there, use `scribe init`")
+        }
+        (Publish { .. } | Store(StoreCommand::Add { .. }), Error::MissingEntry { .. }) => {
+            Some("build the mod first, with `scribe build` if it is written in Rust")
+        }
+        _ => None,
+    }
+}
+
+/// Says that `created` was made in `dir`, and what is left to do.
+fn print_created(created: &CreatedMod, dir: &Path) {
+    println!("Created mod `{}` in {}", created.name, dir.display());
+    for file in &created.kept {
+        let needs = match file.to_str() {
+            Some("Cargo.toml") => {
+                ", which needs `crate-type = [\"cdylib\"]` under [lib], and `wit-bindgen`"
+            }
+            Some("src/lib.rs") => ", which has to export what wit/world.wit says",
+            _ => "",
+        };
+        eprintln!("note: kept {}{needs}", file.display());
+    }
+    eprintln!(
+        "note: build it with `scribe build`, and name its directory in a project's rune.toml"
+    );
 }
 
 /// The registry `command` changes with the token `login` saved, if it is such a command.
@@ -210,6 +271,20 @@ fn printable(text: &str) -> String {
 
 fn run_command(command: &ScribeCommand) -> Result<(), Error> {
     match command {
+        ScribeCommand::New { path, name } => {
+            print_created(&crate::new_mod(path, name.as_deref())?, path);
+            Ok(())
+        }
+        ScribeCommand::Init { path, name } => {
+            let path = path.as_deref().unwrap_or(Path::new("."));
+            print_created(&crate::init_mod(path, name.as_deref())?, path);
+            Ok(())
+        }
+        ScribeCommand::Build { dir } => {
+            let entry = crate::build_mod(dir.as_deref().unwrap_or(Path::new(".")))?;
+            println!("Built {}", entry.display());
+            Ok(())
+        }
         ScribeCommand::Install { project, registry } => {
             let project_dir = project.clone().unwrap_or_else(|| PathBuf::from("."));
             let store = RuneHome::from_env()?.mod_store();

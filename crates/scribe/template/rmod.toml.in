@@ -1,0 +1,13 @@
+[mod]
+name = "{{name}}"
+version = "0.1.0"
+# The wasm component to load, which `scribe build` writes.
+entry = "{{name}}.wasm"
+
+[compat]
+# Rune versions the mod works with.
+rune = "0.0.2"
+
+[dependencies]
+# Other mods this one depends on, from a registry:
+# physics = "1.2"
