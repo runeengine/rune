@@ -59,7 +59,8 @@ rune new my_game
 ```
 
 This makes the directory `my_game`, with a `rune.toml` that has no mods yet. `rune init` does the
-same in a directory that is there.
+same in a directory that is there. `rune new my_game --template owner/repo` copies a project
+on GitHub instead.
 
 ## Running a project
 
