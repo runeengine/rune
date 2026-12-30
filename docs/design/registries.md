@@ -1,7 +1,8 @@
 # What the rmod registry can take from JSR
 
-Status: ideas, none of them decided or implemented. What the registry does today is in the READMEs
-of [`rmod_registry`](../../crates/rmod_registry), [`rmod_api`](../../crates/rmod_api) and
+Status: [scopes](#scopes) are decided, but not implemented. The rest are ideas, none of them
+decided or implemented. What the registry does today is in the READMEs of
+[`rmod_registry`](../../crates/rmod_registry), [`rmod_api`](../../crates/rmod_api) and
 [`registry_core`](../../crates/registry_core).
 
 [JSR](https://jsr.io) is a registry of JavaScript and TypeScript packages, made after npm had
@@ -22,6 +23,85 @@ registry to turn on.
 - **Names that differ only in `-` and `_`** cannot both exist, as those that differ by a hyphen
   cannot on JSR.
 
+## Scopes
+
+Decided, not implemented. Every package on JSR is in a scope, whose members publish it. Mods in a
+registry are to be too, instead of having flat names, each with its owners, as on crates.io:
+
+- Good names do not run out, similar names are harder to pass off as a known mod, and a team is
+  managed once rather than for each mod.
+- Names get longer. Projects write them once, in `rune.toml`, and give each mod a short alias.
+- It has to come before a public registry opens: published versions are never replaced, and their
+  name is in the `rmod.toml` that the content hash covers. No registry is in use yet, so nothing has
+  to be migrated.
+
+### Names
+
+- A mod in a registry is named `@scope/name`. Publishing one without a scope is refused.
+- Mods given by `path` or added with `scribe store add` may have a bare name, as now.
+- Scopes have the characters of logins: lowercase letters, digits and `-`, by the same rules
+  (`is_valid_login` in `registry_core`).
+- Names such as `@rune` and `@runeengine` are reserved.
+
+### Who owns a scope
+
+- A scope is created explicitly, apart from accounts.
+- A scope cannot have the login of someone else's account, nor a new account the name of someone
+  else's scope.
+- **Members** publish and yank the mods of the scope. **Admins** also manage its members.
+- Mods no longer have owners of their own. Someone who is to publish one mod has to be a member of
+  its scope.
+- `scribe scope create`, `list`, `add` and `remove` replace `scribe owner`.
+
+### In `rune.toml`
+
+A key of `[mods]` is an alias, the mod's name inside the project. The value says which mod it is:
+
+```toml
+[mods]
+physics = "@alice/physics@1.2"
+physics2 = "@bob/physics@>=1.2, <2"
+my_mod = { path = "../my_mod" }
+```
+
+- Aliases follow the rule keys have now, `[a-z0-9_-]`, so they need no quotes.
+- After the leading `@`, the next `@` parts the name from the version requirement. Leaving the
+  requirement out is an error.
+- `physics = "1.2"` still means a mod with the bare name `physics`, from the store. Since it may be
+  meant for a mod of a registry, the error when there is none says to write
+  `"@scope/physics@1.2"`.
+- The same mod under two aliases is an error.
+- `[dependencies]` in `rmod.toml` is written the same way.
+- `rune.lock` records the mod's own name (`@alice/physics`), not the alias. Whether a mod's
+  dependencies are there is also checked by their own names, since each mod and project chooses its
+  own aliases.
+- `scribe add @alice/physics@1.2` uses what follows the `/` as the alias. If the project already has
+  that alias, it asks for another to be given.
+
+### In the runtime and in rpaks
+
+The `id` a runtime is given for each mod, and the directory `mods/<name>` in an rpak, are the alias.
+
+- **Runtimes stay as they are**, the published 0.0.2 included. It accepts only `[a-z0-9_-]` in an
+  `id`, which every alias fits and `@alice/physics` would not. It uses the `id` in messages and to
+  name the mod's asset source (`rmod-<id>`), and never reads `rmod.toml`, so it cannot notice that
+  the mod's own name differs. This is from reading its code; it has not been run with an alias.
+- **What reads projects and rpaks has to change**: `scribe` and `rpak` refuse a mod whose
+  `rmod.toml` has another name than its key or directory, and look mods up in `rune.lock` by key.
+  `rpak_web` passes on the name in `rmod.toml`, and has to pass the alias. No release of `rune`
+  reads rpaks yet, so none has to be kept working with the new ones.
+
+### Left out for now
+
+- A registry for each scope, such as a company's own beside the public one.
+
+### Still to settle
+
+- Whether `physics = { version = "1.2" }`, which means the same as `physics = "1.2"` today, also
+  takes `"@alice/physics@1.2"`.
+- Whether a scope must keep an admin, as a mod must keep an owner now.
+- The full list of reserved names.
+
 ## Worth taking
 
 In the order they seem worth doing.
@@ -32,7 +112,8 @@ JSR links a package to a GitHub repository. A workflow there then publishes with
 token GitHub gives each run, so there is no secret to leak or renew. Rune publishes its own crates
 to crates.io in the same way (see [Publishing](toolchains.md#publishing)).
 
-- An owner names what may publish the mod: the issuer, the repository and the workflow.
+- An admin of the mod's scope names what may publish the mod: the issuer, the repository and the
+  workflow.
 - `scribe publish` exchanges the run's token for one of the registry's that lasts minutes and can
   only publish that mod. JSR takes GitHub's token itself; exchanging it, as crates.io does, leaves
   the rest of the API with one kind of token.
@@ -104,14 +185,6 @@ one may turn them off.
 
 ## Open questions
 
-- **Scopes**: every package on JSR is in one (`@scope/name`), whose members publish it. Mods have
-  flat names, each with its owners, as on crates.io.
-  - For: good names do not run out, similar names are harder to pass off as a known mod, and a team
-    is managed once rather than for each mod.
-  - Against: names are longer, and names, `rune.toml`, `rmod.toml`, lockfiles, the index and its
-    paths all change.
-  - It is the one point here that is hard to change once others have published mods, so it should
-    be decided before a public registry opens, even if the answer is no.
 - **The rpak registry**: tokens from CI, provenance, archiving and limits are not about mods, and
   would go in `registry_core` for both.
 
