@@ -281,7 +281,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             Ok(())
         }
         ScribeCommand::Build { dir } => {
-            let entry = crate::build_mod(dir.as_deref().unwrap_or(Path::new(".")))?;
+            let entry = crate::build_mod(dir.as_deref().unwrap_or(Path::new(".")), false)?;
             println!("Built {}", entry.display());
             Ok(())
         }

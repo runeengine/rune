@@ -95,6 +95,10 @@ pub struct RunArgs {
     #[arg(long)]
     pub offline: bool,
 
+    /// Do not build the project's own mods written in Rust: use their components as they are
+    #[arg(long)]
+    pub no_build: bool,
+
     /// Arguments to pass to the project, after `--`
     #[arg(last = true)]
     pub args: Vec<OsString>,
@@ -113,6 +117,10 @@ pub struct PackArgs {
     /// Do not download missing mods (also RUNE_OFFLINE=1)
     #[arg(long)]
     pub offline: bool,
+
+    /// Do not build the project's own mods written in Rust: use their components as they are
+    #[arg(long)]
+    pub no_build: bool,
 }
 
 #[derive(Args)]

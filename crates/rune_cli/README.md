@@ -11,7 +11,7 @@ and the binary is `rune`.
   none.
 - `rune init [PATH] [--name NAME]`: the same in a directory that is there (default: the current
   directory). Its files are kept; one with a `rune.toml` is refused.
-- `rune [+TOOLCHAIN] run [PATH] [--minimal | --web] [--offline] [-- ARGS...]`: runs the Rune project
+- `rune [+TOOLCHAIN] run [PATH] [--minimal | --web] [--offline] [--no-build] [-- ARGS...]`: runs the Rune project
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
   passed on to the runtime as given; mods cannot read them yet.
@@ -24,6 +24,12 @@ and the binary is `rune`.
     to `~/.rune/cache/runs/<hash of the project path>/mods.toml` and overwritten on every
     run; the runtime resolves nothing. A mod that cannot be found or downloaded stops it
     before any runtime starts.
+  - Before resolving, it builds the mods given by `path` that have a `Cargo.toml`, as
+    `rune scribe build` does; Cargo compiles only what changed, and downloads nothing with
+    `--offline`. One that cannot be built stops it. Without Cargo, a component that is there is
+    used, with a warning. `--no-build` uses the components as they are. Building runs code of the
+    mod and its dependencies outside of the runtime (`build.rs`, procedural macros), as
+    `cargo build` does: use `--no-build` for projects you do not trust.
   - With `+TOOLCHAIN`, an installed version (`+0.4`, the newest matching one) or a linked
     toolchain (`+dev`), as given.
   - Without it, the newest installed version that matches the project's `rune` requirement
@@ -45,11 +51,12 @@ and the binary is `rune`.
     [`docs/design/web.md`](https://github.com/runeengine/rune/blob/main/docs/design/web.md)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
-- `rune pack [PATH] [--output FILE] [--offline]`: packs the project in `PATH` (default: the
+- `rune pack [PATH] [--output FILE] [--offline] [--no-build]`: packs the project in `PATH` (default: the
   current directory) into an [rpak](https://github.com/runeengine/rune/tree/main/crates/rpak),
   `<name>-<version>.rpak` in the current directory by default, replacing the one there. It has
-  the project's `rune.toml`, `rune.lock`, `assets` and mods, which have to be
-  built, and are resolved, downloaded and checked as `rune run` does. Assets named by
+  the project's `rune.toml`, `rune.lock`, `assets` and mods, which are
+  resolved, downloaded, built and checked as `rune run` does, except that without Cargo, mods
+  written in Rust are only packed with `--no-build`. Assets named by
   [`.rpakignore`](https://github.com/runeengine/rune/tree/main/crates/rpak#rpakignore) and hidden
   files are left out; it says how many, and with `--debug`, which.
 - `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`

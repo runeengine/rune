@@ -113,7 +113,8 @@ pub fn run(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     build_mod(root, Path::new("examples/projects/hello_web/mods/spinner"))?;
     let mut pack = Command::new(env!("CARGO"));
     pack.args(["run", "--quiet", "--locked", "-p", "runeengine_cli", "--"])
-        .args(["pack", "--offline", "examples/projects/hello_web"])
+        .args(["pack", "--offline", "--no-build"])
+        .arg("examples/projects/hello_web")
         .arg("--output")
         .arg(www.join("hello_web.rpak"));
     check(&mut pack)?;

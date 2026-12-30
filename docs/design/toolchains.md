@@ -298,6 +298,12 @@ store.
   written to, such as an unpacked rpak). Nothing is fetched when the store has every mod;
   `--offline` (or `RUNE_OFFLINE`) fetches nothing. The rpak app is a front
   too and resolves the same way.
+- **Building**: `rune run` and `rune pack` build the mods given by `path` that have a
+  `Cargo.toml` before resolving, every time: only Cargo knows whether a component is outdated,
+  and an outdated one would run, or be packed, without a word. `--no-build` skips it. Mods from
+  the store and those of an rpak have no source and are never built, so whoever only plays needs
+  no Rust. Without Cargo, `rune run` uses a component that is there, with a warning, while
+  `rune pack`, whose result is given to others, fails.
 - **Errors before starting**: a missing mod, or one whose `compat.rune` the project's
   requirement does not fit, is reported by the front before any runtime starts.
 - **What is passed**: a file listing the resolved mods, each with its id, version and the

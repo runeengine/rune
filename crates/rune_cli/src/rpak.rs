@@ -2,6 +2,7 @@
 //! Rune home, by the hash of the archive, and then run as a project directory whose mods are those
 //! it bundles.
 
+use crate::mods::Build;
 use crate::size;
 use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
@@ -27,7 +28,12 @@ pub struct Packed {
 
 /// Packs the project in `project_dir`, with its mods resolved as `rune run` does, into the file
 /// `output`: by default, named after the project and its version, in the current directory.
-pub fn pack(project_dir: &Path, output: Option<&Path>, offline: bool) -> Result<Packed, String> {
+pub fn pack(
+    project_dir: &Path,
+    output: Option<&Path>,
+    offline: bool,
+    build: Build,
+) -> Result<Packed, String> {
     if let Some(output) = output.filter(|output| !is_rpak(output)) {
         return Err(format!(
             "{} does not end in .{ARCHIVE_EXTENSION}, which `rune run` knows rpaks by",
@@ -37,7 +43,7 @@ pub fn pack(project_dir: &Path, output: Option<&Path>, offline: bool) -> Result<
     let project_dir = std::path::absolute(project_dir)
         .map_err(|e| format!("invalid path {}: {e}", project_dir.display()))?;
     let offline = offline || crate::pick::offline_from_env();
-    let mods = crate::mods::resolve(&project_dir, offline)?
+    let mods = crate::mods::resolve(&project_dir, offline, build)?
         .mods
         .into_iter()
         .map(|module| rmod::Package::from_mod_dir(module.dir))

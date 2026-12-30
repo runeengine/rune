@@ -106,7 +106,7 @@ impl Rune {
         let mut command = Command::new(repository().join("target/debug/rune"));
         command
             .arg(format!("+{version}"))
-            .args(["run", "--web", "--offline"])
+            .args(["run", "--web", "--offline", "--no-build"])
             .arg(path)
             .env("RUNE_HOME", home)
             .env("RUNE_WEB_OPEN", "0")

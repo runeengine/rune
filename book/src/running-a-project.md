@@ -6,8 +6,12 @@
 rune run path/to/project
 ```
 
-It downloads the mods that are missing, picks the newest installed runtime the project works
-with, and starts it. With `--offline`, nothing is downloaded.
+It downloads the mods that are missing, builds the project's own that are
+[written in Rust](writing-a-mod.md), picks the newest installed runtime the project works with, and
+starts it. With `--offline`, nothing is downloaded, and with `--no-build`, nothing is built.
+
+Building a mod runs code that comes with it, such as a `build.rs`, on your machine and not inside
+the runtime, as `cargo build` does. For a project you do not trust, use `--no-build`.
 
 ## `rune.toml`
 

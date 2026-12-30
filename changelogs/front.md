@@ -11,6 +11,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   mods yet.
 - `rune scribe new` and `rune scribe init` start a mod written in Rust, and `rune scribe build`
   builds it. Building takes Rust, with its `wasm32-wasip2` target.
+- `rune run` and `rune pack` build the mods given by `path` that are written in Rust, so that they
+  are never outdated. `--no-build` uses their components as they are.
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
   now.

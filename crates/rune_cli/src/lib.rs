@@ -10,6 +10,7 @@ mod uninstall;
 
 use clap::Parser;
 use cli::{Cli, Commands, GlobalOptions, PackArgs, RunArgs, SelfCommand};
+use mods::Build;
 use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -79,7 +80,12 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         args: args.args.clone(),
         mods: None,
     };
-    toolchain::run(toolchain, &launch, bundled, args.offline, args.web)
+    let build = if args.no_build {
+        Build::Never
+    } else {
+        Build::IfCargo
+    };
+    toolchain::run(toolchain, &launch, bundled, args.offline, build, args.web)
 }
 
 /// `bytes`, to be read.
@@ -95,7 +101,13 @@ fn size(bytes: u64) -> String {
 
 fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
     let project_dir = args.path.as_deref().unwrap_or(Path::new("."));
-    match rpak::pack(project_dir, args.output.as_deref(), args.offline) {
+    // What is packed is given to others, so an outdated component is not packed by itself.
+    let build = if args.no_build {
+        Build::Never
+    } else {
+        Build::Always
+    };
+    match rpak::pack(project_dir, args.output.as_deref(), args.offline, build) {
         Ok(packed) => {
             if !global.quiet {
                 println!("packed {} ({})", packed.path.display(), size(packed.size));
