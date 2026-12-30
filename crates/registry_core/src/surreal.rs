@@ -10,7 +10,8 @@
 
 use crate::StoreError;
 use crate::accounts::{
-    AccountStore, ApiToken, Identity, NewToken, Session, Ticket, TokenId, User, UserId,
+    AccountStore, ApiToken, Identity, NewToken, ProviderSession, Session, Ticket, TokenId, User,
+    UserId,
 };
 use crate::auth::{Grant, Scope, TokenHash};
 use jiff::Timestamp;
@@ -57,6 +58,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "instance id, sessions and tickets",
         sql: include_str!("surreal/0002_signin.surql"),
+    },
+    Migration {
+        version: 3,
+        name: "sessions of identity providers",
+        sql: include_str!("surreal/0003_provider_sessions.surql"),
     },
 ];
 
@@ -392,11 +398,15 @@ impl AccountStore for SurrealAccountStore {
     }
 
     async fn insert_session(&self, session: Session) -> Result<(), StoreError> {
+        let (provider, provider_session) =
+            session.provider_session.map(|s| (s.provider, s.id)).unzip();
         let row = SessionRow {
             hash: session.hash.to_string(),
             user: session.user.0,
             created_at: to_datetime(session.created_at),
             expires_at: to_datetime(session.expires_at),
+            provider,
+            provider_session,
         };
         self.db
             .query("CREATE web_session CONTENT $row RETURN NONE")
@@ -415,8 +425,8 @@ impl AccountStore for SurrealAccountStore {
         let row: Option<SessionRow> = self
             .db
             .query(
-                "SELECT hash, user, created_at, expires_at FROM web_session
-                 WHERE hash = $hash AND expires_at > $now",
+                "SELECT hash, user, created_at, expires_at, provider, provider_session
+                 FROM web_session WHERE hash = $hash AND expires_at > $now",
             )
             .bind(("hash", hash.to_string()))
             .bind(("now", to_datetime(now)))
@@ -509,6 +519,8 @@ struct SessionRow {
     user: String,
     created_at: Datetime,
     expires_at: Datetime,
+    provider: Option<String>,
+    provider_session: Option<String>,
 }
 
 impl TryFrom<SessionRow> for Session {
@@ -523,6 +535,10 @@ impl TryFrom<SessionRow> for Session {
             user: UserId(row.user),
             created_at: from_datetime(&row.created_at),
             expires_at: from_datetime(&row.expires_at),
+            provider_session: row
+                .provider
+                .zip(row.provider_session)
+                .map(|(provider, id)| ProviderSession { provider, id }),
         })
     }
 }
@@ -723,6 +739,25 @@ mod tests {
         let alice = store.user_by_login("alice").await.unwrap().unwrap();
         let instance = store.instance_id().await.unwrap();
         assert_eq!(alice.identity.provider, Identity::local_provider(&instance));
+    }
+
+    #[tokio::test]
+    async fn sessions_from_before_provider_sessions_are_kept() {
+        let db = connect("mem://", "test", "test").await.unwrap();
+        migrate(&db, COMPONENT, &MIGRATIONS[..2]).await.unwrap();
+        let hash = TokenHash::of("old session");
+        db.query(
+            "CREATE web_session SET hash = $hash, user = 'u', created_at = time::now(),
+                 expires_at = time::now() + 1h",
+        )
+        .bind(("hash", hash.to_string()))
+        .await
+        .and_then(|r| r.check())
+        .unwrap();
+        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
+        let store = SurrealAccountStore::new(db);
+        let session = store.session(&hash, Timestamp::now()).await.unwrap();
+        assert_eq!(session.unwrap().provider_session, None);
     }
 
     #[tokio::test]

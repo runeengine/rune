@@ -100,13 +100,16 @@ Pass secrets through the environment rather than as options.
 |---|---|---|
 | `--public-url` | `RMOD_REGISTRY_PUBLIC_URL` | Address browsers use, such as `https://mods.example.com`. Defaults to `http://<listen>` |
 | `--workos-client-id`, `--workos-api-key` | `RMOD_REGISTRY_WORKOS_CLIENT_ID`, `RMOD_REGISTRY_WORKOS_API_KEY` | WorkOS AuthKit |
+| `--workos-environment-client-id` | `RMOD_REGISTRY_WORKOS_ENVIRONMENT_CLIENT_ID` | Client id of the WorkOS environment's default application, if `--workos-client-id` is another one |
 | `--workos-display-name` | `RMOD_REGISTRY_WORKOS_DISPLAY_NAME` | Button text, `Rune account` by default |
 | `--github-client-id`, `--github-client-secret` | `RMOD_REGISTRY_GITHUB_CLIENT_ID`, `RMOD_REGISTRY_GITHUB_CLIENT_SECRET` | A GitHub OAuth app |
 | `--oidc-issuer`, `--oidc-client-id`, `--oidc-client-secret` | `RMOD_REGISTRY_OIDC_ISSUER`, … | An OpenID Connect provider |
 | `--oidc-display-name` | `RMOD_REGISTRY_OIDC_DISPLAY_NAME` | Button text |
 
 Register `<public URL>/auth/<provider>/callback` as the redirect URI with each provider:
-`/auth/workos/callback`, `/auth/github/callback` or `/auth/oidc/callback`.
+`/auth/workos/callback`, `/auth/github/callback` or `/auth/oidc/callback`. With WorkOS, also
+register `<public URL>/` as a sign-out URI: signing out ends the WorkOS session too, and comes
+back there.
 
 The database is embedded by default (`surrealkv://<dir>`), so a self-hosted registry needs
 nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead. The
