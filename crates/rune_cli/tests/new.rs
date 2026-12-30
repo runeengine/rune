@@ -227,3 +227,56 @@ fn a_template_that_cannot_be_used_leaves_nothing() {
     );
     assert!(game.join("mine").is_file());
 }
+
+#[test]
+fn a_repository_can_have_several_templates() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = format!("{TEMPLATE_MANIFEST}[mods]\na = {{ path = \"../mods/a\" }}\n");
+    let inside = format!("{TEMPLATE_MANIFEST}[mods]\na = {{ path = \"mods/a\" }}\n");
+    make_repository(
+        &dir.path().join("templates"),
+        &[
+            ("LICENSE", ""),
+            ("2d/rune.toml", &inside),
+            ("2d/mods/a/rmod.toml", ""),
+            ("nested/3d/rune.toml", TEMPLATE_MANIFEST),
+            ("outside/rune.toml", &outside),
+        ],
+    );
+    let new = |args: &[&str]| {
+        let command = ["new", "games/game", "--template", "./templates"];
+        rune(dir.path(), &[&command, args].concat())
+    };
+    let games = dir.path().join("games");
+    let game = games.join("game");
+    let names = |dir: &Path| {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+
+    for (args, message) in [
+        (&[][..], "its templates are in: 2d, outside"),
+        (&["--dir", "4d"], "no directory `4d`"),
+        (&["--dir", "nested"], "no rune.toml in `nested`"),
+        (&["--dir", "../templates/2d"], "is not a directory in"),
+        (&["--dir", "outside"], "the mod `a` is outside"),
+    ] {
+        assert_fails(&new(args), message);
+        assert!(!game.exists());
+    }
+
+    assert_succeeds(&new(&["--dir", "2d", "--tag", "v1"]));
+    assert_eq!(names(&game), ["mods", "rune.toml"]);
+    // Nothing is left beside it.
+    assert_eq!(names(&games), ["game"]);
+    let manifest = Manifest::from_project_dir(&game).unwrap();
+    assert_eq!(manifest.project.name, "game");
+
+    fs::remove_dir_all(&game).unwrap();
+    assert_succeeds(&new(&["--dir", "nested/3d"]));
+    assert_eq!(names(&game), ["rune.toml"]);
+}

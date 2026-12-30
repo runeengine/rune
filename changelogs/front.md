@@ -10,7 +10,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune new` starts a project in a new directory, and `rune init` in one that is there. It has no
   mods yet.
 - `rune new --template OWNER/REPO` starts from a copy of a project on GitHub, or in any Git
-  repository by its URL. `--tag` picks a tag or branch. It needs Git.
+  repository by its URL. `OWNER/REPO/DIR`, or `--dir`, picks one of several projects in a
+  repository, and `--tag` a tag or branch. It needs Git.
 - `rune scribe new` and `rune scribe init` start a mod written in Rust, and `rune scribe build`
   builds it. Building takes Rust, with its `wasm32-wasip2` target, and the same version in
   `Cargo.toml` as in `rmod.toml`.
