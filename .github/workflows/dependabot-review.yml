@@ -1,6 +1,6 @@
 # Has Claude review the pull requests of Dependabot, and merges those that only take compatible
 # versions once Claude approves and CI passes. The others get the review as a comment, and wait
-# for a person.
+# for a person. Deletes the branches of those closed without merging.
 # Design: docs/design/releasing.md, "Dependabot".
 
 name: Dependabot
@@ -10,13 +10,15 @@ name: Dependabot
 # file of `main`. Nothing here may check out or run what the pull request contains.
 on:
   pull_request_target:
+    types: [opened, reopened, synchronize, closed]
     branches: [main]
 
 permissions: {}
 
-# A new push cancels the review, and the merge, of what it replaces.
+# A new push cancels the review, and the merge, of what it replaces. So does closing the pull
+# request, but not merging it, which would cancel the very run that merged it.
 concurrency:
-  group: dependabot-${{ github.event.pull_request.number }}
+  group: dependabot-${{ github.event.pull_request.number }}${{ github.event.pull_request.merged && '-merged' || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -32,7 +34,8 @@ jobs:
   classify:
     name: Classify the updates
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]'
+      github.event.action != 'closed'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -208,3 +211,31 @@ jobs:
         run: gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+
+  # Dependabot deletes the branch itself when the pull request raises one dependency, but leaves
+  # that of a group. Those merged are deleted by GitHub (a setting of the repository).
+  delete-branch:
+    name: Delete the branch
+    if: >-
+      github.event.action == 'closed'
+      && !github.event.pull_request.merged
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # Only as the pull request left it: Dependabot may have deleted it, or pushed to it since.
+      - name: Delete
+        run: |
+          sha=$(gh api "repos/$GH_REPO/git/matching-refs/heads/$BRANCH" \
+            --jq '.[] | select(.ref == "refs/heads/" + env.BRANCH) | .object.sha')
+          if [[ $sha != "$HEAD_SHA" ]]; then
+            echo "Nothing to delete: $BRANCH is at '${sha:-no commit}', not $HEAD_SHA."
+            exit 0
+          fi
+          gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
