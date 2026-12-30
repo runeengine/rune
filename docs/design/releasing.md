@@ -230,10 +230,14 @@ on it, since each commit there has a run of its own, which is never cancelled.
 Unlike release builds, it uses a cache (`Swatinem/rust-cache`): what it builds is never
 published. GitHub keeps 10 GB of caches for the repository and drops those used longest ago
 beyond that, and a pull request's cache is of no use to others, so only `main` saves them,
-and the rest restores what it saved. The Arm jobs use none, and debug information is left out
-(`CARGO_PROFILE_DEV_DEBUG=0`) to keep them small. Each job has a time limit (30 minutes for
-lint, 60 for a test job, where a cold Windows build takes about 25), so a hung test fails the
-run instead of holding a runner for GitHub's default of six hours.
+and the rest restores what it saved. One set of them, with those of
+[`web.yml`](../../.github/workflows/web.yml), is about 7 GB, and every change to the dependencies
+saves another. So once the jobs on `main` are done, the job `prune-caches` of both workflows
+deletes the ones that a newer one replaced
+([`prune-caches.sh`](../../.github/scripts/prune-caches.sh)). The Arm jobs use none, and debug
+information is left out (`CARGO_PROFILE_DEV_DEBUG=0`) to keep them small. Each job has a time
+limit (30 minutes for lint, 60 for a test job, where a cold Windows build takes about 25), so a
+hung test fails the run instead of holding a runner for GitHub's default of six hours.
 
 Security advisories are checked apart, by
 [`advisories.yml`](../../.github/workflows/advisories.yml) (`cargo deny check advisories`):

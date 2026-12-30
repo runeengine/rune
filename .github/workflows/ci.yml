@@ -317,3 +317,27 @@ jobs:
     timeout-minutes: *test-timeout
     env: *test-env
     steps: *test-steps
+
+  # After the jobs that save caches on main, one for each version of the dependencies: two of each
+  # do not fit in the 10 GB. Pull requests never get this far, so that no code of theirs runs with
+  # the permission.
+  prune-caches:
+    name: Prune caches
+    needs: [lint, package-runtime, package-front, test-linux, test-windows]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Only space is lost without it, which is no reason to fail the run.
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write # to delete caches
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete the caches that newer ones replaced
+        run: bash .github/scripts/prune-caches.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

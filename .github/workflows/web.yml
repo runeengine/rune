@@ -82,8 +82,11 @@ jobs:
       - &cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Pull requests use the cache of main, but leave the space for those of ci.yml.
-          save-if: ${{ github.event_name == 'push' }}
+          # Tells them from those of ci.yml, which has a job `lint` too: prune-caches.sh keeps one
+          # of each name.
+          key: web
+          # Only main saves, as in ci.yml.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check formatting
         run: |
@@ -128,3 +131,25 @@ jobs:
           path: ${{ runner.temp }}/screenshot.png
           if-no-files-found: ignore
           retention-days: 7
+
+  # The same as in ci.yml, for the caches saved here.
+  prune-caches:
+    name: Prune caches
+    needs: [lint, test]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Only space is lost without it, which is no reason to fail the run.
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write # to delete caches
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete the caches that newer ones replaced
+        run: bash .github/scripts/prune-caches.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
