@@ -18,9 +18,11 @@ COPY . .
 RUN cargo chef prepare --bin rmod_registry --recipe-path /recipe.json
 
 # Dependencies alone, in a layer that is built again only when that file changes.
+# Not --locked: cargo-chef leaves a few unused packages in its Cargo.lock, which cargo removes.
+# The build after it is, and would build again anything that differed.
 FROM chef AS dependencies
 COPY --from=plan /recipe.json .
-RUN cargo chef cook --release --locked --package runeengine_rmod_registry
+RUN cargo chef cook --release --package runeengine_rmod_registry
 
 FROM dependencies AS build
 COPY . .
