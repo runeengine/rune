@@ -22,7 +22,7 @@ js-component-bindgen = { version = "=2.21.1", features = ["embedded-cm-runtime"]
 serde_json.workspace = true
 wasm-bindgen.workspace = true
 # The one jco uses, so that there is no second in what browsers download.
-wasmparser = "0.263.0"
+wasmparser = "0.264.0"
 
 [lints]
 workspace = true
