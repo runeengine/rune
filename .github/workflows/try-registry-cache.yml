@@ -1,0 +1,105 @@
+# Temporary, for this branch alone: tries a cache of the dependencies of the registry's image,
+# with a registry on the runner in place of ghcr.io. Publishes nothing.
+
+name: Try the registry image's cache
+
+on:
+  push:
+    branches: [ci/registry-dependency-cache]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CACHE: localhost:5000/cache:latest
+
+jobs:
+  # What a build does when dependencies changed. It could not write to a registry.
+  cold:
+    name: Without a cache (${{ matrix.repeat }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        repeat: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          lscpu | grep 'Model name'
+          docker buildx create --name cached --driver docker-container
+          time docker buildx build --builder cached --progress plain --load \
+            --file crates/rmod_registry/Dockerfile --tag registry:cold .
+
+      - name: Check that it runs
+        run: bash .github/scripts/check-registry-image.sh registry:cold
+
+      # Everything is built already: this only writes the layers of the dependencies.
+      - name: Export the cache
+        run: |
+          time docker buildx build --builder cached --progress plain \
+            --file crates/rmod_registry/Dockerfile --target dependencies --output type=cacheonly \
+            --cache-to type=local,dest=cache,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd .
+          du -sm cache
+          df -h .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.repeat == 1
+        with:
+          name: cache
+          path: cache
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # What a build does when only the server changed, on another machine.
+  warm:
+    name: With the cache (${{ matrix.repeat }})
+    needs: cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        repeat: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cache
+          path: cache
+
+      # As the job that may write packages would: it runs nothing of what was built.
+      - name: Push the cache
+        run: |
+          docker run --detach --publish 127.0.0.1:5000:5000 registry:2
+          sleep 3
+          time skopeo copy --preserve-digests --dest-tls-verify=false oci:cache "docker://$CACHE"
+          skopeo inspect --raw --tls-verify=false "docker://$CACHE" | jq -c '.layers[].size'
+
+      - name: Build
+        run: |
+          lscpu | grep 'Model name'
+          rm -rf cache
+          echo '// Changed.' >> crates/registry_core/src/lib.rs
+          docker buildx create --name cached --driver docker-container --driver-opt network=host
+          time docker buildx build --builder cached --progress plain --load \
+            --cache-from "type=registry,ref=$CACHE" \
+            --file crates/rmod_registry/Dockerfile --tag registry:warm . 2>&1 | tee build.txt
+          grep -E ' Compiling ' build.txt | grep -v cargo-chef
+          if grep -q 'Compiling surrealdb-core ' build.txt; then
+            echo "::error::the dependencies were built again"
+            exit 1
+          fi
+
+      - name: Check that it runs
+        run: bash .github/scripts/check-registry-image.sh registry:warm

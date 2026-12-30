@@ -8,14 +8,23 @@
 
 # The Rust version of rust-toolchain.toml: raise both together. With another, rustup would
 # download the right one on every build.
-FROM rust:1.100.0-slim-trixie AS build
+FROM rust:1.100.0-slim-trixie AS chef
+RUN cargo install cargo-chef --version 0.1.79 --locked
 WORKDIR /src
+
+# The manifests and the part of Cargo.lock that the server needs, and nothing else.
+FROM chef AS plan
 COPY . .
-# The caches keep dependencies built between builds. The binary is copied out of them, since
-# they are not part of the image.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
-    cargo build --release --locked --package runeengine_rmod_registry \
+RUN cargo chef prepare --bin rmod_registry --recipe-path /recipe.json
+
+# Dependencies alone, in a layer that is built again only when that file changes.
+FROM chef AS dependencies
+COPY --from=plan /recipe.json .
+RUN cargo chef cook --release --locked --package runeengine_rmod_registry
+
+FROM dependencies AS build
+COPY . .
+RUN cargo build --release --locked --package runeengine_rmod_registry \
     && cp target/release/rmod_registry /usr/local/bin/rmod_registry \
     && mkdir /data
 
