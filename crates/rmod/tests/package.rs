@@ -69,6 +69,19 @@ fn round_trips_through_archive() {
 }
 
 #[test]
+fn packages_have_the_version_they_inherit() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_mod(tmp.path());
+    let inherited = MANIFEST.replace("\"1.2.3\"", "{ from = \"package.json\" }");
+    std::fs::write(tmp.path().join("rmod.toml"), inherited).unwrap();
+    std::fs::write(tmp.path().join("package.json"), r#"{ "version": "1.2.3" }"#).unwrap();
+
+    let package = Package::from_mod_dir(tmp.path()).unwrap();
+    assert_eq!(package.manifest_toml(), MANIFEST);
+    assert_eq!(read(&package.to_archive()).unwrap(), package);
+}
+
+#[test]
 fn archives_are_deterministic() {
     let tmp = tempfile::tempdir().unwrap();
     write_mod(&tmp.path().join("a"));

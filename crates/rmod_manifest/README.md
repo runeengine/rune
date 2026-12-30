@@ -24,6 +24,21 @@ rune = "0.0.1"                           # Rune versions the mod works with
 physics = "1.2"                          # version requirements, resolved from the registry
 ```
 
+In a mod directory, the version can be taken from the manifest of another package manager, so that
+it is written once:
+
+```toml
+[mod]
+version = { from = "Cargo.toml" }        # or "package.json"
+```
+
+- The path is relative to `rmod.toml`, and can lead out of the mod directory (`../package.json`).
+- From a `Cargo.toml`, `version.workspace = true` is followed to the workspace. Cargo itself is not
+  needed.
+- Packages have the version itself: `inherit_version` puts it in when a mod is published, stored
+  or packed. An archive whose `rmod.toml` names a file instead is refused.
+- `scribe` and `rune` from before this cannot read such a mod directory.
+
 The format is a draft and will change.
 
 ## Usage

@@ -10,9 +10,13 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune new` starts a project in a new directory, and `rune init` in one that is there. It has no
   mods yet.
 - `rune scribe new` and `rune scribe init` start a mod written in Rust, and `rune scribe build`
-  builds it. Building takes Rust, with its `wasm32-wasip2` target.
+  builds it. Building takes Rust, with its `wasm32-wasip2` target, and the same version in
+  `Cargo.toml` as in `rmod.toml`.
 - `rune run` and `rune pack` build the mods given by `path` that are written in Rust, so that they
   are never outdated. `--no-build` uses their components as they are.
+- `rmod.toml` can take the version of a mod from its `Cargo.toml` or `package.json`, with
+  `version = { from = "Cargo.toml" }`. Earlier versions of `rune` cannot read such a mod from its
+  directory. Published and packed, it has the version itself.
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
   now.

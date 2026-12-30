@@ -15,7 +15,8 @@ free of server, network and UI dependencies.
 
 An rmod archive (`<name>-<version>.rmod`) is a gzip-compressed tar holding exactly two
 regular files, at the paths they have in a mod directory: `rmod.toml` and the entry component
-it names. Other files in a mod directory are not packaged.
+it names. Other files in a mod directory are not packaged. A version that `rmod.toml` takes from
+one of them (`version = { from = "Cargo.toml" }`) is replaced by the version itself.
 
 - Archives are built deterministically (sorted entries, no timestamps, owners or OS marker),
   so packing the same mod twice with the same build of this crate gives the same bytes.
