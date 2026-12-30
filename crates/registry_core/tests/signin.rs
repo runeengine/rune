@@ -159,7 +159,7 @@ fn query_param(url: &str, name: &str) -> String {
         .unwrap_or_else(|| panic!("no {name} in {url}"))
 }
 
-/// The `name=value` part of the response's cookie.
+/// The `name=value` part of the response's first cookie.
 fn session_cookie(response: &Response) -> String {
     let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
     assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
@@ -190,7 +190,7 @@ async fn sign_in(app: &Router, code_is_nonce: bool) -> Response {
         app,
         get_req(
             &format!("/auth/oidc/callback?code={code}&state={state}"),
-            None,
+            Some(&session_cookie(&response)),
         ),
     )
     .await;
@@ -219,26 +219,32 @@ async fn sign_up_sign_in_and_manage_tokens() {
     let response = sign_in(&app, true).await;
     let signup = location(&response);
     assert!(signup.starts_with("/signup?ticket="), "{signup}");
-    let (_, html) = send(&app, get_req(&signup, None)).await;
+    let signup_cookie = session_cookie(&response);
+    let signup_cookie = Some(signup_cookie.as_str());
+    let (_, html) = send(&app, get_req(&signup, signup_cookie)).await;
     assert!(html.contains("value=\"alice-smith\""), "{html}");
     assert!(html.contains("alice@example.com"), "{html}");
     let ticket = hidden_field(&html, "ticket");
 
     for (login, says) in [("Not Valid", "not valid"), ("admin", "reserved")] {
         let form = [("ticket", ticket.as_str()), ("login", login)];
-        let (response, html) = send(&app, post_req("/signup", None, &form)).await;
+        let (response, html) = send(&app, post_req("/signup", signup_cookie, &form)).await;
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(html.contains(says), "{html}");
     }
     let (response, _) = send(
         &app,
-        post_req("/signup", None, &[("ticket", &ticket), ("login", "alice")]),
+        post_req(
+            "/signup",
+            signup_cookie,
+            &[("ticket", &ticket), ("login", "alice")],
+        ),
     )
     .await;
     assert_eq!(location(&response), "/account");
     let cookie = session_cookie(&response);
     // The sign-up ticket is used up.
-    let (response, _) = send(&app, get_req(&signup, None)).await;
+    let (response, _) = send(&app, get_req(&signup, signup_cookie)).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     let user = registry
@@ -330,14 +336,15 @@ async fn bad_sign_ins_are_refused() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let (response, _) = send(&app, get_req("/auth/oidc/login", None)).await;
     let authorize = location(&response);
+    let cookie = session_cookie(&response);
     let callback = format!(
         "/auth/oidc/callback?code={}&state={}",
         query_param(&authorize, "nonce"),
         query_param(&authorize, "state")
     );
-    let (response, _) = send(&app, get_req(&callback, None)).await;
+    let (response, _) = send(&app, get_req(&callback, Some(&cookie))).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let (response, _) = send(&app, get_req(&callback, None)).await;
+    let (response, _) = send(&app, get_req(&callback, Some(&cookie))).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     // The provider reports an error, or the provider is unknown.
@@ -510,7 +517,8 @@ async fn signing_out_ends_the_workos_session() {
         let (response, _) = send(&app, get_req("/auth/workos/login", None)).await;
         let state = query_param(&location(&response), "state");
         let uri = format!("/auth/workos/callback?code=the-code&state={state}");
-        send(&app, get_req(&uri, None)).await.0
+        let cookie = session_cookie(&response);
+        send(&app, get_req(&uri, Some(&cookie))).await.0
     };
     let sign_out = async |cookie: &str| {
         let (_, html) = send(&app, get_req("/account", Some(cookie))).await;
@@ -536,11 +544,12 @@ async fn signing_out_ends_the_workos_session() {
     };
 
     // The WorkOS session is known both after signing up and after signing in again.
-    let signup = location(&callback().await);
-    let (_, html) = send(&app, get_req(&signup, None)).await;
+    let response = callback().await;
+    let cookie = session_cookie(&response);
+    let (_, html) = send(&app, get_req(&location(&response), Some(&cookie))).await;
     let ticket = hidden_field(&html, "ticket");
     let form = [("ticket", ticket.as_str()), ("login", "jane")];
-    let (response, _) = send(&app, post_req("/signup", None, &form)).await;
+    let (response, _) = send(&app, post_req("/signup", Some(&cookie), &form)).await;
     sign_out(&session_cookie(&response)).await;
     sign_out(&session_cookie(&callback().await)).await;
 
