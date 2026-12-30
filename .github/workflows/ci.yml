@@ -1,8 +1,8 @@
-# Lints and tests every pull request and every push to main or a release branch. Those
-# pushes, and pull requests into them, are tested on every platform releases are built for;
-# pull requests into other branches skip the two Arm runners, which are slower and scarcer.
+# Lints and tests every pull request and every push to main or a release branch. Release
+# branches, and pull requests into them, are tested on every platform releases are built for;
+# the rest skips the two Arm runners, which are slower and scarcer.
 # A release (release.yml) only starts on a commit of a release branch this workflow passed
-# on, so every released target has been tested.
+# on, so every target of the runtime has been tested.
 # Design: docs/design/releasing.md.
 
 name: CI
@@ -23,6 +23,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Smaller caches, and faster builds. Backtraces keep the names of functions, not the lines.
+  CARGO_PROFILE_DEV_DEBUG: 0
   # The same list as in release.yml.
   FEDORA_PACKAGES: >-
     git jq gcc gcc-c++ clang mold pkgconf-pkg-config
@@ -60,6 +62,10 @@ jobs:
         run: rustup component add rustfmt clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main saves, here and below, and everything else restores what it saved: GitHub
+          # keeps 10 GB for the repository, and drops the caches used longest ago beyond that.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check formatting
         run: cargo fmt --all --check
@@ -136,6 +142,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Not `cargo package`, which stops at the crates that are not published instead of
       # leaving them out.
@@ -204,7 +211,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "27.0"
     steps: &test-steps
       - name: Install system packages
-        if: matrix.container
+        if: runner.os == 'Linux'
         run: |
           # shellcheck disable=SC2086 # split into options and packages on purpose
           dnf install -y $DNF_OPTIONS $FEDORA_PACKAGES
@@ -216,8 +223,12 @@ jobs:
       - name: Install Rust
         run: bash .github/scripts/install-rust.sh
 
-      # Unlike releases, which are built from nothing, tests use a cache.
+      # Unlike releases, which are built from nothing, tests use a cache. Not on Arm: main, whose
+      # caches the others restore, is not tested there.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.job == 'test'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The runtime's minimal-mode test loads this mod. Components are not committed
       # (.gitignore has *.wasm), so it is built from source here, as it would be locally.
@@ -229,22 +240,22 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-  # The Arm targets, for main and release branches only: on pushes to them and pull requests
-  # into them. Same steps as `test`.
-  test-arm:
-    name: Test (${{ matrix.name }})
-    if: github.event_name == 'push' || github.base_ref == 'main' || startsWith(github.base_ref, 'release/')
-    runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
+  # The Arm targets, for release branches only: on pushes to them and pull requests into them.
+  # Same steps as `test`, without the cache. Not a matrix: main requires these checks by name,
+  # and a job that is skipped counts as passed, but a skipped matrix never gets its names.
+  test-linux-arm:
+    name: Test (Linux Arm)
+    if: &release-branch startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')
+    runs-on: ubuntu-24.04-arm
+    container: fedora:44
     timeout-minutes: *test-timeout
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux Arm
-            runner: ubuntu-24.04-arm
-            container: fedora:44
-          - name: Windows Arm
-            runner: windows-11-arm
+    env: *test-env
+    steps: *test-steps
+
+  test-windows-arm:
+    name: Test (Windows Arm)
+    if: *release-branch
+    runs-on: windows-11-arm
+    timeout-minutes: *test-timeout
     env: *test-env
     steps: *test-steps

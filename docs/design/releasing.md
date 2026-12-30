@@ -201,17 +201,23 @@ check ──► build (matrix, 4 targets, no secrets) ──► release (environ
   `xcode-27` label yet: `.github/actionlint.yaml` declares it.
 - **Test**: `cargo test --workspace --locked`, after building the wasm mod the runtime's
   minimal-mode test loads (components are not committed). On Linux (in the same `fedora:44`
-  container as release builds) and Windows x64, and for `main` and release branches (pushes
-  to them and pull requests into them) also on Linux Arm and Windows Arm; not on macOS [for
-  now](#macos-is-paused). Pull requests into other branches skip the Arm runners, which are
-  slower and scarcer: an Arm-only failure there shows up once the branch's pull request into
-  `main` is opened. A release needs CI to have passed on the push to its release branch, so
-  every target is tested before it is released.
+  container as release builds) and Windows x64, and for release branches (pushes to them and
+  pull requests into them) also on Linux Arm and Windows Arm; not on macOS [for
+  now](#macos-is-paused). `main` and other pull requests skip the Arm runners, which are
+  slower and scarcer: an Arm-only failure shows up once the change reaches a release branch.
+  A release of the runtime needs CI to have passed on the push to its release branch, so
+  every target is tested before it is released. The front is released from `main`, so its Arm
+  executables are built, but not tested. The two Arm jobs are not a matrix, since `main`
+  [requires](#setting-up-the-repository) them by name: a skipped job counts as passed, but a
+  skipped matrix never reports the names of its jobs.
 
 Unlike release builds, it uses a cache (`Swatinem/rust-cache`): what it builds is never
-published. Each job has a time limit (30 minutes for lint, 60 for a test job, where a cold
-Windows build takes about 25), so a hung test fails the run instead of holding a runner for
-GitHub's default of six hours.
+published. GitHub keeps 10 GB of caches for the repository and drops those used longest ago
+beyond that, and a pull request's cache is of no use to others, so only `main` saves them,
+and the rest restores what it saved. The Arm jobs use none, and debug information is left out
+(`CARGO_PROFILE_DEV_DEBUG=0`) to keep them small. Each job has a time limit (30 minutes for
+lint, 60 for a test job, where a cold Windows build takes about 25), so a hung test fails the
+run instead of holding a runner for GitHub's default of six hours.
 
 Security advisories are checked apart, by
 [`advisories.yml`](../../.github/workflows/advisories.yml) (`cargo deny check advisories`):
