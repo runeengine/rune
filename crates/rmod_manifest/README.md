@@ -21,8 +21,13 @@ entry = "minimal_mod.wasm"               # relative to rmod.toml
 rune = "0.0.1"                           # Rune versions the mod works with
 
 [dependencies]                           # optional
-physics = "1.2"                          # version requirements, resolved from the registry
+physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 ```
+
+- A mod has a bare name, as here, or one in a scope: `@alice/minimal_mod`. Scopes have lowercase
+  letters, digits and `-`, as logins of registries do.
+- The keys of `[dependencies]` are aliases, which only this file uses: `Manifest::dependencies` has
+  the mods by their own names. `physics = "1.2"` is the mod whose own name is `physics`.
 
 In a mod directory, the version can be taken from the manifest of another package manager, so that
 it is written once:

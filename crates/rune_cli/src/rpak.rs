@@ -46,8 +46,8 @@ pub fn pack(
     let mods = crate::mods::resolve(&project_dir, offline, build)?
         .mods
         .into_iter()
-        .map(|module| rmod::Package::from_mod_dir(module.dir))
-        .collect::<Result<Vec<_>, _>>()
+        .map(|module| Ok((module.id, rmod::Package::from_mod_dir(module.dir)?)))
+        .collect::<Result<Vec<_>, rmod::Error>>()
         .map_err(|e| e.to_string())?;
     let (package, excluded) =
         Package::from_project_dir(&project_dir, mods).map_err(|e| e.to_string())?;
@@ -140,7 +140,7 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
 
     let lock = package.lock();
     lines.push(format!("mods:    {}", package.mods().count()));
-    for module in package.mods() {
+    for (alias, module) in package.mods() {
         let info = module.manifest();
         let name = &info.module.name;
         // The lockfile's word: the files are checked against it, where they came from cannot be.
@@ -148,8 +148,13 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
             Some(locked) => printable(&locked.source.to_string()),
             None => "not locked".to_owned(),
         };
+        let called = if alias == name {
+            name.clone()
+        } else {
+            format!("{alias}: {name}")
+        };
         lines.push(format!(
-            "  {name} {}  {}  {source}  rune: {}",
+            "  {called} {}  {}  {source}  rune: {}",
             info.module.version,
             size(module.entry().len() as u64),
             rune(info.compat.rune.as_ref())
@@ -210,12 +215,13 @@ pub fn mods(dir: &Path) -> Result<ModList, String> {
     let mods = manifest
         .mods
         .keys()
-        .map(|name| {
-            let dir = dir.join(MODS_DIR).join(name);
+        .map(|alias| {
+            let dir = dir.join(MODS_DIR).join(alias);
             let package = rmod::Package::from_mod_dir(&dir).map_err(|e| e.to_string())?;
             let manifest = package.manifest();
             Ok(ResolvedMod {
-                name: name.clone(),
+                alias: alias.clone(),
+                name: manifest.module.name.clone(),
                 version: manifest.module.version.clone(),
                 origin: ModOrigin::Path,
                 entry: dir.join(&manifest.module.entry),

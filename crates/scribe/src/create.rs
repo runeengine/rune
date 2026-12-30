@@ -79,8 +79,9 @@ fn mod_name(dir: &Path, name: Option<&str>) -> Result<String, Error> {
     Ok(name)
 }
 
-/// The name of the crate of the mod `name`: the same, unless Cargo refuses it.
+/// The name of the crate of the mod `name`: the same without its scope, unless Cargo refuses it.
 fn crate_name(name: &str) -> String {
+    let (_, name) = rmod::split_scope(name);
     if name.starts_with(|c: char| c.is_ascii_lowercase()) {
         name.to_owned()
     } else {
@@ -101,6 +102,7 @@ fn write_files(dir: &Path, name: String) -> Result<CreatedMod, Error> {
         // Mod names have nothing to escape in TOML or Rust.
         let contents = contents
             .replace("{{name}}", &name)
+            .replace("{{file}}", rmod::split_scope(&name).1)
             .replace("{{crate}}", &crate_name(&name));
         if !create_file(&dir.join(file), &contents)? {
             if file == MANIFEST_FILE_NAME {

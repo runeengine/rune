@@ -208,8 +208,8 @@ fn note(command: &ScribeCommand, error: &Error) -> Option<&'static str> {
     use ScribeCommand::{Init, New, Publish, Store};
     match (command, error) {
         (New { .. } | Init { .. }, Error::InvalidName(_)) => Some(
-            "names of mods have only lowercase letters, digits, `_` and `-`; give one with \
-             `--name`",
+            "names of mods have only lowercase letters, digits, `_` and `-`, after a scope if they \
+             have one (`@scope/name`); give one with `--name`",
         ),
         (New { .. }, Error::AlreadyExists { .. }) => {
             Some("to start a mod in a directory that is there, use `scribe init`")

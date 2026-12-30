@@ -19,14 +19,14 @@ An rpak archive (`<name>-<version>.rpak`) is a gzip-compressed tar of regular fi
 ```text
 rune.toml                      the project's manifest, as its author wrote it
 rune.lock                      if the project has one
-mods/<name>/rmod.toml          every mod `rune.toml` declares, wherever it came from
-mods/<name>/<entry>
+mods/<alias>/rmod.toml         every mod `rune.toml` declares, wherever it came from
+mods/<alias>/<entry>
 assets/...                     the project's assets
 ```
 
 - Every mod is bundled, so running an rpak needs no registry and no mod store. A mod is
-  always at `mods/<name>`: its `path` in `rune.toml`, if it has one, is where it was on the
-  author's machine and is not used.
+  always at `mods/<alias>`, by what `rune.toml` calls it and not by its own name: its `path` in
+  `rune.toml`, if it has one, is where it was on the author's machine and is not used.
 - Reading an archive checks that the bundled mods are exactly those declared, that they match
   the version requirements, each other's dependencies and the content hashes in `rune.lock`,
   and accepts no other file.

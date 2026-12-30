@@ -240,9 +240,16 @@ impl ModStore {
     /// Every stored mod, sorted by name, version and content hash.
     pub fn list(&self) -> Result<Vec<StoredMod>, Error> {
         let mut mods = Vec::new();
-        for (name, _) in subdirs(&self.root)? {
-            if rmod::is_valid_name(&name) {
-                mods.extend(self.entries(&name)?);
+        for (dir, path) in subdirs(&self.root)? {
+            // Mods in a scope are in a directory for the scope.
+            let names = if dir.starts_with('@') {
+                let mods = subdirs(&path)?.into_iter();
+                mods.map(|(name, _)| format!("{dir}/{name}")).collect()
+            } else {
+                vec![dir]
+            };
+            for name in names.iter().filter(|name| rmod::is_valid_name(name)) {
+                mods.extend(self.entries(name)?);
             }
         }
         Ok(mods)
@@ -281,9 +288,11 @@ impl ModStore {
         }
 
         // Write into a staging directory first so that the store never holds a partial mod.
-        let staging = self
-            .root
-            .join(format!(".staging-{name}-{version}-{}", std::process::id()));
+        let staging = self.root.join(format!(
+            ".staging-{}-{version}-{}",
+            name.replace('/', "-"),
+            std::process::id()
+        ));
         let info = toml::to_string(&StoredInfo {
             content_hash: Some(content_hash),
             source: source.clone(),
@@ -327,8 +336,11 @@ impl ModStore {
         }
         let dir = self.root.join(name).join(version.to_string());
         std::fs::remove_dir_all(&dir).map_err(io_error(&dir))?;
-        // Drop the name's directory once its last version is gone.
+        // Drop the name's directory once its last version is gone, and then the scope's.
         let _ = std::fs::remove_dir(self.root.join(name));
+        if let (Some(scope), _) = rmod::split_scope(name) {
+            let _ = std::fs::remove_dir(self.root.join(format!("@{scope}")));
+        }
         Ok(())
     }
 }

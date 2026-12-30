@@ -10,6 +10,14 @@
 - `Package::from_mod_dir` reads mods whose `rmod.toml` takes its version from a `Cargo.toml` or
   `package.json`, and writes the version itself into the package.
 - `inherit_version`, from `runeengine_rmod_manifest`.
+- The format of rmods: names can have a scope (`@alice/physics`), and so can the mods in
+  `[dependencies]`. Earlier versions cannot read such rmods.
+- `ScopedRequirement`, `split_scope`, `is_valid_scope`, `is_valid_bare_name` and `invalid_alias`,
+  from `runeengine_rmod_manifest`.
+
+### Changed
+
+- `is_valid_name` accepts names with a scope, which are two directories deep as a path.
 
 ## 0.1.0 - 2026-12-25
 

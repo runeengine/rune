@@ -6,16 +6,17 @@ use std::path::{Path, PathBuf};
 
 /// Writes a mod directory with `rmod.toml` and a fake entry component.
 fn write_mod(dir: &Path, name: &str, version: &str, dependencies: &str) -> PathBuf {
+    let file = name.rsplit('/').next().unwrap();
     fs::create_dir_all(dir).unwrap();
     fs::write(
         dir.join("rmod.toml"),
         format!(
-            "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"{name}.wasm\"\n\n\
+            "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"{file}.wasm\"\n\n\
              [dependencies]\n{dependencies}"
         ),
     )
     .unwrap();
-    fs::write(dir.join(format!("{name}.wasm")), b"\0asm").unwrap();
+    fs::write(dir.join(format!("{file}.wasm")), b"\0asm").unwrap();
     fs::write(dir.join("notes.txt"), "not part of the mod").unwrap();
     dir.to_path_buf()
 }
@@ -246,7 +247,8 @@ fn reports_every_unresolved_mod() {
         .unwrap();
 
     let project = tmp.path().join("game");
-    write_mod(&project.join("mods/renamed"), "other_name", "0.1.0", "");
+    write_mod(&project.join("mods/a"), "same", "0.1.0", "");
+    write_mod(&project.join("mods/b"), "same", "0.2.0", "");
     write_mod(
         &project.join("mods/needs_ui"),
         "needs_ui",
@@ -257,14 +259,106 @@ fn reports_every_unresolved_mod() {
         &project,
         "physics = \"2\"\n\
          missing = \"1\"\n\
-         renamed = { path = \"mods/renamed\" }\n\
+         first = { path = \"mods/a\" }\n\
+         second = { path = \"mods/b\" }\n\
          needs_ui = { path = \"mods/needs_ui\" }\n\
          gone = { path = \"mods/gone\" }\n",
     );
 
     let mut names = unresolved_names(resolve_project(&project, &store).unwrap_err());
     names.sort();
-    assert_eq!(names, ["gone", "missing", "physics", "renamed", "ui"]);
+    assert_eq!(names, ["gone", "missing", "physics", "second", "ui"]);
+}
+
+#[test]
+fn mods_in_scopes_are_stored_apart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    for (i, name) in ["ui", "@alice/ui", "@bob/ui", "@bob/physics"]
+        .iter()
+        .enumerate()
+    {
+        let src = write_mod(&tmp.path().join(i.to_string()), name, "1.0.0", "");
+        let stored = store.add(&src, false).unwrap();
+        assert!(stored.dir.starts_with(store.root().join(name)));
+    }
+    let names = || -> Vec<String> {
+        let mods = store.list().unwrap().into_iter();
+        mods.map(|m| m.name).collect()
+    };
+    assert_eq!(names(), ["@alice/ui", "@bob/physics", "@bob/ui", "ui"]);
+
+    let version = Version::new(1, 0, 0);
+    store.remove("@bob/ui", &version).unwrap();
+    assert_eq!(names(), ["@alice/ui", "@bob/physics", "ui"]);
+    store.remove("@bob/physics", &version).unwrap();
+    assert!(!store.root().join("@bob").exists());
+}
+
+#[test]
+fn projects_give_mods_aliases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let add = |dir: &str, name, version| {
+        let src = write_mod(&tmp.path().join(dir), name, version, "");
+        store.add(src, false).unwrap()
+    };
+    let locked = add("a", "@alice/physics", "1.2.0");
+    add("b", "@alice/physics", "1.3.0");
+    add("c", "@bob/physics", "1.5.0");
+
+    let project = tmp.path().join("game");
+    // It calls `@alice/physics` something else than the project does.
+    let dependency = "world = \"@alice/physics@1\"\n";
+    write_mod(
+        &project.join("mods/mine"),
+        "@carol/mine",
+        "0.1.0",
+        dependency,
+    );
+    let mods = "physics = \"@alice/physics@1.2\"\nphysics2 = \"@bob/physics@>=1.2, <2\"\n\
+                my_mod = { path = \"mods/mine\" }\n";
+    write_project(&project, mods);
+    Lockfile::new([locked.locked()])
+        .unwrap()
+        .write_to_project_dir(&project)
+        .unwrap();
+
+    let resolved: Vec<_> = resolve_project(&project, &store)
+        .unwrap()
+        .into_iter()
+        .map(|m| format!("{} {} {}", m.alias, m.name, m.version))
+        .collect();
+    assert_eq!(
+        resolved,
+        [
+            "my_mod @carol/mine 0.1.0",
+            "physics @alice/physics 1.2.0",
+            "physics2 @bob/physics 1.5.0",
+        ]
+    );
+
+    // The mod a dependency is on, not one with the same alias.
+    write_project(
+        &project,
+        "world = \"@bob/physics@1\"\nmy_mod = { path = \"mods/mine\" }\n",
+    );
+    let error = resolve_project(&project, &store).unwrap_err();
+    assert_eq!(unresolved_names(error), ["@alice/physics"]);
+}
+
+#[test]
+fn a_missing_bare_mod_says_how_to_write_one_of_a_registry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let error = |mods: &str| {
+        write_project(tmp.path(), mods);
+        resolve_project(tmp.path(), &store).unwrap_err().to_string()
+    };
+    let bare = error("physics = \"1.2\"\n");
+    assert!(bare.contains("\"@scope/physics@^1.2\""), "{bare}");
+    let scoped = error("physics = \"@alice/physics@1.2\"\n");
+    assert!(!scoped.contains("@scope"), "{scoped}");
 }
 
 #[test]

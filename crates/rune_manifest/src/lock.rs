@@ -11,12 +11,13 @@
 //! version = 1
 //!
 //! [[mod]]
-//! name = "physics"
+//! name = "@alice/physics"
 //! version = "1.2.0"
 //! source = "registry+https://mods.example.com"
 //! content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517"
 //! ```
 //!
+//! Mods are locked by their own names, not by the aliases `rune.toml` gives them.
 //! `path` dependencies are not locked: they are the project's own files.
 
 use rmod::ContentHash;
@@ -243,7 +244,7 @@ mod tests {
         let lock = Lockfile::new([
             locked("ui", "0.3.1", Source::Local),
             locked(
-                "physics",
+                "@alice/physics",
                 "1.2.0",
                 Source::registry("https://mods.example.com/"),
             ),
@@ -257,7 +258,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.find("physics").unwrap() < text.find("ui").unwrap(),
+            text.find("@alice/physics").unwrap() < text.find("ui").unwrap(),
             "{text}"
         );
         assert_eq!(text.parse::<Lockfile>().unwrap(), lock);

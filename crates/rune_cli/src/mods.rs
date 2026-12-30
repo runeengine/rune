@@ -143,7 +143,7 @@ pub fn list(
                 .strip_prefix(&module.dir)
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
-            id: module.name,
+            id: module.alias,
             version: module.version,
             dir: module.dir,
         })

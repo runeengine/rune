@@ -77,7 +77,7 @@ impl Project {
     fn packed_component(&self) -> Vec<u8> {
         let archive = fs::read(self.path("game-0.1.0.rpak")).unwrap();
         let package = Package::from_archive(&archive, Limits::default()).unwrap();
-        package.mods().next().unwrap().entry().to_vec()
+        package.mods().next().unwrap().1.entry().to_vec()
     }
 }
 

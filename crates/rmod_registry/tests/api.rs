@@ -209,6 +209,11 @@ async fn publishing_is_checked() {
         )
         .await;
     registry.publish(&alice, archive("ui", "1.0.0", "")).await;
+    let (status, body) = registry
+        .publish(&alice, archive("@alice/ui", "1.0.0", ""))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&body).contains("scope"));
 
     // No token, or an unknown one.
     let (status, body) = registry

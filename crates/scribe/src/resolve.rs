@@ -18,6 +18,9 @@ pub enum ModOrigin {
 /// A mod ready to be loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedMod {
+    /// What the project calls the mod: its key in `rune.toml`.
+    pub alias: String,
+    /// The mod's own name, from its `rmod.toml`.
     pub name: String,
     pub version: Version,
     pub origin: ModOrigin,
@@ -34,6 +37,7 @@ pub struct ResolvedMod {
 /// A declared mod that could not be resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unresolved {
+    /// The mod's key in `rune.toml`, or its own name if it is not there but another mod needs it.
     pub name: String,
     pub reason: String,
 }
@@ -74,18 +78,30 @@ pub fn resolve(
     let mut resolved = Vec::new();
     let mut manifests = Vec::new();
     let mut unresolved = Vec::new();
-    for (name, dependency) in &manifest.mods {
-        let pinned = lock.and_then(|lock| lock.get(name));
+    for (alias, dependency) in &manifest.mods {
+        let pinned = dependency
+            .name(alias)
+            .and_then(|name| lock.and_then(|lock| lock.get(name)));
         let rune = manifest.project.rune.as_ref();
-        match resolve_one(name, dependency, &project_dir, store, pinned, rune) {
+        match resolve_one(alias, dependency, &project_dir, store, pinned, rune) {
             Ok((module, mod_manifest)) => {
                 resolved.push(module);
                 manifests.push(mod_manifest);
             }
             Err(reason) => unresolved.push(Unresolved {
-                name: name.clone(),
+                name: alias.clone(),
                 reason,
             }),
+        }
+    }
+
+    // `rune.toml` can only tell for those it names; what a `path` mod is called is known now.
+    for (i, module) in resolved.iter().enumerate() {
+        if let Some(other) = resolved[..i].iter().find(|m| m.name == module.name) {
+            unresolved.push(Unresolved {
+                name: module.alias.clone(),
+                reason: format!("is the same mod as `{}`, `{}`", other.alias, module.name),
+            });
         }
     }
 
@@ -96,7 +112,12 @@ pub fn resolve(
             let satisfied = resolved
                 .iter()
                 .any(|other| &other.name == dependency && requirement.matches(&other.version));
-            if !satisfied && !unresolved.iter().any(|u| &u.name == dependency) {
+            // One that is declared but could not be resolved is reported already.
+            let reported = unresolved.iter().any(|u| {
+                let declared = manifest.mods.get(&u.name);
+                declared.and_then(|d| d.name(&u.name)).unwrap_or(&u.name) == dependency
+            });
+            if !satisfied && !reported {
                 unresolved.push(Unresolved {
                     name: dependency.clone(),
                     reason: format!(
@@ -116,7 +137,7 @@ pub fn resolve(
 }
 
 fn resolve_one(
-    name: &str,
+    alias: &str,
     dependency: &ModDependency,
     project_dir: &Path,
     store: &ModStore,
@@ -129,6 +150,9 @@ fn resolve_one(
             let requirement = dependency
                 .version()
                 .expect("rune.toml dependencies have a version or a path");
+            let name = dependency
+                .name(alias)
+                .expect("mods that are not given by path are named");
             let stored = match pinned {
                 Some(pinned) if !requirement.matches(&pinned.version) => {
                     return Err(format!(
@@ -167,7 +191,7 @@ fn resolve_one(
             (stored.dir, ModOrigin::Store, Some(locked))
         }
     };
-    resolve_dir(name, dependency, dir, origin, locked)
+    resolve_dir(alias, dependency, dir, origin, locked)
 }
 
 /// Why no stored mod matches `requirement`.
@@ -183,25 +207,39 @@ fn not_stored(name: &str, requirement: &VersionReq, store: &ModStore) -> Result<
             .join(", ")
     };
     Ok(format!(
-        "no version matching `{requirement}` in {} (stored: {stored})",
-        store.root().display()
+        "no version matching `{requirement}` in {} (stored: {stored}){}",
+        store.root().display(),
+        scope_hint(name, requirement)
     ))
+}
+
+/// What to add to an error about the missing mod `name`: how to write a mod of a registry, if it
+/// has a bare name, which only mods in the store have.
+pub(crate) fn scope_hint(name: &str, requirement: &VersionReq) -> String {
+    if rmod::is_valid_bare_name(name) {
+        format!("; a mod of a registry is written `{name} = \"@scope/{name}@{requirement}\"`")
+    } else {
+        String::new()
+    }
 }
 
 /// Reads the mod directory `dir` and checks it is the mod `dependency` declares.
 fn resolve_dir(
-    name: &str,
+    alias: &str,
     dependency: &ModDependency,
     dir: PathBuf,
     origin: ModOrigin,
     locked: Option<LockedMod>,
 ) -> Result<(ResolvedMod, rmod::Manifest), String> {
     let mod_manifest = rmod::Manifest::from_mod_dir(&dir).map_err(|e| e.to_string())?;
-    if mod_manifest.module.name != name {
+    let name = &mod_manifest.module.name;
+    if dependency
+        .name(alias)
+        .is_some_and(|declared| declared != name)
+    {
         return Err(format!(
-            "{} declares the name `{}`",
-            dir.join(rmod::MANIFEST_FILE_NAME).display(),
-            mod_manifest.module.name
+            "{} declares the name `{name}`",
+            dir.join(rmod::MANIFEST_FILE_NAME).display()
         ));
     }
     let version = mod_manifest.module.version.clone();
@@ -219,7 +257,8 @@ fn resolve_dir(
     }
 
     let module = ResolvedMod {
-        name: name.to_owned(),
+        alias: alias.to_owned(),
+        name: name.clone(),
         version,
         origin,
         dir,

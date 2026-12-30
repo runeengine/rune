@@ -21,10 +21,15 @@ fn module(name: &str, version: &str, extra: &str) -> rmod::Package {
     rmod::Package::new(toml, format!("{name} component").into_bytes()).unwrap()
 }
 
-fn mods() -> Vec<rmod::Package> {
+/// `module`, under an alias that is its own name.
+fn bundled(name: &str, version: &str, extra: &str) -> (String, rmod::Package) {
+    (name.to_owned(), module(name, version, extra))
+}
+
+fn mods() -> Vec<(String, rmod::Package)> {
     vec![
-        module("ui", "0.1.0", "[dependencies]\nphysics = \"1\"\n"),
-        module("physics", "1.2.3", ""),
+        bundled("ui", "0.1.0", "[dependencies]\nphysics = \"1\"\n"),
+        bundled("physics", "1.2.3", ""),
     ]
 }
 
@@ -100,22 +105,80 @@ fn mods_must_be_those_declared() {
             .unwrap_err()
             .to_string()
     };
-    let missing = build(vec![module("physics", "1.2.3", "")]);
+    let missing = build(vec![bundled("physics", "1.2.3", "")]);
     assert!(missing.contains("`ui` is declared"), "{missing}");
     let old = build(vec![
-        module("physics", "1.1.0", ""),
-        module("ui", "0.1.0", ""),
+        bundled("physics", "1.1.0", ""),
+        bundled("ui", "0.1.0", ""),
     ]);
     assert!(old.contains("does not match"), "{old}");
     let mut extra = mods();
-    extra.push(module("other", "1.0.0", ""));
+    extra.push(bundled("other", "1.0.0", ""));
     let extra = build(extra);
     assert!(extra.contains("`other` is bundled but not"), "{extra}");
     let needs = build(vec![
-        module("physics", "1.2.3", ""),
-        module("ui", "0.1.0", "[dependencies]\nphysics = \"2\"\n"),
+        bundled("physics", "1.2.3", ""),
+        bundled("ui", "0.1.0", "[dependencies]\nphysics = \"2\"\n"),
     ]);
     assert!(needs.contains("needs `physics`"), "{needs}");
+}
+
+#[test]
+fn mods_are_kept_by_their_aliases() {
+    let project = PROJECT.replace("\"1.2\"", "\"@alice/physics@1.2\"");
+    let physics = |name: &str| {
+        let toml = format!("[mod]\nname = \"{name}\"\nversion = \"1.2.3\"\nentry = \"a.wasm\"\n");
+        rmod::Package::new(toml, b"component".to_vec()).unwrap()
+    };
+    // Its author gives `@alice/physics` another alias.
+    let ui = |name: &str| {
+        let toml = format!(
+            "[mod]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"ui.wasm\"\n\
+             [dependencies]\nworld = \"@alice/physics@1\"\n"
+        );
+        rmod::Package::new(toml, b"component".to_vec()).unwrap()
+    };
+    let build = |lock, own_physics: &str, own_ui: &str| {
+        let mods = [
+            ("physics".to_owned(), physics(own_physics)),
+            ("ui".to_owned(), ui(own_ui)),
+        ];
+        Package::new(project.clone(), lock, mods, BTreeMap::new())
+    };
+
+    let good = physics("@alice/physics").content_hash();
+    let lock = |hash| lock(hash).replace("\"physics\"", "\"@alice/physics\"");
+    // A `path` mod may be called anything.
+    let package = build(Some(lock(good)), "@alice/physics", "@bob/ui").unwrap();
+    let paths: Vec<String> = package.files().into_keys().collect();
+    assert_eq!(
+        paths,
+        [
+            "mods/physics/a.wasm",
+            "mods/physics/rmod.toml",
+            "mods/ui/rmod.toml",
+            "mods/ui/ui.wasm",
+            "rune.lock",
+            "rune.toml",
+        ]
+    );
+    let read = Package::from_archive(&package.to_archive(), Limits::default()).unwrap();
+    assert_eq!(read, package);
+
+    let other = module("ui", "1.2.3", "").content_hash();
+    for (lock, own_physics, own_ui, expected) in [
+        (
+            Some(lock(other)),
+            "@alice/physics",
+            "ui",
+            "pinned by rune.lock",
+        ),
+        (None, "@bob/physics", "ui", "not `@alice/physics`"),
+        (None, "@alice/physics", "@alice/physics", "are the same mod"),
+    ] {
+        let error = build(lock, own_physics, own_ui).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
 }
 
 #[test]
@@ -183,11 +246,11 @@ fn a_package_is_unpacked_as_a_project_directory() {
     }
     let mods: Vec<_> = package()
         .mods()
-        .map(|module| {
-            rmod::Package::from_mod_dir(unpacked.join("mods").join(&module.manifest().module.name))
+        .map(|(alias, _)| {
+            let module = rmod::Package::from_mod_dir(unpacked.join("mods").join(alias));
+            (alias.to_owned(), module.unwrap())
         })
-        .collect::<Result<_, _>>()
-        .unwrap();
+        .collect();
     assert_eq!(
         Package::from_project_dir(&unpacked, mods).unwrap().0,
         package()

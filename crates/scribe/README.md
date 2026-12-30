@@ -20,6 +20,8 @@ into each project (like Cargo's registry cache rather than `node_modules`):
 └── credentials.toml              # API tokens saved by `scribe login`, by registry URL
 ```
 
+`<name>` is two directories for a mod in a scope, as in `mods/@alice/physics/`.
+
 `<id>` is the start of the mod's content hash (see [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod)), and
 `.rune-store.toml` records the full hash and where the mod came from (`registry+<url>`, or
 `local` for `store add`). The same name and version with different files, from two registries

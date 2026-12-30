@@ -2,6 +2,7 @@
 //! the store and writing them down in `rune.lock`.
 
 use crate::compat::{compat_fits, describe_need};
+use crate::resolve::scope_hint;
 use crate::{Error, ModStore, StoredMod, Unresolved};
 use rmod::{Checksum, Limits, Package};
 use rmod_api::{IndexVersion, ModIndex};
@@ -118,8 +119,8 @@ pub fn install<S: ModSource>(
     let mut locked = Vec::new();
     let mut downloaded = Vec::new();
     let mut unresolved = Vec::new();
-    for (name, dependency) in &manifest.mods {
-        let Some(requirement) = dependency.version() else {
+    for (alias, dependency) in &manifest.mods {
+        let (Some(name), Some(requirement)) = (dependency.name(alias), dependency.version()) else {
             continue;
         };
         let pinned = lock
@@ -150,7 +151,7 @@ pub fn install<S: ModSource>(
                 }
             }
             Err(reason) => unresolved.push(Unresolved {
-                name: name.clone(),
+                name: alias.clone(),
                 reason,
             }),
         }
@@ -247,15 +248,16 @@ fn install_new<S: ModSource>(
             return Err(no_version_works(requirement, rune, unfit));
         }
         return Err(format!(
-            "no version matching `{requirement}` in {} (stored: {})",
+            "no version matching `{requirement}` in {} (stored: {}){}",
             store.root().display(),
-            list_or_none(stored.into_iter().map(|m| m.version))
+            list_or_none(stored.into_iter().map(|m| m.version)),
+            scope_hint(name, requirement)
         ));
     };
     let source = connect(url);
     let index = source
         .index(name)?
-        .ok_or_else(|| format!("not found in {url}"))?;
+        .ok_or_else(|| format!("not found in {url}{}", scope_hint(name, requirement)))?;
     let entry = select(&index, requirement, rune).ok_or_else(|| {
         let unfit: Vec<_> = index
             .versions
