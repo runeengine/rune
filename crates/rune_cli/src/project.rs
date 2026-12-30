@@ -14,6 +14,15 @@ pub type Create = fn(&Path, Option<&str>, Option<&Version>) -> Result<String, St
 /// Makes the directory `dir`, which must not be there yet, and starts a project in it as
 /// [`init`] does. Returns the project's name.
 pub fn new(dir: &Path, name: Option<&str>, rune: Option<&Version>) -> Result<String, String> {
+    let name = new_project_name(dir, name)?;
+    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    write_files(dir, &name, rune)?;
+    Ok(name)
+}
+
+/// The name of a project to start in the directory `dir`, which must not be there yet: `name`, or
+/// else the directory's.
+pub fn new_project_name(dir: &Path, name: Option<&str>) -> Result<String, String> {
     // Also for a link to nothing, which `exists` does not see.
     if dir.symlink_metadata().is_ok() {
         return Err(format!(
@@ -23,10 +32,7 @@ pub fn new(dir: &Path, name: Option<&str>, rune: Option<&Version>) -> Result<Str
     }
     let absolute =
         std::path::absolute(dir).map_err(|e| format!("invalid path {}: {e}", dir.display()))?;
-    let name = project_name(&absolute, name)?;
-    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    write_files(dir, &name, rune)?;
-    Ok(name)
+    project_name(&absolute, name)
 }
 
 /// Starts a project in the directory `dir`, named `name` or else as the directory, which works

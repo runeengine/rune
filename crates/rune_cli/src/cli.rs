@@ -63,6 +63,15 @@ pub struct NewArgs {
     /// Name of the project. Defaults to the directory's.
     #[arg(long)]
     pub name: Option<String>,
+
+    /// Start from a copy of the project in a Git repository: OWNER/REPO on GitHub, or a URL or
+    /// path (such as ./template). Needs Git
+    #[arg(long, value_name = "REPOSITORY")]
+    pub template: Option<String>,
+
+    /// Tag or branch of the template to copy. Defaults to its default branch
+    #[arg(long, requires = "template")]
+    pub tag: Option<String>,
 }
 
 #[derive(Args)]

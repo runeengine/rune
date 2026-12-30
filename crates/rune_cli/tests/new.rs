@@ -120,3 +120,110 @@ fn a_name_has_to_fit_a_file_name() {
     let manifest = Manifest::from_project_dir(dir.path().join("game")).unwrap();
     assert_eq!(manifest.project.name, name);
 }
+
+/// Makes a Git repository in `dir` with `files`, tagged `v1`.
+fn make_repository(dir: &Path, files: &[(&str, &str)]) {
+    fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "--quiet"]);
+    for (path, contents) in files {
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "--quiet", "-m", "Start"]);
+    git(dir, &["tag", "v1"]);
+}
+
+/// Runs `git` in `dir`, whatever the settings of the user, and the hook the tests may run in.
+#[track_caller]
+fn git(dir: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+        .args(["-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false"])
+        .args(["-c", "core.hooksPath=none", "-c", "core.autocrlf=false"])
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    assert_succeeds(&output);
+}
+
+const TEMPLATE_MANIFEST: &str = "[project]\nname = \"template\" # its name\n\
+                                 version = \"0.2.0\"\nrune = \"0.1\"\n";
+
+#[test]
+fn a_template_is_copied_and_renamed() {
+    let dir = tempfile::tempdir().unwrap();
+    // Not what the template was made for.
+    install_toolchain(dir.path(), "0.3.9");
+    let template = dir.path().join("template");
+    make_repository(
+        &template,
+        &[
+            ("rune.toml", TEMPLATE_MANIFEST),
+            ("assets/note.txt", "first"),
+        ],
+    );
+    fs::write(template.join("assets/note.txt"), "second").unwrap();
+    git(&template, &["commit", "--quiet", "-am", "Change"]);
+
+    let new = |args: &[&str]| {
+        let output = rune(
+            dir.path(),
+            &[&["new", "--template", "./template"], args].concat(),
+        );
+        assert_succeeds(&output);
+    };
+    let read = |path: &str| fs::read_to_string(dir.path().join(path)).unwrap();
+
+    new(&["games/my_game"]);
+    assert_eq!(read("games/my_game/assets/note.txt"), "second");
+    let manifest = Manifest::from_project_dir(dir.path().join("games/my_game")).unwrap();
+    assert_eq!(manifest.project.name, "my_game");
+    assert_eq!(manifest.project.version.to_string(), "0.2.0");
+    assert_eq!(manifest.project.rune, Some("0.1".parse().unwrap()));
+    assert!(read("games/my_game/rune.toml").contains("# its name"));
+    assert!(!dir.path().join("games/my_game/.git").exists());
+
+    new(&["old", "--tag", "v1", "--name", "Old game"]);
+    assert_eq!(read("old/assets/note.txt"), "first");
+    let manifest = Manifest::from_project_dir(dir.path().join("old")).unwrap();
+    assert_eq!(manifest.project.name, "Old game");
+}
+
+#[test]
+fn a_template_that_cannot_be_used_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    make_repository(&dir.path().join("empty"), &[("README.md", "")]);
+    make_repository(&dir.path().join("invalid"), &[("rune.toml", "[project]")]);
+    make_repository(
+        &dir.path().join("valid"),
+        &[("rune.toml", TEMPLATE_MANIFEST)],
+    );
+
+    let fails = |args: &[&str], message: &str| {
+        let output = rune(dir.path(), &[&["new", "game"], args].concat());
+        assert_fails(&output, message);
+        assert!(!dir.path().join("game").exists());
+    };
+    fails(&["--template", "./empty"], "not a Rune project");
+    fails(&["--template", "./invalid"], "the template's rune.toml");
+    fails(&["--template", "./none"], "could not clone");
+    fails(&["--template", "./valid", "--tag", "v2"], "could not clone");
+    fails(&["--template", "valid"], "OWNER/REPO");
+    fails(&["--tag", "v1"], "--template");
+
+    // What is there is not touched.
+    let game = dir.path().join("game");
+    fs::create_dir(&game).unwrap();
+    fs::write(game.join("mine"), "").unwrap();
+    assert_fails(
+        &rune(dir.path(), &["new", "game", "--template", "./valid"]),
+        "already exists",
+    );
+    assert!(game.join("mine").is_file());
+}
