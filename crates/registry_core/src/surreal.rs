@@ -16,6 +16,7 @@ use crate::accounts::{
 use crate::auth::{Grant, Permission, TokenHash};
 use crate::scopes::{Scope, ScopeMember, ScopeRole};
 use jiff::Timestamp;
+use sha2::{Digest, Sha256};
 use surrealdb::engine::any::Any;
 use surrealdb::types::{Datetime, QueryError, SurrealValue};
 use surrealdb::{IndexedResults, Surreal};
@@ -49,6 +50,22 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
+impl Migration {
+    /// SHA-256 of the SQL, recorded with the migration to tell whether it changed since. Lines
+    /// of comments, blank lines and indentation do not count, as they change nothing in the
+    /// database.
+    fn hash(&self) -> String {
+        let mut hasher = Sha256::new();
+        for line in self.sql.lines().map(str::trim) {
+            if !line.is_empty() && !line.starts_with("--") {
+                hasher.update(line);
+                hasher.update("\n");
+            }
+        }
+        crate::auth::hex(&hasher.finalize())
+    }
+}
+
 /// Migrations of the tables defined by this crate (accounts, tokens, scopes, sessions and tickets).
 pub const MIGRATIONS: &[Migration] = &[Migration {
     version: 1,
@@ -64,15 +81,24 @@ const MIGRATION_TABLE: &str = "
     DEFINE FIELD IF NOT EXISTS component ON _migration TYPE string;
     DEFINE FIELD IF NOT EXISTS version ON _migration TYPE int;
     DEFINE FIELD IF NOT EXISTS name ON _migration TYPE string;
+    DEFINE FIELD IF NOT EXISTS hash ON _migration TYPE option<string>;
     DEFINE FIELD IF NOT EXISTS applied_at ON _migration TYPE datetime;
     DEFINE INDEX IF NOT EXISTS _migration_version ON _migration FIELDS component, version UNIQUE;
 ";
 
+#[derive(Debug, Clone, SurrealValue)]
+struct AppliedRow {
+    version: i64,
+    /// Missing if applied before hashes were recorded.
+    hash: Option<String>,
+}
+
 /// Applies the migrations of `component` that the database does not have yet, in order.
 ///
 /// Each registry runs this crate's [`MIGRATIONS`] under [`COMPONENT`], then its own under
-/// its own component name. Fails if the database has migrations newer than `migrations`,
-/// which means it was last used by a newer registry.
+/// its own component name. Fails, changing nothing, if a migration the database has is not the
+/// one in `migrations` anymore, so that the database has to be made anew, or if it has newer
+/// ones, which means it was last used by a newer registry.
 pub async fn migrate(
     db: &Surreal<Any>,
     component: &str,
@@ -91,16 +117,31 @@ pub async fn migrate(
         .await
         .and_then(|r| r.check())
         .map_err(backend)?;
-    // Taken as a list rather than with `math::max`, which gives a float (-inf) for none.
-    let applied: Vec<i64> = db
-        .query("SELECT VALUE version FROM _migration WHERE component = $component")
+    let applied: Vec<AppliedRow> = db
+        .query("SELECT version, hash FROM _migration WHERE component = $component")
         .bind(("component", component.to_owned()))
         .await
         .and_then(|r| r.check())
         .map_err(backend)?
         .take(0)
         .map_err(backend)?;
-    let applied = applied.into_iter().max().unwrap_or(0);
+    let changed = migrations.iter().find(|migration| {
+        applied.iter().any(|row| {
+            row.version == i64::from(migration.version) && row.hash != Some(migration.hash())
+        })
+    });
+    if let Some(migration) = changed {
+        return Err(StoreError::Backend(
+            format!(
+                "the database was made with another version of the schema: migration {} ({}) of \
+                 `{component}` has changed since. Such changes are not migrated: use a new \
+                 database, or the version of the registry that made this one",
+                migration.version, migration.name
+            )
+            .into(),
+        ));
+    }
+    let applied = applied.iter().map(|row| row.version).max().unwrap_or(0);
     if applied > migrations.len() as i64 {
         return Err(StoreError::Backend(
             format!(
@@ -117,7 +158,7 @@ pub async fn migrate(
             "BEGIN TRANSACTION;
              {}
              CREATE _migration SET component = $component, version = $version, name = $name,
-                 applied_at = time::now() RETURN NONE;
+                 hash = $hash, applied_at = time::now() RETURN NONE;
              COMMIT TRANSACTION;",
             migration.sql
         );
@@ -125,6 +166,7 @@ pub async fn migrate(
             .bind(("component", component.to_owned()))
             .bind(("version", i64::from(migration.version)))
             .bind(("name", migration.name.to_owned()))
+            .bind(("hash", migration.hash()))
             .await
             .and_then(|r| r.check())
             .map_err(|e| {
@@ -825,6 +867,40 @@ mod tests {
         migrate(&db, COMPONENT, &later).await.unwrap();
         let err = migrate(&db, COMPONENT, MIGRATIONS).await.unwrap_err();
         assert!(err.to_string().contains("newer registry"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn databases_of_changed_migrations_are_refused() {
+        let migration = |sql| Migration {
+            version: 1,
+            name: "first",
+            sql,
+        };
+        const SQL: &str = "-- Things.\nDEFINE TABLE thing SCHEMAFULL;\n";
+        let db = connect("mem://", "test", "test").await.unwrap();
+        migrate(&db, "test", &[migration(SQL)]).await.unwrap();
+
+        // Comments and layout change nothing in the database.
+        let same = "-- Other words.\r\n\r\n  DEFINE TABLE thing SCHEMAFULL;";
+        migrate(&db, "test", &[migration(same)]).await.unwrap();
+
+        let refused = async |sql| {
+            let err = migrate(&db, "test", &[migration(sql)]).await.unwrap_err();
+            assert!(err.to_string().contains("use a new database"), "{err}");
+        };
+        refused("DEFINE TABLE thing SCHEMALESS;").await;
+        migrate(&db, "test", &[migration(SQL)]).await.unwrap();
+
+        // As applied before hashes were recorded, with others that no longer exist.
+        db.query(
+            "UPDATE _migration UNSET hash;
+             CREATE _migration SET component = 'test', version = 2, name = 'second',
+                 applied_at = time::now();",
+        )
+        .await
+        .and_then(|r| r.check())
+        .unwrap();
+        refused(SQL).await;
     }
 
     #[tokio::test]
