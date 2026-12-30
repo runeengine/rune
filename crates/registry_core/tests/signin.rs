@@ -418,13 +418,14 @@ async fn github_identity_is_the_user_id() {
     assert!(err.to_string().contains("The code is wrong."), "{err}");
 }
 
-#[tokio::test]
-async fn workos_identity_is_the_environment_and_user_id() {
+/// A stand-in for WorkOS, whose environment has `client_default` as its default application,
+/// and a client of it for the application `client_id`.
+async fn workos_client(client_id: &'static str) -> (String, workos::Client) {
     let app = Router::new().route(
         "/user_management/authenticate",
-        post(|Json(body): Json<Value>| async move {
+        post(move |Json(body): Json<Value>| async move {
             assert_eq!(body["grant_type"], "authorization_code");
-            assert_eq!(body["client_id"], "client_123");
+            assert_eq!(body["client_id"], client_id);
             assert_eq!(body["client_secret"], "sk_test_1");
             assert_eq!(body["code"], "the-code");
             assert!(!body["code_verifier"].as_str().unwrap().is_empty());
@@ -437,7 +438,11 @@ async fn workos_identity_is_the_environment_and_user_id() {
                     "created_at": "2026-01-01T00:00:00Z",
                     "updated_at": "2026-01-01T00:00:00Z",
                 },
-                "access_token": "at",
+                "access_token": jwt(json!({
+                    "iss": "https://api.workos.com/user_management/client_default",
+                    "client_id": client_id,
+                    "sub": "user_01ABC",
+                })),
                 "refresh_token": "rt",
             }))
         }),
@@ -445,11 +450,17 @@ async fn workos_identity_is_the_environment_and_user_id() {
     let url = serve(app).await;
     let client = workos::Client::builder()
         .api_key("sk_test_1")
-        .client_id("client_123")
+        .client_id(client_id)
         .base_url(&url)
         .build();
+    (url, client)
+}
+
+#[tokio::test]
+async fn workos_identity_is_the_environment_and_user_id() {
+    let (url, client) = workos_client("client_default").await;
     let provider = WorkOsProvider::new(client).with_display_name("Rune account");
-    assert_eq!(provider.provider_id(), "workos:client_123");
+    assert_eq!(provider.provider_id(), "workos:client_default");
     assert_eq!(provider.display_name(), "Rune account");
 
     let start = provider
@@ -474,8 +485,39 @@ async fn workos_identity_is_the_environment_and_user_id() {
         )
         .await
         .unwrap();
-    assert_eq!(signed_in.identity.provider, "workos:client_123");
+    assert_eq!(signed_in.identity.provider, "workos:client_default");
     assert_eq!(signed_in.identity.subject, "user_01ABC");
     assert_eq!(signed_in.suggested_login.as_deref(), Some("jane-doe"));
     assert_eq!(signed_in.email.as_deref(), Some("Jane.Doe@example.com"));
+}
+
+#[tokio::test]
+async fn workos_applications_of_an_environment_share_identities() {
+    let callback = "http://registry.test/auth/workos/callback";
+    let mut identities = Vec::new();
+    for client_id in ["client_default", "client_other"] {
+        let (_, client) = workos_client(client_id).await;
+        let provider = WorkOsProvider::new(client).with_environment_client_id("client_default");
+        let start = provider.authorize(callback, "the-state").unwrap();
+        assert_eq!(query_param(&start.url, "client_id"), client_id);
+        let signed_in = provider
+            .finish(callback, "the-code", &start.continuation)
+            .await
+            .unwrap();
+        identities.push(signed_in.identity);
+    }
+    assert_eq!(identities[0], identities[1]);
+}
+
+#[tokio::test]
+async fn workos_refuses_another_environment_client_id() {
+    let callback = "http://registry.test/auth/workos/callback";
+    let (_, client) = workos_client("client_other").await;
+    let provider = WorkOsProvider::new(client);
+    let start = provider.authorize(callback, "the-state").unwrap();
+    let err = provider
+        .finish(callback, "the-code", &start.continuation)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("client_default"), "{err}");
 }

@@ -33,7 +33,7 @@ pub struct TokenId(pub String);
 /// |---|---|---|
 /// | GitHub (github.com) | `github` | the numeric user id |
 /// | OpenID Connect | the issuer URL, without a trailing `/` | the ID token's `sub` |
-/// | WorkOS | `workos:<client id>` (one per WorkOS environment) | the user id (`user_01…`) |
+/// | WorkOS | `workos:<client id of the environment's default application>` | the user id (`user_01…`) |
 /// | Accounts made on the server (`token create`) | `local:<registry instance id>` | the login |
 ///
 /// A subject is only unique within its provider, which is why both are needed.
