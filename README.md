@@ -59,8 +59,14 @@ rune new my_game
 ```
 
 This makes the directory `my_game`, with a `rune.toml` that has no mods yet. `rune init` does the
-same in a directory that is there. `rune new my_game --template owner/repo` copies a project
-on GitHub instead.
+same in a directory that is there.
+
+To start from a project that works, with a mod written in Rust, copy a
+[template](https://github.com/runeengine/templates):
+
+```sh
+rune new my_game --template runeengine/templates/2d
+```
 
 ## Running a project
 

@@ -89,7 +89,7 @@ fn manifest(name: &str, rune: Option<&Version>) -> String {
          {rune}\n\
          [mods]\n\
          # The mods the project is made of, from a registry or a local directory:\n\
-         # physics = \"1.2\"\n\
+         # physics = \"@alice/physics@1.2\"\n\
          # my_mod = {{ path = \"mods/my_mod\" }}\n"
     )
 }
