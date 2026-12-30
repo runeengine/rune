@@ -41,7 +41,7 @@ registry are to be too, instead of having flat names, each with its owners, as o
 - Mods given by `path` or added with `scribe store add` may have a bare name, as now.
 - Scopes have the characters of logins: lowercase letters, digits and `-`, by the same rules
   (`is_valid_login` in `registry_core`).
-- Names such as `@rune` and `@runeengine` are reserved.
+- `@rune`, `@runeengine`, `@rpak`, `@rmod`, `@mod` and `@mods` are reserved.
 
 ### Who owns a scope
 
@@ -49,6 +49,7 @@ registry are to be too, instead of having flat names, each with its owners, as o
 - A scope cannot have the login of someone else's account, nor a new account the name of someone
   else's scope.
 - **Members** publish and yank the mods of the scope. **Admins** also manage its members.
+  A scope always keeps at least one admin.
 - Mods no longer have owners of their own. Someone who is to publish one mod has to be a member of
   its scope.
 - `scribe scope create`, `list`, `add` and `remove` replace `scribe owner`.
@@ -70,6 +71,8 @@ my_mod = { path = "../my_mod" }
 - `physics = "1.2"` still means a mod with the bare name `physics`, from the store. Since it may be
   meant for a mod of a registry, the error when there is none says to write
   `"@scope/physics@1.2"`.
+- `physics = { version = "1.2" }` still means the same as `physics = "1.2"`, but does not take
+  `"@alice/physics@1.2"`: there is one way to write a mod of a registry.
 - The same mod under two aliases is an error.
 - `[dependencies]` in `rmod.toml` is written the same way.
 - `rune.lock` records the mod's own name (`@alice/physics`), not the alias. Whether a mod's
@@ -94,13 +97,6 @@ The `id` a runtime is given for each mod, and the directory `mods/<name>` in an 
 ### Left out for now
 
 - A registry for each scope, such as a company's own beside the public one.
-
-### Still to settle
-
-- Whether `physics = { version = "1.2" }`, which means the same as `physics = "1.2"` today, also
-  takes `"@alice/physics@1.2"`.
-- Whether a scope must keep an admin, as a mod must keep an owner now.
-- The full list of reserved names.
 
 ## Worth taking
 
