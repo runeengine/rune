@@ -10,7 +10,8 @@
 - `RuneHome::rpaks_dir`, where the front unpacks rpaks.
 - `new_mod` and `init_mod`, which start a mod written in Rust, and `build_mod`, which builds one.
   They are the commands `new`, `init` and `build`, as variants of `cli::ScribeCommand`.
-  `build_mod` can be told not to download anything.
+  `build_mod` fails if the crate and `rmod.toml` have different versions, and can be told not to
+  download anything.
 - `Error::AlreadyExists`, `Error::Build` and `Error::NoCargo`.
 
 ### Changed

@@ -5,6 +5,12 @@
 
 ## Unreleased
 
+### Added
+
+- `Package::from_mod_dir` reads mods whose `rmod.toml` takes its version from a `Cargo.toml` or
+  `package.json`, and writes the version itself into the package.
+- `inherit_version`, from `runeengine_rmod_manifest`.
+
 ## 0.1.0 - 2026-12-25
 
 ### Added

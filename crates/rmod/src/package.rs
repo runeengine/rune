@@ -1,6 +1,6 @@
 //! Building and reading rmod archives.
 
-use crate::{ContentHash, Error, MANIFEST_FILE_NAME, Manifest};
+use crate::{ContentHash, Error, MANIFEST_FILE_NAME, Manifest, inherit_version};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
 use std::cell::Cell;
@@ -51,7 +51,8 @@ impl Package {
     }
 
     /// Reads the mod directory `dir`: its `rmod.toml` and the entry component it names.
-    /// Other files in the directory are not part of the package.
+    /// Other files in the directory are not part of the package, so a version that `rmod.toml`
+    /// takes from one of them is written into the package's.
     pub fn from_mod_dir(dir: impl AsRef<Path>) -> Result<Self, Error> {
         let dir = dir.as_ref();
         let manifest_path = dir.join(MANIFEST_FILE_NAME);
@@ -60,6 +61,7 @@ impl Package {
                 path: manifest_path,
                 source,
             })?;
+        let manifest_toml = inherit_version(manifest_toml, dir).map_err(Error::Manifest)?;
         let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
         let entry_path = dir.join(&manifest.module.entry);
         let entry = match std::fs::read(&entry_path) {
@@ -213,7 +215,7 @@ impl Package {
         &self.manifest
     }
 
-    /// The contents of `rmod.toml`, as written by the mod's author.
+    /// The contents of `rmod.toml`, as written by the mod's author but for an inherited version.
     pub fn manifest_toml(&self) -> &str {
         &self.manifest_toml
     }

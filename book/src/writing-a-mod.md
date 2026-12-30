@@ -42,12 +42,20 @@ rune run
 
 `rune run` builds the crate and puts the component where `rmod.toml` says,
 `mods/my_mod/my_mod.wasm`. After a change, just run the project again. `rune pack` builds mods
-too.
+too. The version in `Cargo.toml` has to be the one in `rmod.toml`, or be left out.
 
 With `--no-build`, both use the component that is there. To only build the mod:
 
 ```sh
 rune scribe build mods/my_mod
+```
+
+To write the version only once, have `rmod.toml` take it from `Cargo.toml`, or from a
+`package.json`. Mods are published with the version itself:
+
+```toml
+[mod]
+version = { from = "Cargo.toml" }
 ```
 
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in the

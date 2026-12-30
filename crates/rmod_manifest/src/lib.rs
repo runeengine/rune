@@ -20,7 +20,15 @@
 //! physics = "1.2"                          # version requirements, resolved from the registry
 //! ```
 //!
+//! In a mod directory, the version can be that of a `Cargo.toml` or a `package.json`, with
+//! `version = { from = "Cargo.toml" }`. [`Manifest::from_mod_dir`] reads it from there. Packages
+//! have the version itself, which [`inherit_version`] puts in.
+//!
 //! The format is a draft and will change.
+
+mod inherit;
+
+pub use inherit::inherit_version;
 
 use semver::{Version, VersionReq};
 use serde::Deserialize;
@@ -74,14 +82,14 @@ pub fn is_valid_name(name: &str) -> bool {
 }
 
 impl Manifest {
-    /// Reads and parses the manifest at `path`.
+    /// Reads and parses the manifest at `path`, whose version can be [inherited](inherit_version).
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
         let contents = std::fs::read_to_string(path).map_err(|source| Error::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        contents.parse()
+        inherit_version(contents, path.parent().unwrap_or(Path::new("")))?.parse()
     }
 
     /// Reads and parses `rmod.toml` inside the mod directory `dir`.
@@ -131,6 +139,7 @@ impl Manifest {
     }
 }
 
+/// Parses a manifest that has its version itself, as those of packages do.
 impl FromStr for Manifest {
     type Err = Error;
 

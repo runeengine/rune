@@ -92,6 +92,36 @@ fn building_says_what_is_wrong() {
 }
 
 #[test]
+fn versions_of_the_mod_and_its_crate_have_to_agree() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_succeeds(&scribe(dir.path(), &["new", "my_mod"]));
+    let module = dir.path().join("my_mod");
+    // Fails to build, which shows whether the versions were accepted.
+    fs::write(module.join("src/lib.rs"), "not Rust").unwrap();
+    lock_as_example(&module, "my_mod");
+    let original = fs::read_to_string(module.join("Cargo.toml")).unwrap();
+    let build_with = |version: &str, workspace: &str| {
+        let manifest = original.replace("version = \"0.1.0\"\n", version);
+        let manifest = manifest.replace("[workspace]", &format!("[workspace]\n{workspace}"));
+        fs::write(module.join("Cargo.toml"), manifest).unwrap();
+        scribe(&module, &["build"])
+    };
+
+    let differ = "0.1.0 in rmod.toml, but 0.2.0 in Cargo.toml";
+    assert_fails(&build_with("version = \"0.2.0\"\n", ""), differ);
+    let inherited = "version.workspace = true\n";
+    let workspace = |version: &str| format!("[workspace.package]\nversion = \"{version}\"\n");
+    assert_fails(&build_with(inherited, &workspace("0.2.0")), differ);
+
+    assert_fails(
+        &build_with(inherited, &workspace("0.1.0")),
+        "could not compile",
+    );
+    // A crate does not need a version.
+    assert_fails(&build_with("", ""), "could not compile");
+}
+
+#[test]
 fn new_mods_are_kept_like_the_example() {
     let dir = tempfile::tempdir().unwrap();
     assert_succeeds(&scribe(dir.path(), &["new", "minimal_mod"]));

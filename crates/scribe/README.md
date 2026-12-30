@@ -103,13 +103,14 @@ The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in 
 
 `build` runs `cargo build --release` for `wasm32-wasip2`, which has to be installed
 (`rustup target add wasm32-wasip2`), and copies the component of the crate to the `mod.entry` of
-`rmod.toml`, whatever the crate is named. `rune run` and `rune pack` build the mods a project
+`rmod.toml`, whatever the crate is named. It fails if the crate and `rmod.toml` have different
+versions; a crate without a version is fine. `rune run` and `rune pack` build the mods a project
 gives by `path` in the same way. Mods in other languages are built with their own tools.
 
 `publish`, `yank` and changing owners use the token saved by `login` for that registry.
 `publish` does not build the mod: it sends `rmod.toml` and the entry it names, as they are in
-the directory. Published versions are for good: they can be yanked, but not replaced or
-deleted.
+the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
+Published versions are for good: they can be yanked, but not replaced or deleted.
 
 ## Role
 
