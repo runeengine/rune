@@ -2,31 +2,42 @@
 
 use super::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn, suggest_login};
 use crate::accounts::Identity;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::Deserialize;
 use workos::{AuthKitAuthorizationUrlParams, AuthKitPkceCodeExchangeParams};
 
 /// Sign-in with WorkOS AuthKit, which offers whatever the WorkOS environment allows (email,
 /// GitHub, Google, enterprise SSO, …) on its hosted page.
 ///
-/// The identity is `workos:<client id>` and the WorkOS user id. A WorkOS environment has
-/// its own client id and its own users, so staging and production are different providers,
-/// while every registry using the same environment recognizes the same person.
+/// The identity is `workos:<environment client id>` and the WorkOS user id. The applications
+/// of a WorkOS environment share its users but each have a client id, so the environment is
+/// named by the client id of its default application: every registry using the environment
+/// recognizes the same person, whichever application it signs in with. Staging and production
+/// are different environments, and so different providers.
+///
+/// A registry signing in with another application than the default one says which that is with
+/// [`with_environment_client_id`](Self::with_environment_client_id). Signing in fails if
+/// WorkOS names another, rather than making accounts under the wrong identity.
 #[derive(Clone)]
 pub struct WorkOsProvider {
     client: workos::Client,
+    environment_client_id: String,
     display_name: String,
 }
 
 impl WorkOsProvider {
-    /// A provider from a WorkOS client built with the environment's API key and client id.
-    /// Its redirect URI must be the registry's `/auth/workos/callback`.
+    /// A provider from a WorkOS client built with an application's API key and client id,
+    /// taken to be the environment's default application. Its redirect URI must be the registry's `/auth/workos/callback`.
     pub fn new(client: workos::Client) -> Self {
         Self {
+            environment_client_id: client.client_id().to_owned(),
             client,
             display_name: "WorkOS".to_owned(),
         }
     }
 
-    /// A provider for the WorkOS environment with `api_key` and `client_id`.
+    /// A provider for the WorkOS application with `api_key` and `client_id`.
     pub fn from_credentials(api_key: impl Into<String>, client_id: impl Into<String>) -> Self {
         Self::new(
             workos::Client::builder()
@@ -42,9 +53,16 @@ impl WorkOsProvider {
         self
     }
 
+    /// Names the environment by the client id of its default application, needed when signing
+    /// in with another of its applications.
+    pub fn with_environment_client_id(mut self, client_id: impl Into<String>) -> Self {
+        self.environment_client_id = client_id.into();
+        self
+    }
+
     /// The provider part of identities from this environment.
     pub fn provider_id(&self) -> String {
-        format!("workos:{}", self.client.client_id())
+        format!("workos:{}", self.environment_client_id)
     }
 }
 
@@ -52,12 +70,31 @@ impl std::fmt::Debug for WorkOsProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WorkOsProvider")
             .field("client_id", &self.client.client_id())
+            .field("environment_client_id", &self.environment_client_id)
             .finish_non_exhaustive()
     }
 }
 
 fn sdk_error(error: workos::Error) -> SignInError {
     SignInError::new(format!("WorkOS: {error}"))
+}
+
+/// The client id of the environment's default application, from the issuer of an access token
+/// (`https://api.workos.com/user_management/client_...`), which is the same for all of the
+/// environment's applications. `None` if the issuer names no client, as in WorkOS's legacy
+/// issuer mode.
+///
+/// The token's signature is not checked: it comes straight from WorkOS over TLS.
+fn issuer_client_id(access_token: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Claims {
+        iss: String,
+    }
+    let payload = access_token.split('.').nth(1)?;
+    let payload = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    let claims: Claims = serde_json::from_slice(&payload).ok()?;
+    let last = claims.iss.trim_end_matches('/').rsplit('/').next()?;
+    last.starts_with("client_").then(|| last.to_owned())
 }
 
 impl IdentityProvider for WorkOsProvider {
@@ -102,6 +139,15 @@ impl IdentityProvider for WorkOsProvider {
                 })
                 .await
                 .map_err(sdk_error)?;
+            if let Some(actual) = issuer_client_id(answer.access_token.expose())
+                && actual != self.environment_client_id
+            {
+                return Err(SignInError::new(format!(
+                    "WorkOS: the environment's default application is {actual}, not {}; \
+                     set it as the environment's client id",
+                    self.environment_client_id
+                )));
+            }
             let user = answer.user;
             let suggested_login = user.email.split('@').next().and_then(suggest_login);
             Ok(SignedIn {

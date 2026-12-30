@@ -35,12 +35,17 @@ part of an identity names the provider itself, never a name from a registry's co
 |---|---|---|
 | GitHub | `github` (`github:<URL>` for GitHub Enterprise Server) | the numeric user id |
 | OpenID Connect | the issuer URL, without a trailing `/` | the ID token's `sub` |
-| WorkOS | `workos:<client id>`, one per WorkOS environment | the user id (`user_01…`) |
+| WorkOS | `workos:<client id>`, of the WorkOS environment's default application | the user id (`user_01…`) |
 | Made with `token create` | `local:<instance id>`, unique to the registry | the login |
 
 A subject is unique only within its provider, which is why both are kept. Registries using
 the same WorkOS environment, GitHub or issuer share people; staging and production WorkOS
 environments do not.
+
+The applications of a WorkOS environment share its users, but each have their own client id.
+Registries may each use an application of their own, as long as those that do not use the
+default one are given its client id (`WorkOsProvider::with_environment_client_id`). Signing in
+fails if it is not the one WorkOS names in its access tokens.
 
 A login is chosen in the registry the first time someone signs in (a provider's user name or
 email is only suggested) and does not follow later changes at the provider.
