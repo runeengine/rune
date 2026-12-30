@@ -12,6 +12,8 @@ const PROJECT: &str = r#"
 [project]
 name = "game"
 version = "0.1.0"
+
+[compat]
 rune = "0.0.3"
 
 [mods]
@@ -101,6 +103,8 @@ fn runs_unpacked_with_the_mods_it_bundles() {
     assert!(output.status.success(), "{}", stderr(&output));
     let [dir] = setup.unpacked().try_into().unwrap();
     assert_eq!(fs::read(dir.join("assets/img/a.png")).unwrap(), b"png");
+    // Runtimes only start in a directory with one.
+    assert!(dir.join("rune.toml").is_file());
 
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let started = format!("-- {} --level 2", dir.display());
@@ -153,8 +157,9 @@ fn an_rpak_that_cannot_run_is_refused() {
 impl Setup {
     /// Packs a project without mods and runs it, which unpacks it. Returns the start of its hash.
     fn unpack(&self, name: &str, version: &str, asset: &str) -> String {
-        let project =
-            format!("[project]\nname = \"{name}\"\nversion = \"{version}\"\nrune = \"0.0.3\"\n");
+        let project = format!(
+            "[project]\nname = \"{name}\"\nversion = \"{version}\"\n\n[compat]\nrune = \"0.0.3\"\n"
+        );
         let assets = BTreeMap::from([("a.txt".to_owned(), asset.as_bytes().to_vec())]);
         let path = self.path("other.rpak");
         let archive = Package::new(project, None, [], assets)
@@ -201,6 +206,13 @@ fn unpacked_rpaks_are_listed_and_removed() {
     let old = setup.unpack("game", "0.9.0", "a");
     let other = setup.unpack("gamer", "0.9.0", "a");
     let again = setup.unpack("gamer", "0.9.0", "b");
+    setup.unpack("@alice/game", "0.9.0", "a");
+    assert!(
+        setup
+            .rpak(&["remove", "@alice/game@0.9.0"])
+            .status
+            .success()
+    );
     let mut gamers = [other.clone(), again].map(|hash| format!("gamer 0.9.0 ({hash})"));
     gamers.sort();
     let game = [
@@ -272,4 +284,20 @@ fn an_rpak_that_is_running_is_not_removed() {
 
     assert!(setup.rpak(&["remove", "game"]).status.success());
     assert!(setup.unpacked().is_empty());
+}
+
+#[test]
+fn an_rpak_for_other_runtimes_is_not_run() {
+    let setup = Setup::new();
+    let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n[compat]\nother = \"1\"\n";
+    let package = Package::new(project.to_owned(), None, [], BTreeMap::new()).unwrap();
+    let path = setup.path("game.rpak");
+    fs::write(&path, package.to_archive()).unwrap();
+    let output = setup.run(&path, &[]);
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(
+        stderr.contains("works with `other`, not with Rune"),
+        "{stderr}"
+    );
 }

@@ -18,7 +18,7 @@ impl Project {
         project.write(
             "game/rune.toml",
             &format!(
-                "[project]\nname = \"{name}\"\nversion = \"0.1.0\"\nrune = \"0.3\"\n\
+                "[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[compat]\nrune = \"0.3\"\n\
                  [mods]\nui = {{ path = \"../ui\" }}\n"
             ),
         );
@@ -81,7 +81,7 @@ fn a_project_is_packed_with_its_mods_and_assets() {
             "assets/img/a.png",
             "mods/ui/rmod.toml",
             "mods/ui/ui.wasm",
-            "rune.toml"
+            "rpak.toml"
         ]
     );
 
@@ -121,13 +121,53 @@ fn a_project_that_could_not_run_is_not_packed() {
 }
 
 #[test]
-fn the_file_has_a_name_that_works() {
-    let project = Project::new("../game", "0.3");
-    assert_fails(&project.pack(&["game"]), "--output");
+fn a_project_can_be_for_other_runtimes_too() {
+    let project = Project::new("game", "0.3");
+    let manifest = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    let with = |compat: &str| {
+        project.write(
+            "game/rune.toml",
+            &manifest.replace("rune = \"0.3\"\n", compat),
+        );
+        project.pack(&["game"])
+    };
+    assert_fails(
+        &with("rnue = \"0.3\"\n"),
+        "works with `rnue`, not with Rune",
+    );
+    assert_fails(&with("rune = \"0.3\"\n[other]\na = 1\n"), "\"other\"");
+    assert!(!project.path("game-0.1.0.rpak").exists());
+
+    let output = with("rune = \"0.3\"\nother = \"1\"\n[runtime.other]\na = 1\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("spelled: `other`"), "{stderr}");
+
+    project.write(
+        "ui/rmod.toml",
+        "[mod]\nname = \"ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+         [compat]\nother = \"1\"\n",
+    );
+    assert_fails(
+        &project.pack(&["game"]),
+        "mod `ui` 0.2.0 works with `other`, not with Rune",
+    );
+}
+
+#[test]
+fn the_file_is_named_as_the_project() {
+    let project = Project::new("@alice/my_game", "0.3");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let packed = project.path("alice-my_game-0.1.0.rpak");
+    assert_eq!(read(&packed).manifest().project.name, "@alice/my_game");
+
     assert_fails(&project.pack(&["game", "-o", "game.zip"]), ".rpak");
     let output = project.pack(&["game", "-o", "game.rpak"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(read(&project.path("game.rpak")).mods().count(), 1);
+
+    assert_fails(&Project::new("../game", "0.3").pack(&["game"]), "`title`");
 }
 
 /// Runs `rune rpak inspect` without a Rune home, which it does not need.
@@ -190,7 +230,7 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
          source = \"registry+https://example.com/\\u001b[2K\"\ncontent_hash = \"{}\"\n",
         module.content_hash()
     );
-    let manifest = "[project]\nname = \"a\\u001b[2Jb\"\nversion = \"0.1.0\"\n\
+    let manifest = "[project]\nname = \"a\"\ntitle = \"a\\u001b[2Jb\"\nversion = \"0.1.0\"\n\
                     description = \"one\\nrune: ^9\\u009b1m\"\n[mods]\nui = \"0.2\"\n";
     let assets = [("a\u{1b}[1m".to_owned(), Vec::new())].into();
     let package = Package::new(
@@ -206,10 +246,11 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
 
     let output = inspect(&path, &["--files"]);
     let shown = lines(&output);
-    assert_eq!(shown[0], "a?[2Jb 0.1.0");
-    assert_eq!(shown[1], "one?rune: ^9?1m");
-    assert_eq!(shown[2], "rune:    any version (none is declared)");
-    assert!(shown[6].contains("registry+https://example.com/?[2K"));
+    assert_eq!(shown[0], "a 0.1.0");
+    assert_eq!(shown[1], "title:   a?[2Jb");
+    assert_eq!(shown[2], "one?rune: ^9?1m");
+    assert_eq!(shown[3], "rune:    any version (none is declared)");
+    assert!(shown[7].contains("registry+https://example.com/?[2K"));
     assert!(shown.contains(&"  assets/a?[1m  0 B"));
     let controls = |line: &&str| line.contains(char::is_control);
     assert!(!shown.iter().any(controls), "{shown:?}");

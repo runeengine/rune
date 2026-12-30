@@ -20,7 +20,7 @@ impl Project {
         };
         project.write(
             "rune.toml",
-            "[project]\nname = \"game\"\nversion = \"0.1.0\"\nrune = \"0.3\"\n\
+            "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\n[compat]\nrune = \"0.3\"\n\
              [mods]\nui = { path = \"mods/ui\" }\n",
         );
         project.write(

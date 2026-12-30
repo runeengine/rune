@@ -37,8 +37,8 @@ blobs/<sha256>        the contents of each file, never changed once there
     { "path": "assets/player.glb", "size": 1843200, "sha256": "5c68...1bdd" },
     { "path": "mods/physics/physics.wasm", "size": 90112, "sha256": "09af...77e2" },
     { "path": "mods/physics/rmod.toml", "size": 214, "sha256": "e13b...c05a" },
-    { "path": "rune.lock", "size": 311, "sha256": "77d0...41f9" },
-    { "path": "rune.toml", "size": 187, "sha256": "a4c2...9e10" }
+    { "path": "rpak.lock", "size": 311, "sha256": "77d0...41f9" },
+    { "path": "rpak.toml", "size": 187, "sha256": "a4c2...9e10" }
   ]
 }
 ```
@@ -54,7 +54,7 @@ blobs/<sha256>        the contents of each file, never changed once there
 
 - **The same package**: an archive and an index of it hold the same files, so either can be made
   from the other. The archive stays what is shared, published and run with `rune run`.
-- **Nothing is repeated**: the name, version and Rune requirement stay in `rune.toml`, which is a
+- **Nothing is repeated**: the name, version and Rune requirement stay in `rpak.toml`, which is a
   blob of its own. A copy in the index could say something else.
 - **JSON**: only tools write and read it, and a page can without a parser of its own.
 - **Blobs can be shared** by all builds, and by several games, that name the same directory.
@@ -67,7 +67,7 @@ does not depend on JSON's formatting or on `blobs`, and is the same for an archi
 files.
 
 The content hash of each mod follows too, from its two files and their paths in its directory. So
-whether a mod is the one `rune.lock` pins, and whether it is compiled already, is known before
+whether a mod is the one `rpak.lock` pins, and whether it is compiled already, is known before
 downloading it.
 
 A path must not hold a line feed, or two packages could have the same hash. Reading archives
@@ -88,7 +88,7 @@ questions](#open-questions).
 1. **Get the index**, with `Cache-Control: no-cache`, and check it: a known `format`, paths valid
    and distinct, and sizes that add up to no more than the limit.
 2. **Compare the content hash** with the builds kept. If this one is complete, go to step 7.
-3. **Get the small files first**: `rune.toml`, `rune.lock` and each `rmod.toml`. With the hashes in
+3. **Get the small files first**: `rpak.toml`, `rpak.lock` and each `rmod.toml`. With the hashes in
    the index they are enough for the checks an archive gets: that the mods are those declared, fit
    each other and the lock, and that this version of Rune can run them. What cannot run fails here,
    before the large files.

@@ -17,7 +17,7 @@ It makes:
 The project is named as its directory. To give it another name, use `--name`:
 
 ```sh
-rune new my_game --name "My Game"
+rune new my_game --name "@alice/my_game"
 ```
 
 To start a project in a directory that is there, such as a repository you cloned, use `rune init`
@@ -58,7 +58,8 @@ rune new my_game --template https://git.example.com/owner/repo --dir 2d
 ```
 
 All files of the template are copied, such as its README and license, but not its history or
-submodules. In `rune.toml`, only the project's name is changed.
+submodules. In `rune.toml`, only the project's name is changed, and its
+`title` removed.
 
 Any directory with a `rune.toml` in a repository can be a template: there is nothing to add to it.
 Mods it takes by `path` have to be in that directory too, as nothing outside of it is copied. That

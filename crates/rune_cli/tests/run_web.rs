@@ -19,7 +19,7 @@ fn setup() -> tempfile::TempDir {
     fs::create_dir(dir.path().join("project")).unwrap();
     fs::write(
         dir.path().join("project/rune.toml"),
-        "[project]\nname = \"game\"\nversion = \"0.1.0\"\nrune = \"0.0.3\"\n",
+        "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\n[compat]\nrune = \"0.0.3\"\n",
     )
     .unwrap();
     dir

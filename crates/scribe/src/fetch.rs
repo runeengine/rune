@@ -1,10 +1,10 @@
 //! Installing the mods a project needs: picking versions, downloading those missing from
 //! the store and writing them down in `rune.lock`.
 
-use crate::compat::{compat_fits, describe_need};
+use crate::compat::{compat_fits, describe_compat, describe_need};
 use crate::resolve::scope_hint;
 use crate::{Error, ModStore, StoredMod, Unresolved};
-use rmod::{Checksum, Limits, Package};
+use rmod::{Checksum, Compat, Limits, Package};
 use rmod_api::{IndexVersion, ModIndex};
 use rune_manifest::{LockedMod, Lockfile, Manifest, Source};
 use semver::{Version, VersionReq};
@@ -76,7 +76,7 @@ pub fn select<'a>(
         .versions
         .iter()
         .filter(|v| !v.yanked && requirement.matches(&v.version))
-        .filter(|v| compat_fits(rune, v.rune.as_ref()))
+        .filter(|v| compat_fits(rune, &v.compat))
         .max_by(|a, b| a.version.cmp(&b.version))
 }
 
@@ -105,7 +105,7 @@ pub struct Installed {
 /// Mods with a bare name are only looked for in the store: those in registries are in a scope.
 ///
 /// A version "works with" the project when its `compat.rune` contains every Rune version the
-/// project's `[project] rune` allows (see [`fits`](crate::fits)); others are never picked.
+/// project's own allows (see [`fits`](crate::fits)); others are never picked.
 ///
 /// `connect` opens the registry at a URL. Every mod that could not be installed is reported
 /// together in [`Error::Unresolved`], after the others are stored.
@@ -117,7 +117,7 @@ pub fn install<S: ModSource>(
     connect: impl Fn(&str) -> S,
 ) -> Result<Installed, Error> {
     let registry_source = registry.map(Source::registry);
-    let rune = manifest.project.rune.as_ref();
+    let rune = manifest.rune().map_err(Error::ProjectManifest)?;
     let mut locked = Vec::new();
     let mut downloaded = Vec::new();
     let mut unresolved = Vec::new();
@@ -171,7 +171,7 @@ fn install_locked<S: ModSource>(
     connect: &impl Fn(&str) -> S,
 ) -> Result<Option<(StoredMod, bool)>, String> {
     if let Some(stored) = store.find_locked(pinned).map_err(|e| e.to_string())? {
-        if !compat_fits(rune, stored.rune_compat().as_ref()) {
+        if !compat_fits(rune, &stored.compat()) {
             return Ok(None);
         }
         // The same files, perhaps stored from elsewhere: still locked to where they were.
@@ -204,7 +204,7 @@ fn install_locked<S: ModSource>(
             rune_manifest::LOCK_FILE_NAME
         ));
     }
-    if !compat_fits(rune, entry.rune.as_ref()) {
+    if !compat_fits(rune, &entry.compat) {
         return Ok(None);
     }
     download(&pinned.name, entry, store, &source).map(|module| Some((module, true)))
@@ -228,7 +228,7 @@ fn install_new<S: ModSource>(
         .into_iter()
         .filter(|m| requirement.matches(&m.version))
         .filter(|m| registry.is_none_or(|r| m.source == *r || m.source == Source::Local))
-        .filter(|m| compat_fits(rune, m.rune_compat().as_ref()))
+        .filter(|m| compat_fits(rune, &m.compat()))
         .max_by_key(|m| (m.version.clone(), Some(&m.source) == registry));
     if let Some(stored) = stored {
         return Ok((stored, false));
@@ -238,7 +238,7 @@ fn install_new<S: ModSource>(
         let unfit: Vec<_> = stored
             .iter()
             .filter(|m| requirement.matches(&m.version))
-            .filter_map(|m| Some((m.version.clone(), m.rune_compat()?)))
+            .map(|m| (m.version.clone(), m.compat()))
             .collect();
         if !unfit.is_empty() {
             return Err(no_version_works(requirement, rune, unfit));
@@ -259,7 +259,7 @@ fn install_new<S: ModSource>(
             .versions
             .iter()
             .filter(|v| !v.yanked && requirement.matches(&v.version))
-            .filter_map(|v| Some((v.version.clone(), v.rune.clone()?)))
+            .map(|v| (v.version.clone(), v.compat.clone()))
             .collect();
         if !unfit.is_empty() {
             return no_version_works(requirement, rune, unfit);
@@ -285,16 +285,16 @@ fn install_new<S: ModSource>(
     download(name, entry, store, &source).map(|module| (module, true))
 }
 
-/// Why none of the versions matching `requirement`, which declare these `compat.rune`, can
+/// Why none of the versions matching `requirement`, which work with these runtimes, can
 /// be used by a project needing `rune`.
 fn no_version_works(
     requirement: &VersionReq,
     rune: Option<&VersionReq>,
-    unfit: Vec<(Version, VersionReq)>,
+    unfit: Vec<(Version, Compat)>,
 ) -> String {
     let unfit: Vec<String> = unfit
         .into_iter()
-        .map(|(version, compat)| format!("{version} works with Rune {compat}"))
+        .map(|(version, compat)| format!("{version} {}", describe_compat(&compat)))
         .collect();
     format!(
         "no version matching `{requirement}` works with {} ({})",
@@ -356,7 +356,7 @@ mod tests {
         IndexVersion {
             version: v.parse().unwrap(),
             dependencies: Default::default(),
-            rune: None,
+            compat: Compat::default(),
             checksum: Checksum::of(v.as_bytes()),
             content_hash: ContentHash::of_files([("rmod.toml", v.as_bytes())]),
             yanked,

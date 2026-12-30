@@ -11,15 +11,30 @@ without pulling in the others' dependencies.
 
 ```toml
 [project]
-name = "minimal"
+name = "minimal"                         # or in a scope: "@alice/minimal"
+title = "Minimal"                        # optional: what people see
 version = "0.1.0"
 description = "A minimal Rune project"   # optional
+
+[compat]                                 # optional
+rune = "0.3"                             # Rune versions the project works with
 
 [mods]                                   # optional
 physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 ui = "0.3"                               # a mod in the store whose own name is `ui`
 my_mod = { path = "../my_mod" }          # local mod directory
+
+[runtime.rune]                           # optional: settings that only Rune reads; it has none yet
 ```
+
+- `name` says which project it is, and has the characters of a mod's name. Only publishing needs a
+  scope, and only a registry checks it. `title` can have any characters.
+- `[compat]` has the runtimes the project works with. Any one of them is enough, and Rune only reads
+  its own: a project with others but not `rune` is not for Rune.
+- Unknown fields are ignored, but `rune pack` refuses unknown tables at the top level.
+
+In an rpak, the same files are called `rpak.toml` and `rpak.lock`: see
+[`docs/design/rpak-format.md`](https://github.com/runeengine/rune/blob/main/docs/design/rpak-format.md).
 
 The keys of `[mods]` are aliases: what the project calls each mod, whatever its own name is. Two
 mods called `physics`, in different scopes, get different aliases; the same mod cannot have two.

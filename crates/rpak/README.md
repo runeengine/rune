@@ -17,18 +17,21 @@ and UI dependencies.
 An rpak archive (`<name>-<version>.rpak`) is a gzip-compressed tar of regular files:
 
 ```text
-rune.toml                      the project's manifest, as its author wrote it
-rune.lock                      if the project has one
-mods/<alias>/rmod.toml         every mod `rune.toml` declares, wherever it came from
+rpak.toml                      the project's `rune.toml`, as its author wrote it
+rpak.lock                      its `rune.lock`, if it has one
+mods/<alias>/rmod.toml         every mod the manifest declares, wherever it came from
 mods/<alias>/<entry>
 assets/...                     the project's assets
 ```
 
+- The manifest and lockfile are named the same whatever runtime an rpak is for. Unpacking names them
+  `rune.toml` and `rune.lock` again (see
+  [`docs/design/rpak-format.md`](https://github.com/runeengine/rune/blob/main/docs/design/rpak-format.md)).
 - Every mod is bundled, so running an rpak needs no registry and no mod store. A mod is
   always at `mods/<alias>`, by what `rune.toml` calls it and not by its own name: its `path` in
   `rune.toml`, if it has one, is where it was on the author's machine and is not used.
 - Reading an archive checks that the bundled mods are exactly those declared, that they match
-  the version requirements, each other's dependencies and the content hashes in `rune.lock`,
+  the version requirements, each other's dependencies and the content hashes in the lockfile,
   and accepts no other file.
 - It caps how much an archive may expand to (`Limits`), since archives come from anyone.
 - Archives are built deterministically, as [rmod](https://github.com/runeengine/rune/tree/main/crates/rmod)'s are.

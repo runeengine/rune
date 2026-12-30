@@ -24,6 +24,7 @@ interface Info {
   /** What the files were checked for: the build, or `development`. */
   checked: string;
   name: string;
+  title: string;
   mods: { name: string; hash: string }[];
   assets: string[];
 }
@@ -89,7 +90,7 @@ async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
     for (const path of info.assets) {
       assets.push([path, await keptFile(dir, ["assets", ...path.split("/")])]);
     }
-    return { name: info.name, assets, mods, cached };
+    return { title: info.title, assets, mods, cached };
   });
 }
 
@@ -126,6 +127,7 @@ async function unpack(
   const info: Info = {
     checked,
     name: project.name,
+    title: project.title,
     mods: project.mods.map(({ name, hash }) => ({ name, hash })),
     assets: project.files
       .filter(({ path }) => path.startsWith("assets/"))

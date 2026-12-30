@@ -86,6 +86,8 @@ A project's `rune.toml` looks like this:
 [project]
 name = "hello_world"
 version = "0.1.0"
+
+[compat]
 rune = "0.0.2"                              # Rune versions it runs with
 
 [mods]

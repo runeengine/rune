@@ -41,12 +41,12 @@ pub struct StoredMod {
 }
 
 impl StoredMod {
-    /// Rune versions the mod works with (`compat.rune` in its `rmod.toml`), if declared.
-    /// `None` too when its `rmod.toml` cannot be read; resolving it reports that.
-    pub fn rune_compat(&self) -> Option<VersionReq> {
+    /// The runtimes the mod works with, from its `rmod.toml`. Any when that cannot be read;
+    /// resolving it reports that.
+    pub fn compat(&self) -> rmod::Compat {
         rmod::Manifest::from_mod_dir(&self.dir)
-            .ok()
-            .and_then(|manifest| manifest.compat.rune)
+            .map(|manifest| manifest.compat)
+            .unwrap_or_default()
     }
 
     /// The lockfile entry for this mod.
@@ -187,7 +187,7 @@ impl ModStore {
         prefer: Option<&Source>,
     ) -> Result<Option<StoredMod>, Error> {
         self.find_where(name, requirement, prefer, |m| {
-            crate::compat::compat_fits(rune, m.rune_compat().as_ref())
+            crate::compat::compat_fits(rune, &m.compat())
         })
     }
 

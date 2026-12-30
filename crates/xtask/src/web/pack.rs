@@ -33,7 +33,7 @@ pub fn pack(feature: &str) -> Result<PathBuf> {
     fs::write(
         project.join("rune.toml"),
         format!(
-            "[project]\nname = \"{feature}\"\nversion = \"0.1.0\"\nrune = \">=0.0.1\"\n\n\
+            "[project]\nname = \"{feature}\"\nversion = \"0.1.0\"\n\n[compat]\nrune = \">=0.0.1\"\n\n\
              [mods]\nbench = {{ path = \"mods/bench\" }}\n"
         ),
     )?;

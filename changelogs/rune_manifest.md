@@ -12,13 +12,24 @@
 - The format of `rune.lock`: names can have a scope. Earlier versions cannot read it with such a
   name. Its version is still 1, as files without one are the same.
 - `ModDependency::name`, a mod's own name.
+- The format of `rune.toml`: `[compat]` has the runtimes a project works with, `[runtime.<name>]`
+  settings for one, and `title` in `[project]` what people see. Earlier versions ignore all three.
+- `Manifest::rune`, `Manifest::compat`, `Manifest::runtime`, `Project::title`,
+  `Project::display_name`, `check_top_level`, `invalid_name` and `Error::NotForRune`.
 
 ### Changed
 
+- Breaking: names of projects are written as those of mods, and can have a scope
+  (`@alice/my_game`). Others are refused.
+- Breaking: the new variant of `Error` has to be handled where it is matched exhaustively.
 - Breaking: the new variant `ModDependency::Scoped` has to be handled where it is matched
   exhaustively.
 - Keys of `[mods]` that are not lowercase letters, digits, `_` and `-` are refused here, as is the
   same mod under two aliases.
+
+### Removed
+
+- Breaking: `Project::rune`, and `rune` in `[project]`, which is ignored: `[compat]` has it.
 
 ## 0.1.0 - 2026-12-25
 

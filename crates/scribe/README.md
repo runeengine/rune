@@ -41,7 +41,7 @@ touches the network, so the runtime can use it.
 and content hash. For each mod:
 
 Only versions that work with the project are picked: those whose `compat.rune` contains
-every Rune version the project's `[project] rune` allows (a project without one allows every
+every Rune version the project's own allows (a project without one allows every
 version, so only mods without `compat.rune` fit it). Mods without `compat.rune` always fit.
 
 1. If `rune.lock` pins a version that still matches `rune.toml` and works with the project,

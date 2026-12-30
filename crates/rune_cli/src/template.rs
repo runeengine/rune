@@ -20,8 +20,8 @@ pub struct Template<'a> {
 }
 
 /// Makes the directory `dir`, which must not be there yet, and copies the project `template` into
-/// it, without its history or the rest of its repository. Only the project's name is changed: to
-/// `name`, or else to the directory's. Returns it.
+/// it, without its history or the rest of its repository. Only what the project is called is changed: it
+/// is named `name`, or else as the directory, and loses its title. Returns the name.
 ///
 /// Nothing of the template is run.
 pub fn new(
@@ -237,13 +237,18 @@ fn keep_only(inner: &Path, dir: &Path) -> Result<(), String> {
         })
 }
 
-/// `manifest` with the project named `name`, and otherwise as it was, comments included.
+/// `manifest` with the project named `name` and without a title, which was the template's, and
+/// otherwise as it was, comments included.
 fn rename(manifest: &str, name: &str) -> Result<String, String> {
     let mut document: DocumentMut = manifest.parse().map_err(|e| format!("{e}"))?;
-    let value = document
+    let project: Option<&mut dyn TableLike> = document
         .get_mut("project")
-        .and_then(Item::as_table_like_mut)
-        .and_then(|project: &mut dyn TableLike| project.get_mut("name"))
+        .and_then(Item::as_table_like_mut);
+    let value = project
+        .and_then(|project| {
+            project.remove("title");
+            project.get_mut("name")
+        })
         .and_then(Item::as_value_mut)
         .ok_or("it does not name the project")?;
     let decor = value.decor().clone();
@@ -314,12 +319,21 @@ mod tests {
         let manifest = "# About\n[project]\nname = 'old' # its name\nversion = \"1.0.0\"\n\n\
                         [mods]\nname = \"1\"\n";
         assert_eq!(
-            rename(manifest, "My Game").unwrap(),
-            manifest.replace("'old'", "\"My Game\"")
+            rename(manifest, "@alice/my_game").unwrap(),
+            manifest.replace("'old'", "\"@alice/my_game\"")
         );
         assert_eq!(
             rename("project = { name = \"old\", version = \"1.0.0\" }\n", "new").unwrap(),
             "project = { name = \"new\", version = \"1.0.0\" }\n"
+        );
+        // The title is the template's.
+        assert_eq!(
+            rename(
+                "[project]\nname = \"old\"\ntitle = \"Old\"\nversion = \"1.0.0\"\n",
+                "new"
+            )
+            .unwrap(),
+            "[project]\nname = \"new\"\nversion = \"1.0.0\"\n"
         );
     }
 }

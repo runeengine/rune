@@ -5,16 +5,23 @@
 //!
 //! ```toml
 //! [project]
-//! name = "minimal"
+//! name = "minimal"                         # or in a scope: "@alice/minimal"
+//! title = "Minimal"                        # what people see; optional
 //! version = "0.1.0"
 //! description = "A minimal Rune project"
+//!
+//! [compat]                                 # the runtimes it works with, any of which will do
 //! rune = "0.3"                             # Rune versions it works with
 //!
 //! [mods]
 //! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 //! ui = "0.3"                               # a mod in the store whose own name is `ui`
 //! my_mod = { path = "../my_mod" }          # local mod directory
+//!
+//! [runtime.rune]                           # settings that only Rune reads
 //! ```
+//!
+//! In an rpak, the same file is called `rpak.toml` (see `docs/design/rpak-format.md`).
 //!
 //! The keys of `[mods]` are aliases: what the project calls each mod, whatever its own name is.
 
@@ -22,7 +29,7 @@ mod lock;
 
 pub use lock::{LOCK_FILE_NAME, LockError, LockedMod, Lockfile, Source};
 
-use rmod::ScopedRequirement;
+use rmod::{Compat, NotForRune, RuntimeTables, ScopedRequirement};
 use semver::{Version, VersionReq};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Visitor};
@@ -35,24 +42,33 @@ use std::str::FromStr;
 /// File name of the manifest inside a project directory.
 pub const MANIFEST_FILE_NAME: &str = "rune.toml";
 
+/// The tables at the top level of a manifest. All other names are reserved for the format.
+const TABLES: [&str; 4] = ["project", "compat", "mods", "runtime"];
+
 /// Contents of a `rune.toml` file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
     pub project: Project,
+    #[serde(default)]
+    pub compat: Compat,
     /// Mods the project depends on, by the aliases it gives them.
     #[serde(default)]
     pub mods: BTreeMap<String, ModDependency>,
+    #[serde(default)]
+    pub runtime: RuntimeTables,
 }
 
 /// The `[project]` table.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Project {
+    /// What identifies the project, written as the name of a mod is: `my_game`, or
+    /// `@alice/my_game` in a scope. Whoever wrote the manifest chose the scope: it does not prove
+    /// who made the project.
     pub name: String,
+    /// What the project is called for people, in any characters.
+    pub title: Option<String>,
     pub version: Version,
     pub description: Option<String>,
-    /// The Rune versions the project works with, which `rune run` picks a toolchain by.
-    /// `None` accepts any version.
-    pub rune: Option<VersionReq>,
 }
 
 /// One entry of the `[mods]` table.
@@ -74,6 +90,13 @@ pub struct DetailedModDependency {
     /// Path to a local mod's directory (not to a `.wasm` file), relative to the directory
     /// containing `rune.toml`.
     pub path: Option<PathBuf>,
+}
+
+impl Project {
+    /// What to call the project where people read it: its title, or else its name.
+    pub fn display_name(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.name)
+    }
 }
 
 impl<'de> Deserialize<'de> for ModDependency {
@@ -166,7 +189,18 @@ impl Manifest {
         Self::from_path(dir.as_ref().join(MANIFEST_FILE_NAME))
     }
 
+    /// The Rune versions the project works with (`compat.rune`), which `rune run` picks a toolchain
+    /// by. `None` accepts any version. Fails with [`Error::NotForRune`] if it is only for other
+    /// runtimes.
+    pub fn rune(&self) -> Result<Option<&VersionReq>, Error> {
+        self.compat.rune().map_err(Error::NotForRune)
+    }
+
     fn validate(&self) -> Result<(), Error> {
+        let name = &self.project.name;
+        if !rmod::is_valid_name(name) {
+            return Err(Error::Invalid(invalid_name(name)));
+        }
         let mut aliases = HashMap::new();
         for (name, dependency) in &self.mods {
             if !rmod::is_valid_bare_name(name) {
@@ -199,6 +233,27 @@ impl FromStr for Manifest {
     }
 }
 
+/// Why `name` cannot be the name of a project.
+pub fn invalid_name(name: &str) -> String {
+    format!(
+        "project name {name:?} must only contain lowercase letters, digits, `_` and `-`, after a \
+         scope if it has one (`@scope/name`); what people see goes in `title`"
+    )
+}
+
+/// Checks that `manifest_toml` has no table at its top level that the format does not have. Reading
+/// a manifest ignores them.
+pub fn check_top_level(manifest_toml: &str) -> Result<(), Error> {
+    let table: toml::Table = manifest_toml.parse().map_err(Error::Parse)?;
+    match table.keys().find(|key| !TABLES.contains(&key.as_str())) {
+        Some(key) => Err(Error::Invalid(format!(
+            "unknown table or key {key:?} at the top level; what only one runtime reads goes in \
+             `[runtime.<name>]`"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Error returned when a manifest cannot be read or parsed.
 #[derive(Debug)]
 pub enum Error {
@@ -211,6 +266,8 @@ pub enum Error {
     Parse(toml::de::Error),
     /// The manifest parsed but its contents are inconsistent.
     Invalid(String),
+    /// The project is for other runtimes than Rune.
+    NotForRune(NotForRune),
 }
 
 impl fmt::Display for Error {
@@ -219,6 +276,7 @@ impl fmt::Display for Error {
             Self::Io { path, source } => write!(f, "failed to read {}: {source}", path.display()),
             Self::Parse(source) => write!(f, "failed to parse manifest: {source}"),
             Self::Invalid(message) => write!(f, "invalid manifest: {message}"),
+            Self::NotForRune(source) => write!(f, "the project {source}"),
         }
     }
 }
@@ -228,7 +286,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::Parse(source) => Some(source),
-            Self::Invalid(_) => None,
+            Self::Invalid(_) | Self::NotForRune(_) => None,
         }
     }
 }
@@ -326,6 +384,59 @@ mod tests {
 
         assert!(manifest.mods.is_empty());
         assert_eq!(manifest.project.description, None);
+    }
+
+    #[test]
+    fn a_project_can_be_for_several_runtimes() {
+        let parse = |tables: &str| {
+            format!("[project]\nname = \"game\"\nversion = \"0.1.0\"\n{tables}")
+                .parse::<Manifest>()
+                .unwrap()
+        };
+        assert_eq!(parse("").rune().unwrap(), None);
+        // Where it was before `[compat]`: not read.
+        assert_eq!(parse("rune = \"0.3\"").rune().unwrap(), None);
+        let both = parse("[compat]\nrune = \"0.3\"\nother = \"1\"\n[runtime.other]\na = 1\n");
+        assert_eq!(
+            both.rune().unwrap(),
+            Some(&VersionReq::parse("0.3").unwrap())
+        );
+        assert_eq!(
+            parse("[compat]\nother = \"1\"")
+                .rune()
+                .unwrap_err()
+                .to_string(),
+            "the project works with `other`, not with Rune"
+        );
+    }
+
+    #[test]
+    fn a_project_has_a_name_and_a_title() {
+        let parse = |project: &str| {
+            format!("[project]\nversion = \"0.1.0\"\n{project}").parse::<Manifest>()
+        };
+        let project = parse("name = \"@alice/my_game\"\ntitle = \"My \\\"Game\\\": J\\u00f6r/2\"")
+            .unwrap()
+            .project;
+        assert_eq!(project.name, "@alice/my_game");
+        assert_eq!(project.display_name(), "My \"Game\": J\u{f6}r/2");
+        let project = parse("name = \"my-game2\"").unwrap().project;
+        assert_eq!(project.display_name(), "my-game2");
+        for name in ["", "My Game", "../up", "@alice", "@alice/a/b", "alice/a"] {
+            let error = parse(&format!("name = \"{name}\"")).unwrap_err();
+            assert!(error.to_string().contains("`title`"), "{name}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_top_level_is_reserved() {
+        let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
+        check_top_level(&format!(
+            "{project}[compat]\n[mods]\n[runtime.other]\na = 1\n"
+        ))
+        .unwrap();
+        let error = check_top_level(&format!("{project}[other]\na = 1\n")).unwrap_err();
+        assert!(error.to_string().contains("\"other\""), "{error}");
     }
 
     #[test]

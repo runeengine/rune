@@ -4,6 +4,8 @@
 name = "hello_world"
 version = "0.1.0"
 description = "Hello world Rune project whose mod logs a message and spawns an entity"
+
+[compat]
 # Rune versions the project runs with; every mod's `compat.rune` must contain them.
 rune = "0.0.2"
 

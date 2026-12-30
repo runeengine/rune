@@ -358,7 +358,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
                 println!("Updated {}", rune_manifest::LOCK_FILE_NAME);
             }
             let mods = crate::resolve(&manifest, &project_dir, &store, Some(&installed.lockfile))?;
-            let requirement = manifest.project.rune.as_ref();
+            let requirement = manifest.rune().map_err(Error::ProjectManifest)?;
             let incompatible = crate::incompatible_mods(requirement, &mods);
             if !incompatible.is_empty() {
                 return Err(Error::Incompatible {

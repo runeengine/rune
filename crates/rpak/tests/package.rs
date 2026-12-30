@@ -93,7 +93,7 @@ fn round_trips_through_archive() {
             "mods/physics/rmod.toml",
             "mods/ui/bin/ui.wasm",
             "mods/ui/rmod.toml",
-            "rune.toml",
+            "rpak.toml",
         ]
     );
 }
@@ -158,8 +158,8 @@ fn mods_are_kept_by_their_aliases() {
             "mods/physics/rmod.toml",
             "mods/ui/rmod.toml",
             "mods/ui/ui.wasm",
-            "rune.lock",
-            "rune.toml",
+            "rpak.lock",
+            "rpak.toml",
         ]
     );
     let read = Package::from_archive(&package.to_archive(), Limits::default()).unwrap();
@@ -171,7 +171,7 @@ fn mods_are_kept_by_their_aliases() {
             Some(lock(other)),
             "@alice/physics",
             "ui",
-            "pinned by rune.lock",
+            "pinned by the lockfile",
         ),
         (None, "@bob/physics", "ui", "not `@alice/physics`"),
         (None, "@alice/physics", "@alice/physics", "are the same mod"),
@@ -186,14 +186,16 @@ fn mods_must_be_those_locked() {
     let build = |lock| Package::new(PROJECT.to_owned(), Some(lock), mods(), assets());
     build(lock(module("physics", "1.2.3", "").content_hash())).unwrap();
     let err = build(lock(module("ui", "1.2.3", "").content_hash())).unwrap_err();
-    assert!(err.to_string().contains("pinned by rune.lock"), "{err}");
+    assert!(err.to_string().contains("pinned by the lockfile"), "{err}");
 }
 
 #[test]
 fn rejects_files_that_do_not_belong() {
     let regular = tar::EntryType::Regular;
-    let cases: [(&str, tar::EntryType, &str); 7] = [
+    let cases: [(&str, tar::EntryType, &str); 8] = [
         ("run.sh", regular, "unexpected file"),
+        // Named so in a project directory, not here.
+        ("rune.toml", regular, "unexpected file"),
         ("mods/stray", regular, "unexpected file"),
         ("mods/ui/extra", regular, "unexpected file"),
         ("assets/../../up", regular, "not a relative path"),
@@ -240,10 +242,15 @@ fn a_project_directory_is_packed_with_its_assets_and_lock() {
 fn a_package_is_unpacked_as_a_project_directory() {
     let dir = tempfile::tempdir().unwrap();
     let unpacked = dir.path().join("rpaks/a");
+    let lock = lock(module("physics", "1.2.3", "").content_hash());
+    let package =
+        || Package::new(PROJECT.to_owned(), Some(lock.clone()), mods(), assets()).unwrap();
     package().unpack(&unpacked).unwrap();
     for (path, data) in package().files() {
+        let path = path.replace("rpak.", "rune.");
         assert_eq!(std::fs::read(unpacked.join(&path)).unwrap(), data, "{path}");
     }
+    assert!(!unpacked.join("rpak.toml").exists());
     let mods: Vec<_> = package()
         .mods()
         .map(|(alias, _)| {
@@ -258,6 +265,21 @@ fn a_package_is_unpacked_as_a_project_directory() {
 
     // Not into a directory that has something else.
     package().unpack(&unpacked).unwrap_err();
+}
+
+#[test]
+fn only_the_formats_own_tables_are_packed() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
+    let pack = |tables: &str| {
+        std::fs::write(dir.path().join("rune.toml"), format!("{project}{tables}")).unwrap();
+        Package::from_project_dir(dir.path(), [])
+    };
+    let (package, _) = pack("[compat]\nother = \"1\"\n[runtime.other]\na = 1\n").unwrap();
+    // As its author wrote it.
+    assert!(package.files()["rpak.toml"].ends_with(b"[runtime.other]\na = 1\n"));
+    let error = pack("[other]\na = 1\n").unwrap_err().to_string();
+    assert!(error.contains("[runtime.<name>]"), "{error}");
 }
 
 /// The assets packed of a project that has `files` in its assets directory and `ignore` as its
@@ -281,7 +303,7 @@ fn pack_assets(files: &[&str], ignore: Option<&str>) -> Result<(Vec<String>, Vec
     let packed = package
         .files()
         .into_keys()
-        .filter(|path| path != "rune.toml");
+        .filter(|path| path != "rpak.toml");
     Ok((
         packed.collect(),
         excluded.into_iter().map(|file| file.path).collect(),

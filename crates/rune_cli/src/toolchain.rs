@@ -81,12 +81,17 @@ fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
     let installed = toolchains.list()?;
     let links = toolchains.links()?;
     let yanked = cached_yanked(toolchains);
-    // `Ok(None)` outside a project.
+    // `None` outside a project.
     let project = std::env::current_dir()
         .ok()
         .filter(|dir| dir.join(MANIFEST_FILE_NAME).is_file())
-        .map(|dir| Manifest::from_project_dir(&dir).map(|manifest| manifest.project.rune))
+        .map(|dir| Manifest::from_project_dir(&dir))
         .transpose()?;
+    let (project, not_for_rune) = match project.as_ref().map(Manifest::rune) {
+        Some(Ok(requirement)) => (Some(requirement.cloned()), None),
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
+    };
     let picked = match &project {
         Some(requirement) => toolchains.select(&Request {
             requirement: requirement.clone(),
@@ -128,6 +133,9 @@ fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
         let wanted = requirement.map_or("any version".to_owned(), |req| req.to_string());
         println!("this project needs {wanted} (from {MANIFEST_FILE_NAME}): none is installed");
     }
+    if let Some(e) = not_for_rune {
+        println!("{e} (from {MANIFEST_FILE_NAME})");
+    }
     Ok(())
 }
 
@@ -162,7 +170,11 @@ fn gc(toolchains: &Toolchains, dry_run: bool) -> Result<(), Box<dyn std::error::
         }
         // The project's requirement as it is now, or else as it was when last run.
         let rune = match Manifest::from_project_dir(&project.dir) {
-            Ok(manifest) => manifest.project.rune,
+            Ok(manifest) => match manifest.rune() {
+                Ok(requirement) => requirement.cloned(),
+                // It is for other runtimes now, and needs none of these.
+                Err(_) => continue,
+            },
             Err(e) => {
                 eprintln!(
                     "warning: {e}; keeping what {} needed when last run",
@@ -224,8 +236,10 @@ fn remember(toolchains: &Toolchains, launch: &Launch) {
     let Ok(manifest) = Manifest::from_project_dir(&launch.project_dir) else {
         return;
     };
-    if let Err(e) = toolchains.remember_project(&launch.project_dir, manifest.project.rune.as_ref())
-    {
+    let Ok(requirement) = manifest.rune() else {
+        return;
+    };
+    if let Err(e) = toolchains.remember_project(&launch.project_dir, requirement) {
         eprintln!("warning: could not remember this project for `rune toolchain gc`: {e}");
     }
 }

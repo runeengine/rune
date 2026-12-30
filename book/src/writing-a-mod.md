@@ -58,5 +58,5 @@ To write the version only once, have `rmod.toml` take it from `Cargo.toml`, or f
 version = { from = "Cargo.toml" }
 ```
 
-If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in the
-project's `rune.toml` and in the mod's `rmod.toml` have to agree.
+If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
+`[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.

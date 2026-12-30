@@ -56,6 +56,8 @@ rune                      front: auto-updated, no Bevy (`runeengine_cli`)
 [project]
 name = "my_game"
 version = "0.1.0"
+
+[compat]
 rune = "0.3.2"          # version requirement: 0.3.2 or a later 0.3.x
 ```
 
@@ -147,9 +149,22 @@ games are never updated to follow them:
 - Before 0.1 there are no patch releases: any **0.0.x** may break any of these. Cargo's reading
   of requirements already has it so: `"0.0.1"` matches 0.0.1 alone. A project should not ask
   for `"0.0"`, which matches every 0.0.x.
+  [Nothing else](#while-the-runtime-is-at-00x) has to stay compatible until then either.
 
 A release that breaks this by mistake is yanked (see [Keeping versions](#keeping-versions))
 and fixed in a new patch release.
+
+### While the runtime is at 0.0.x
+
+Nothing has to stay backward compatible: not the runtime, the front, scribe, the registries and
+their API, the formats of files, nor the contract between front and runtime. This goes before what
+the rest of this document asks for, such as reading old formats or working with older registries,
+which holds from 0.1.0 of the runtime on.
+
+- **Old forms are removed, not deprecated**: no code to read, migrate or warn about them.
+- **Breaking changes are still marked**, in commits and changelogs, and in the versions of crates:
+  Cargo picks those by their numbers, so a breaking change published as a compatible version would
+  break the build of what is already released.
 
 ## Commands
 
@@ -651,7 +666,7 @@ registries move at different speeds:
   new command line. Mod resolution (`scribe*`, `rmod_client`) and browsing rpaks
   (`rpak_client`), which both fronts use, are shared crates for that reason.
 - With one version for all, a fix to the front alone would publish a new Rune version that
-  changes nothing in the runtime, and projects' `rune` requirements would follow releases
+  changes nothing in the runtime, and projects' `compat.rune` would follow releases
   of the command line.
 - Compatibility between releases is never judged from crate versions but from the versions
   of what passes between them, each numbered on its own: the front to runtime contract

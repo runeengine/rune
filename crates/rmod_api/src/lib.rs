@@ -25,7 +25,7 @@
 pub mod paths;
 
 use jiff::Timestamp;
-use rmod::{Checksum, ContentHash};
+use rmod::{Checksum, Compat, ContentHash};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -49,9 +49,9 @@ pub struct IndexVersion {
     /// The mod's own dependencies, from its `rmod.toml`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, VersionReq>,
-    /// Rune versions the mod works with (`compat.rune`), if declared.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rune: Option<VersionReq>,
+    /// The runtimes the mod works with, and the versions of each, from its `rmod.toml`.
+    #[serde(default, skip_serializing_if = "Compat::is_empty")]
+    pub compat: Compat,
     /// Checksum of the archive served by [`paths::download`], to check a download before
     /// unpacking it.
     pub checksum: Checksum,
@@ -251,7 +251,7 @@ mod tests {
                 IndexVersion {
                     version: Version::new(1, 0, 0),
                     dependencies: BTreeMap::new(),
-                    rune: None,
+                    compat: Compat::default(),
                     checksum,
                     content_hash,
                     yanked: true,
@@ -260,7 +260,7 @@ mod tests {
                     version: Version::new(1, 2, 0),
                     dependencies: [("@alice/math".to_owned(), VersionReq::parse("^0.3").unwrap())]
                         .into(),
-                    rune: Some(VersionReq::parse("0.0.1").unwrap()),
+                    compat: VersionReq::parse("0.0.1").unwrap().into(),
                     checksum,
                     content_hash,
                     yanked: false,
@@ -282,7 +282,7 @@ mod tests {
                     {
                         "version": "1.2.0",
                         "dependencies": { "@alice/math": "^0.3" },
-                        "rune": "^0.0.1",
+                        "compat": { "rune": "^0.0.1" },
                         "checksum": checksum.to_string(),
                         "content_hash": content_hash.to_string(),
                         "yanked": false,

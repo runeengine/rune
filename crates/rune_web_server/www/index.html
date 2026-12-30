@@ -27,8 +27,8 @@
       try {
         const prepared = await run(rpak, { canvas: "#game", development });
         const seconds = ((performance.now() - begin) / 1000).toFixed(2);
-        message.textContent = `${prepared.name}: ready in ${seconds} s`;
-        document.title = prepared.name;
+        message.textContent = `${prepared.title}: ready in ${seconds} s`;
+        document.title = prepared.title;
         window.prepared = { ...prepared, seconds };
       } catch (e) {
         message.textContent = `error: ${e.message}`;

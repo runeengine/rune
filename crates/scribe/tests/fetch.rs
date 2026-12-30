@@ -37,7 +37,7 @@ impl FakeRegistry {
         let entry = IndexVersion {
             version: version.parse().unwrap(),
             dependencies: BTreeMap::new(),
-            rune: None,
+            compat: Default::default(),
             checksum: Checksum::of(&archive),
             content_hash: Package::from_archive(&archive, Limits::default())
                 .unwrap()
@@ -61,7 +61,7 @@ impl FakeRegistry {
             .to_archive();
         self.publish_archive(name, version, false, archive);
         let (entry, _) = self.mods.get_mut(name).unwrap().last_mut().unwrap();
-        entry.rune = Some(compat.parse().unwrap());
+        entry.compat = compat.parse::<semver::VersionReq>().unwrap().into();
     }
 
     fn set_yanked(&mut self, name: &str, yanked: bool) {
@@ -123,7 +123,7 @@ fn recompressed(archive: &[u8]) -> Vec<u8> {
 
 /// A project requiring Rune `rune` with `mods`.
 fn project_on(rune: &str, mods: &str) -> Manifest {
-    format!("[project]\nname = \"game\"\nversion = \"0.1.0\"\nrune = \"{rune}\"\n\n[mods]\n{mods}")
+    format!("[project]\nname = \"game\"\nversion = \"0.1.0\"\n\n[compat]\nrune = \"{rune}\"\n\n[mods]\n{mods}")
         .parse()
         .unwrap()
 }

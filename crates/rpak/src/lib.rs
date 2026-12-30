@@ -2,8 +2,8 @@
 //!
 //! An rpak is a packaged Rune project (a game or an application) that can be published to
 //! the rpak registry, downloaded and run by the rpak app. It bundles the project's
-//! `rune.toml`, `rune.lock`, assets and every mod it declares, so that running it needs
-//! neither a registry nor a mod store.
+//! `rune.toml` and `rune.lock`, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets and
+//! every mod it declares, so that running it needs neither a registry nor a mod store.
 //!
 //! A [`Package`] is held in memory: this crate is also used where there is no file system,
 //! such as in a browser. Only
@@ -13,7 +13,9 @@
 mod ignore_file;
 mod package;
 
-pub use package::{ARCHIVE_EXTENSION, ASSETS_DIR, Limits, MODS_DIR, Package};
+pub use package::{
+    ARCHIVE_EXTENSION, ASSETS_DIR, LOCK_NAME, Limits, MANIFEST_NAME, MODS_DIR, Package,
+};
 
 use std::fmt;
 use std::path::PathBuf;
@@ -40,9 +42,9 @@ pub enum Error {
     },
     /// The project's `.rpakignore` is invalid.
     Ignore(String),
-    /// The package's `rune.toml` is invalid.
+    /// The package's manifest is invalid.
     Manifest(rune_manifest::Error),
-    /// The package's `rune.lock` is invalid.
+    /// The package's lockfile is invalid.
     Lockfile(rune_manifest::LockError),
     /// A bundled mod is invalid.
     Mod { name: String, source: rmod::Error },

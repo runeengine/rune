@@ -2,7 +2,8 @@
 
 /** What the runtime needs to start an rpak. */
 export interface Prepared {
-  name: string;
+  /** What the project is called, for people to read. */
+  title: string;
   /** By their path in the assets directory. */
   assets: [path: string, file: File][];
   /** Compiled, in the order they are loaded. */

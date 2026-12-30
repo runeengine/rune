@@ -245,7 +245,7 @@ async fn bad_rpaks_fail(browser: &Browser, site: &Site) -> Result<()> {
     for (rpak, expected) in [
         (b"not an rpak".to_vec(), "invalid rpak archive"),
         (
-            edited(&rpak, "rune.toml", old, new)?,
+            edited(&rpak, "rpak.toml", old, new)?,
             r"needs Rune `>=9\.0\.1`, but this runtime is \d",
         ),
         (compiled, "mod `spinner` cannot be compiled"),

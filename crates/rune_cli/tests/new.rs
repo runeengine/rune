@@ -49,7 +49,7 @@ fn a_new_project_can_be_packed() {
     let manifest = Manifest::from_project_dir(&project).unwrap();
     assert_eq!(manifest.project.name, "my_game");
     assert_eq!(manifest.project.version.to_string(), "0.1.0");
-    assert_eq!(manifest.project.rune, None);
+    assert_eq!(manifest.rune().unwrap(), None);
     assert!(manifest.mods.is_empty());
     assert!(project.join("assets").is_dir());
     assert!(project.join(".gitignore").is_file());
@@ -67,7 +67,7 @@ fn it_works_with_the_newest_installed_runtime() {
     assert_succeeds(&output);
     assert!(output.stderr.is_empty(), "{output:?}");
     let manifest = Manifest::from_project_dir(dir.path().join("game")).unwrap();
-    assert_eq!(manifest.project.rune, Some("0.3.10".parse().unwrap()));
+    assert_eq!(manifest.rune().unwrap(), Some(&"0.3.10".parse().unwrap()));
 }
 
 #[test]
@@ -105,9 +105,9 @@ fn init_keeps_the_files_that_are_there() {
 }
 
 #[test]
-fn a_name_has_to_fit_a_file_name() {
+fn a_name_is_written_as_that_of_a_mod() {
     let dir = tempfile::tempdir().unwrap();
-    for name in ["", " ", "a/b", "a\"b", "a\\b", "a\nb"] {
+    for name in ["", "My Game", "a/b", "a\"b", "@alice", "a\nb"] {
         assert_fails(
             &rune(dir.path(), &["new", "game", "--name", name]),
             "--name",
@@ -115,7 +115,11 @@ fn a_name_has_to_fit_a_file_name() {
     }
     assert!(!dir.path().join("game").exists());
 
-    let name = "J\u{f6}rmungandr's game";
+    // Nor does a directory name a project that cannot be called so.
+    assert_fails(&rune(dir.path(), &["new", "My Game"]), "--name");
+    assert!(!dir.path().join("My Game").exists());
+
+    let name = "@alice/my_game";
     assert_succeeds(&rune(dir.path(), &["new", "game", "--name", name]));
     let manifest = Manifest::from_project_dir(dir.path().join("game")).unwrap();
     assert_eq!(manifest.project.name, name);
@@ -153,7 +157,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 const TEMPLATE_MANIFEST: &str = "[project]\nname = \"template\" # its name\n\
-                                 version = \"0.2.0\"\nrune = \"0.1\"\n";
+                                 version = \"0.2.0\"\n\n[compat]\nrune = \"0.1\"\n";
 
 #[test]
 fn a_template_is_copied_and_renamed() {
@@ -185,14 +189,14 @@ fn a_template_is_copied_and_renamed() {
     let manifest = Manifest::from_project_dir(dir.path().join("games/my_game")).unwrap();
     assert_eq!(manifest.project.name, "my_game");
     assert_eq!(manifest.project.version.to_string(), "0.2.0");
-    assert_eq!(manifest.project.rune, Some("0.1".parse().unwrap()));
+    assert_eq!(manifest.rune().unwrap(), Some(&"0.1".parse().unwrap()));
     assert!(read("games/my_game/rune.toml").contains("# its name"));
     assert!(!dir.path().join("games/my_game/.git").exists());
 
-    new(&["old", "--tag", "v1", "--name", "Old game"]);
+    new(&["old", "--tag", "v1", "--name", "@alice/old"]);
     assert_eq!(read("old/assets/note.txt"), "first");
     let manifest = Manifest::from_project_dir(dir.path().join("old")).unwrap();
-    assert_eq!(manifest.project.name, "Old game");
+    assert_eq!(manifest.project.name, "@alice/old");
 }
 
 #[test]

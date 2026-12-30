@@ -39,6 +39,21 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ### Changed
 
+- `rune.toml` has the Rune versions a project works with in `[compat]`, as `rmod.toml` does, and not
+  in `[project]`. Write
+
+  ```toml
+  [compat]
+  rune = "0.0.2"
+  ```
+
+  in place of `rune = "0.0.2"` in `[project]`, which is now ignored as any unknown field: the
+  project would run with any version. Earlier versions of `rune` ignore `[compat]` in the same way.
+- `[compat]` can name other runtimes, any one of which is enough. What names others but not `rune` is
+  not run. `[runtime.<name>]` is for settings that one runtime reads. Earlier versions of `rune`
+  cannot read an `rmod.toml` with either.
+- `name` in `[project]` has to be written as that of a mod: `my_game`, or `@alice/my_game`. What
+  people see goes in `title`, which is new.
 - Registries only have mods in scopes. One with a bare name, as in `physics = "1.2"`, is only looked
   for in the mod store.
 
