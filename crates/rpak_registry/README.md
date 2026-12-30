@@ -26,8 +26,9 @@ pass secrets that way rather than as options, which other users of the machine c
 | `--workos-environment-client-id` | `RPAK_REGISTRY_WORKOS_ENVIRONMENT_CLIENT_ID` | Client id of the WorkOS environment's default application, if `--workos-client-id` is another one |
 | `--workos-display-name` | `RPAK_REGISTRY_WORKOS_DISPLAY_NAME` | Button text, `Rune account` by default |
 
-Register `<public URL>/auth/workos/callback` as a redirect URI of the WorkOS application. People
-then sign in at `/login` and manage their account at `/account`; see
+Register `<public URL>/auth/workos/callback` as a redirect URI of the WorkOS application, and
+`<public URL>/` as a sign-out URI: signing out ends the WorkOS session too, and comes back
+there. People then sign in at `/login` and manage their account at `/account`; see
 [`registry_core`](https://github.com/runeengine/rune/tree/main/crates/registry_core) for the
 pages and how registries recognize the same person.
 
