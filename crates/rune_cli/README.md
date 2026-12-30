@@ -6,16 +6,16 @@ and the binary is `rune`.
 ## Commands
 
 - `rune new PATH [--name NAME]`: starts a project in the new directory `PATH`: a `rune.toml`, an
-  empty `assets` and a `.gitignore`. It is named as the directory unless told otherwise, has no
-  mods yet, and its `rune` requirement is the newest installed runtime, or left out when there is
+  empty `assets` and a `.gitignore`. It is named as the directory unless told otherwise, by the rules for names of mods, has no
+  mods yet, and its `compat.rune` is the newest installed runtime, or left out when there is
   none.
   - `--template REPOSITORY [--dir DIR] [--tag TAG]` copies the project in a Git repository
     instead, with the `git` command: `OWNER/REPO` is on GitHub, and anything else is a URL or path
     for Git, such as `./template`. `TAG` can also be a branch; without it, the default branch is
     copied. The project, with its `rune.toml`, is in `DIR` of the repository, or else at its root;
     on GitHub, `OWNER/REPO/DIR` says the same. Nothing outside of `DIR` is copied, so a template
-    with a mod given by a `path` that leads out of it is refused. Only the project's name in it is changed: its
-    `rune` requirement stays, as what the template was made for. The history and submodules are
+    with a mod given by a `path` that leads out of it is refused. Only the project's name in it is changed, and
+    its title removed: its `compat.rune` stays, as what the template was made for. The history and submodules are
     left out, and nothing of the template is run; `rune run` builds its mods, so see `--no-build`
     there for templates you do not trust.
 - `rune init [PATH] [--name NAME]`: the same in a directory that is there (default: the current
@@ -41,7 +41,7 @@ and the binary is `rune`.
     `cargo build` does: use `--no-build` for projects you do not trust.
   - With `+TOOLCHAIN`, an installed version (`+0.4`, the newest matching one) or a linked
     toolchain (`+dev`), as given.
-  - Without it, the newest installed version that matches the project's `rune` requirement
+  - Without it, the newest installed version that matches the project's `compat.rune`
     in `rune.toml` (any version when it has none), skipping yanked ones while another
     matches. Linked toolchains are only used by name.
   - Before that, it looks for a newer matching release in the distribution server's index,
@@ -62,7 +62,7 @@ and the binary is `rune`.
     for `rune toolchain gc`.
 - `rune pack [PATH] [--output FILE] [--offline] [--no-build]`: packs the project in `PATH` (default: the
   current directory) into an [rpak](https://github.com/runeengine/rune/tree/main/crates/rpak),
-  `<name>-<version>.rpak` in the current directory by default, replacing the one there. It has
+  `<name>-<version>.rpak`, or `<scope>-<name>-<version>.rpak`, in the current directory by default, replacing the one there. It has
   the project's `rune.toml`, `rune.lock`, `assets` and mods, which are
   resolved, downloaded, built and checked as `rune run` does, except that without Cargo, mods
   written in Rust are only packed with `--no-build`. Assets named by

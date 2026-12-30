@@ -56,6 +56,8 @@ rune                      front: auto-updated, no Bevy (`runeengine_cli`)
 [project]
 name = "my_game"
 version = "0.1.0"
+
+[compat]
 rune = "0.3.2"          # version requirement: 0.3.2 or a later 0.3.x
 ```
 
@@ -664,7 +666,7 @@ registries move at different speeds:
   new command line. Mod resolution (`scribe*`, `rmod_client`) and browsing rpaks
   (`rpak_client`), which both fronts use, are shared crates for that reason.
 - With one version for all, a fix to the front alone would publish a new Rune version that
-  changes nothing in the runtime, and projects' `rune` requirements would follow releases
+  changes nothing in the runtime, and projects' `compat.rune` would follow releases
   of the command line.
 - Compatibility between releases is never judged from crate versions but from the versions
   of what passes between them, each numbered on its own: the front to runtime contract

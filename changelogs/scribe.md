@@ -24,6 +24,11 @@
   are matched exhaustively.
 - Breaking: `ResolvedMod` has a new field, `alias`. `ResolvedMod::name` is the mod's own name, which
   can have a scope: `alias` is what can name it in the runtime.
+- Breaking: `ResolvedMod::compat`, `StoredMod::compat` and `Incompatible::compat`, with every runtime
+  a mod works with, replace `ResolvedMod::rune_compat`, `StoredMod::rune_compat` and the requirement
+  in `Incompatible`.
+- The Rune versions a project works with are read from `[compat]`. Projects that are not for Rune are
+  refused, and mods that are not are never picked.
 - A mod given by `path` may be called something else in its `rmod.toml` than in `rune.toml`.
 - `install` looks for mods with a bare name only in the store: those in registries are in a scope.
 

@@ -12,6 +12,8 @@
 
 ### Changed
 
+- Breaking: `IndexVersion::compat`, with every runtime a mod works with, replaces
+  `IndexVersion::rune`. In JSON, it is `compat.rune` instead of `rune`.
 - Breaking: the paths of a mod have two segments for its name, `@alice/physics`. In the route
   patterns, they are `{scope}`, with its `@`, and `{name}`.
 

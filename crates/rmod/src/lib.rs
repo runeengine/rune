@@ -35,8 +35,9 @@ pub use checksum::{Checksum, ParseChecksumError};
 pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
-    Compat, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo, ScopedRequirement,
-    inherit_version, invalid_alias, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope,
+    Compat, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo, NotForRune,
+    RuntimeTables, ScopedRequirement, inherit_version, invalid_alias, is_valid_bare_name,
+    is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
 };
 
 use std::fmt;

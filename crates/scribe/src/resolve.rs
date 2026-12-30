@@ -30,8 +30,8 @@ pub struct ResolvedMod {
     pub entry: PathBuf,
     /// For a store mod, what pins it: its source and content hash.
     pub locked: Option<LockedMod>,
-    /// Rune versions the mod works with (`compat.rune` in its `rmod.toml`), if declared.
-    pub rune_compat: Option<VersionReq>,
+    /// The runtimes the mod works with, from its `rmod.toml`.
+    pub compat: rmod::Compat,
 }
 
 /// A declared mod that could not be resolved.
@@ -75,6 +75,7 @@ pub fn resolve(
         source,
     })?;
 
+    let rune = manifest.rune().map_err(Error::ProjectManifest)?;
     let mut resolved = Vec::new();
     let mut manifests = Vec::new();
     let mut unresolved = Vec::new();
@@ -82,7 +83,6 @@ pub fn resolve(
         let pinned = dependency
             .name(alias)
             .and_then(|name| lock.and_then(|lock| lock.get(name)));
-        let rune = manifest.project.rune.as_ref();
         match resolve_one(alias, dependency, &project_dir, store, pinned, rune) {
             Ok((module, mod_manifest)) => {
                 resolved.push(module);
@@ -264,7 +264,7 @@ fn resolve_dir(
         dir,
         entry,
         locked,
-        rune_compat: mod_manifest.compat.rune.clone(),
+        compat: mod_manifest.compat.clone(),
     };
     Ok((module, mod_manifest))
 }

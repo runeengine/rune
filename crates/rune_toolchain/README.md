@@ -172,7 +172,7 @@ Tools that write or check an index, such as `cargo xtask`, use the same code as 
   for a request, contract version 1 with the project's arguments.
 - Packaging runtimes and writing the index is `cargo xtask` ([`crates/xtask`](https://github.com/runeengine/rune/tree/main/crates/xtask)).
 - `rune run` without `+TOOLCHAIN` picks the newest installed toolchain that matches the
-  `rune` requirement in `rune.toml`.
+  `compat.rune` in `rune.toml`.
 - `rune run` looks for newer matching releases in the cached index and installs them, or one
   when none is installed (`crates/rune_cli/src/pick.rs`).
 - `rune toolchain gc` removes what no project run so far would pick.

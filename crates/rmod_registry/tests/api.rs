@@ -147,7 +147,7 @@ async fn publish_index_download_yank() {
             .content_hash()
     );
     assert_eq!(entry.dependencies["@alice/math"].to_string(), "^0.3");
-    assert_eq!(entry.rune.as_ref().unwrap().to_string(), "^0.0.1");
+    assert_eq!(entry.compat.rune().unwrap().unwrap().to_string(), "^0.0.1");
     assert!(!entry.yanked);
 
     let (status, downloaded) = registry

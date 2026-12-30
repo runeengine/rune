@@ -54,11 +54,6 @@ pub fn init(dir: &Path, name: Option<&str>, rune: Option<&Version>) -> Result<St
     Ok(name)
 }
 
-/// Whether `name` can be part of a file name, as it is in that of the project's rpak.
-pub fn fits_file_name(name: &str) -> bool {
-    !name.contains(|c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c))
-}
-
 /// `name`, or else the name of the directory `dir`, if a project can have it.
 fn project_name(dir: &Path, name: Option<&str>) -> Result<String, String> {
     let name = match name {
@@ -68,20 +63,21 @@ fn project_name(dir: &Path, name: Option<&str>) -> Result<String, String> {
             .and_then(|name| name.to_str())
             .ok_or("the directory's name cannot name the project: give one with --name")?,
     };
-    if name.trim().is_empty() || !fits_file_name(name) {
+    if !rmod::is_valid_name(name) {
         return Err(format!(
-            "`{}` cannot name a project, as it cannot be part of a file name: give another with \
-             --name",
-            crate::rpak::printable(name)
+            "{}; give another name with --name",
+            rune_manifest::invalid_name(name)
         ));
     }
     Ok(name.to_owned())
 }
 
-/// The `rune.toml` of a new project. `name` [fits a file name](fits_file_name), so it has nothing
-/// to escape in TOML.
+/// The `rune.toml` of a new project. `name` is [valid](rmod::is_valid_name), so it has nothing to
+/// escape in TOML.
 fn manifest(name: &str, rune: Option<&Version>) -> String {
-    let rune = rune.map_or(String::new(), |version| format!("rune = \"{version}\"\n"));
+    let rune = rune.map_or(String::new(), |version| {
+        format!("\n[compat]\nrune = \"{version}\"\n")
+    });
     format!(
         "[project]\n\
          name = \"{name}\"\n\

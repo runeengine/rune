@@ -16,6 +16,8 @@
 //! [compat]                                 # optional
 //! rune = "0.0.1"                           # Rune versions the mod works with
 //!
+//! [runtime.rune]                           # optional: settings that only Rune reads
+//!
 //! [dependencies]                           # optional
 //! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 //! ```
@@ -30,9 +32,11 @@
 //!
 //! The format is a draft and will change.
 
+mod compat;
 mod inherit;
 mod name;
 
+pub use compat::{Compat, NotForRune, RuntimeTables, is_valid_runtime_name};
 pub use inherit::inherit_version;
 pub use name::{ScopedRequirement, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope};
 
@@ -55,6 +59,8 @@ pub struct Manifest {
     pub module: ModInfo,
     #[serde(default)]
     pub compat: Compat,
+    #[serde(default)]
+    pub runtime: RuntimeTables,
     /// Mods this mod depends on, by their own names, not the aliases the manifest gives them.
     #[serde(default, deserialize_with = "read_dependencies")]
     pub dependencies: BTreeMap<String, VersionReq>,
@@ -69,14 +75,6 @@ pub struct ModInfo {
     pub description: Option<String>,
     /// Wasm component to load, relative to the directory containing `rmod.toml`.
     pub entry: PathBuf,
-}
-
-/// The `[compat]` table.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Compat {
-    /// Rune versions the mod works with.
-    pub rune: Option<VersionReq>,
 }
 
 /// Reads `[dependencies]`, whose keys are the aliases this mod gives the mods it depends on. The
@@ -233,7 +231,7 @@ mod tests {
         assert_eq!(manifest.module.name, "minimal_mod");
         assert_eq!(manifest.module.version, Version::new(0, 1, 0));
         assert_eq!(manifest.module.entry, Path::new("minimal_mod.wasm"));
-        assert_eq!(manifest.compat.rune, None);
+        assert_eq!(manifest.compat.rune(), Ok(None));
         assert!(manifest.dependencies.is_empty());
     }
 
@@ -248,6 +246,10 @@ mod tests {
 
             [compat]
             rune = "0.0.1"
+            other = "1"
+
+            [runtime.other]
+            setting = true
 
             [dependencies]
             physics = "1.2"
@@ -256,8 +258,8 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.module.description.as_deref(), Some("UI widgets"));
         assert_eq!(
-            manifest.compat.rune,
-            Some(VersionReq::parse("0.0.1").unwrap())
+            manifest.compat.rune(),
+            Ok(Some(&VersionReq::parse("0.0.1").unwrap()))
         );
         assert_eq!(
             manifest.dependencies["physics"],

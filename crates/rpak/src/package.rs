@@ -20,6 +20,13 @@ pub const MODS_DIR: &str = "mods";
 /// Directory of an archive that holds the project's assets, as in a project directory.
 pub const ASSETS_DIR: &str = "assets";
 
+/// The project's manifest in an archive: its `rune.toml`, under a name that is the same whatever
+/// runtime the rpak is for.
+pub const MANIFEST_NAME: &str = "rpak.toml";
+
+/// The project's lockfile in an archive: its `rune.lock`.
+pub const LOCK_NAME: &str = "rpak.lock";
+
 /// Limits applied when reading an archive, which may come from anyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -89,7 +96,8 @@ impl Package {
 
     /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
     /// assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
-    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path.
+    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of `rune.toml` may only
+    /// have what the format does.
     pub fn from_project_dir(
         dir: impl AsRef<Path>,
         mods: impl IntoIterator<Item = (String, rmod::Package)>,
@@ -100,6 +108,7 @@ impl Package {
             std::fs::read_to_string(&path).map_err(|source| Error::Io { path, source })
         };
         let manifest_toml = read(MANIFEST_FILE_NAME)?;
+        rune_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
         let lock_toml = match read(LOCK_FILE_NAME) {
             Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
             lock => Some(lock?),
@@ -109,18 +118,18 @@ impl Package {
         Ok((package, excluded))
     }
 
-    /// Reads an rpak archive, checking that it holds a valid `rune.toml`, the mods it
+    /// Reads an rpak archive, checking that it holds a valid [`MANIFEST_NAME`], the mods it
     /// declares and nothing that does not belong in an rpak, within `limits`.
     pub fn from_archive(archive: &[u8], limits: Limits) -> Result<Self, Error> {
         let mut files = read_files(archive, limits)?;
 
         let manifest_toml = files
-            .remove(MANIFEST_FILE_NAME)
-            .ok_or_else(|| Error::InvalidArchive(format!("missing `{MANIFEST_FILE_NAME}`")))
-            .and_then(|data| utf8(MANIFEST_FILE_NAME, data))?;
+            .remove(MANIFEST_NAME)
+            .ok_or_else(|| Error::InvalidArchive(format!("missing `{MANIFEST_NAME}`")))
+            .and_then(|data| utf8(MANIFEST_NAME, data))?;
         let lock_toml = files
-            .remove(LOCK_FILE_NAME)
-            .map(|data| utf8(LOCK_FILE_NAME, data))
+            .remove(LOCK_NAME)
+            .map(|data| utf8(LOCK_NAME, data))
             .transpose()?;
 
         let mut assets = BTreeMap::new();
@@ -172,12 +181,12 @@ impl Package {
     }
 
     /// Every file of the package, by its path in an archive (components joined with `/`),
-    /// sorted. Unpacked, they are laid out the same way.
+    /// sorted. [Unpacked](Self::unpack), they are laid out the same way but for two names.
     pub fn files(&self) -> BTreeMap<String, &[u8]> {
         let mut files = BTreeMap::new();
-        files.insert(MANIFEST_FILE_NAME.to_owned(), self.manifest_toml.as_bytes());
+        files.insert(MANIFEST_NAME.to_owned(), self.manifest_toml.as_bytes());
         if let Some(lock) = &self.lock_toml {
-            files.insert(LOCK_FILE_NAME.to_owned(), lock.as_bytes());
+            files.insert(LOCK_NAME.to_owned(), lock.as_bytes());
         }
         for (name, module) in &self.mods {
             files.insert(
@@ -193,8 +202,8 @@ impl Package {
     }
 
     /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
-    /// out as in an archive: a project directory with its mods in [`MODS_DIR`]. An
-    /// [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
+    /// out as in an archive, but with the manifest and lockfile named `rune.toml` and `rune.lock`: a
+    /// project directory with its mods in [`MODS_DIR`]. An [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
     pub fn unpack(&self, dir: impl AsRef<Path>) -> Result<(), Error> {
         let dir = dir.as_ref();
         let error = |path: &Path, source| Error::Io {
@@ -206,7 +215,11 @@ impl Package {
         }
         std::fs::create_dir(dir).map_err(|e| error(dir, e))?;
         for (path, data) in self.files() {
-            let path = dir.join(path);
+            let path = dir.join(match path.as_str() {
+                MANIFEST_NAME => MANIFEST_FILE_NAME,
+                LOCK_NAME => LOCK_FILE_NAME,
+                path => path,
+            });
             let parent = path.parent().expect("it is inside `dir`");
             std::fs::create_dir_all(parent).map_err(|e| error(parent, e))?;
             // Never over another: where case does not tell names apart, two may be one file.
@@ -226,7 +239,7 @@ impl Package {
         &self.manifest
     }
 
-    /// The parsed `rune.lock`, if there is one. The bundled mods are checked against it, but where
+    /// The parsed lockfile, if there is one. The bundled mods are checked against it, but where
     /// it says they came from is the word of whoever made the package.
     pub fn lock(&self) -> Option<&Lockfile> {
         self.lock.as_ref()
@@ -256,7 +269,7 @@ fn check_mods(
 ) -> Result<(), Error> {
     if let Some(name) = mods.keys().find(|name| !manifest.mods.contains_key(*name)) {
         return Err(Error::Mods(format!(
-            "mod `{name}` is bundled but not declared in {MANIFEST_FILE_NAME}"
+            "mod `{name}` is bundled but not declared in the manifest"
         )));
     }
     let mut by_name = BTreeMap::new();
@@ -271,7 +284,7 @@ fn check_mods(
     for (name, dependency) in &manifest.mods {
         let Some(module) = mods.get(name) else {
             return Err(Error::Mods(format!(
-                "mod `{name}` is declared in {MANIFEST_FILE_NAME} but not bundled"
+                "mod `{name}` is declared in the manifest but not bundled"
             )));
         };
         let own_name = &module.manifest().module.name;
@@ -281,13 +294,13 @@ fn check_mods(
             .filter(|declared| declared != own_name)
         {
             return Err(Error::Mods(format!(
-                "mod `{name}` is `{own_name}`, not `{declared}` as in {MANIFEST_FILE_NAME}"
+                "mod `{name}` is `{own_name}`, not `{declared}` as in the manifest"
             )));
         }
         let version = &module.manifest().module.version;
         if let Some(requirement) = dependency.version().filter(|r| !r.matches(version)) {
             return Err(Error::Mods(format!(
-                "mod `{name}` {version} does not match `{requirement}` in {MANIFEST_FILE_NAME}"
+                "mod `{name}` {version} does not match `{requirement}` in the manifest"
             )));
         }
         // `path` mods are not locked: they are the project's own files.
@@ -296,7 +309,7 @@ fn check_mods(
             .and_then(|lock| lock.get(own_name));
         if locked.is_some_and(|locked| locked.content_hash != module.content_hash()) {
             return Err(Error::Mods(format!(
-                "mod `{name}` is not the one pinned by {LOCK_FILE_NAME}"
+                "mod `{name}` is not the one pinned by the lockfile"
             )));
         }
         for (needed, requirement) in &module.manifest().dependencies {

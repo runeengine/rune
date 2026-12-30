@@ -4,11 +4,12 @@
 
 use crate::mods::Build;
 use crate::size;
+use rmod::Compat;
 use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
-use semver::{Version, VersionReq};
+use semver::Version;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -55,16 +56,25 @@ pub fn pack(
     // As `rune run` will: it may be too large.
     Package::from_archive(&archive, Limits::default()).map_err(|e| e.to_string())?;
 
-    let project = &package.manifest().project;
-    if project.rune.is_none() {
+    let manifest = package.manifest();
+    let project = &manifest.project;
+    if manifest.rune().map_err(|e| e.to_string())?.is_none() {
         eprintln!(
             "warning: {MANIFEST_FILE_NAME} does not say which Rune versions the project works \
-             with (`rune` in [project]), so the rpak may be run with any"
+             with (`rune` in [compat]), so the rpak may be run with any"
+        );
+    }
+    let others: Vec<&str> = manifest.compat.others().collect();
+    if !others.is_empty() {
+        eprintln!(
+            "warning: [compat] in {MANIFEST_FILE_NAME} has runtimes that `rune` knows nothing of, \
+             so check how they are spelled: `{}`",
+            others.join("`, `")
         );
     }
     let output = match output {
         Some(output) => output.to_path_buf(),
-        None => default_name(&project.name, &project.version)?.into(),
+        None => default_name(&project.name, &project.version).into(),
     };
     std::fs::write(&output, &archive)
         .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
@@ -75,15 +85,14 @@ pub fn pack(
     })
 }
 
-/// The file name of an rpak. Project names can have any character, file names cannot.
-fn default_name(project: &str, version: &Version) -> Result<String, String> {
-    if !crate::project::fits_file_name(project) {
-        return Err(format!(
-            "the project's name, `{project}`, cannot be part of a file name: name the rpak with \
-             --output"
-        ));
-    }
-    Ok(format!("{project}-{version}.{ARCHIVE_EXTENSION}"))
+/// The file name of an rpak: `my_game-0.1.0.rpak`, or `alice-my_game-0.1.0.rpak` for a project in a
+/// scope.
+fn default_name(project: &str, version: &Version) -> String {
+    let name = match rmod::split_scope(project) {
+        (Some(scope), bare) => format!("{scope}-{bare}"),
+        (None, bare) => bare.to_owned(),
+    };
+    format!("{name}-{version}.{ARCHIVE_EXTENSION}")
 }
 
 /// The archive at `path`, and its SHA-256.
@@ -121,16 +130,20 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
         let sizes = contents.iter().filter(|(path, _)| path.starts_with(prefix));
         sizes.map(|(_, data)| data.len() as u64).sum::<u64>()
     };
-    let rune = |compat: Option<&VersionReq>| match compat {
-        Some(compat) => compat.to_string(),
-        None => "any version (none is declared)".to_owned(),
+    let rune = |compat: &Compat| match compat.rune() {
+        Ok(Some(requirement)) => requirement.to_string(),
+        Ok(None) => "any version (none is declared)".to_owned(),
+        Err(e) => e.to_string(),
     };
 
     let mut lines = vec![format!("{} {}", printable(&project.name), project.version)];
+    if let Some(title) = &project.title {
+        lines.push(format!("title:   {}", printable(title)));
+    }
     if let Some(description) = &project.description {
         lines.push(printable(description));
     }
-    lines.push(format!("rune:    {}", rune(project.rune.as_ref())));
+    lines.push(format!("rune:    {}", rune(&manifest.compat)));
     lines.push(format!(
         "size:    {}, {} unpacked",
         size(archive.len() as u64),
@@ -157,7 +170,7 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
             "  {called} {}  {}  {source}  rune: {}",
             info.module.version,
             size(module.entry().len() as u64),
-            rune(info.compat.rune.as_ref())
+            rune(&info.compat)
         ));
     }
 
@@ -212,6 +225,7 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
 /// mod store nor a registry is used, nor the `path` a mod had where the rpak was made.
 pub fn mods(dir: &Path) -> Result<ModList, String> {
     let manifest = Manifest::from_project_dir(dir).map_err(|e| e.to_string())?;
+    let requirement = manifest.rune().map_err(|e| e.to_string())?;
     let mods = manifest
         .mods
         .keys()
@@ -227,9 +241,9 @@ pub fn mods(dir: &Path) -> Result<ModList, String> {
                 entry: dir.join(&manifest.module.entry),
                 dir,
                 locked: None,
-                rune_compat: manifest.compat.rune.clone(),
+                compat: manifest.compat.clone(),
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    crate::mods::list(manifest.project.rune.as_ref(), mods)
+    crate::mods::list(requirement, mods)
 }

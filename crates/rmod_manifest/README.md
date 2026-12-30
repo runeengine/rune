@@ -20,6 +20,8 @@ entry = "minimal_mod.wasm"               # relative to rmod.toml
 [compat]                                 # optional
 rune = "0.0.1"                           # Rune versions the mod works with
 
+[runtime.rune]                           # optional: settings that only Rune reads; it has none yet
+
 [dependencies]                           # optional
 physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 ```

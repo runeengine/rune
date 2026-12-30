@@ -1,47 +1,47 @@
 //! Whether a project's Rune requirement fits the Rune versions its mods work with.
 //!
-//! A project runs with any runtime its `[project] rune` requirement allows (see
+//! A project runs with any runtime its own `compat.rune` requirement allows (see
 //! `docs/design/toolchains.md`), so every such version must be one each mod's `compat.rune`
 //! allows: the project's requirement must be contained in the mod's.
 
 use crate::ResolvedMod;
+use rmod::Compat;
 use semver::{Comparator, Op, Version, VersionReq};
 use std::fmt;
 
-/// A mod whose `compat.rune` does not contain the project's requirement.
+/// A mod whose `compat.rune` does not contain the project's requirement, or that is not for Rune.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incompatible {
     pub name: String,
     pub version: Version,
-    /// The mod's `compat.rune`.
-    pub compat: VersionReq,
+    pub compat: Compat,
 }
 
 impl fmt::Display for Incompatible {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "mod `{}` {} works with Rune {}",
-            self.name, self.version, self.compat
+            "mod `{}` {} {}",
+            self.name,
+            self.version,
+            describe_compat(&self.compat)
         )
     }
 }
 
-/// The mods in `mods` whose `compat.rune` does not contain `requirement`, the project's
-/// `[project] rune` (`None` allows any version, which only a mod without `compat.rune`
-/// contains).
+/// The mods in `mods` that are not for Rune, or whose `compat.rune` does not contain
+/// `requirement`, the project's own (`None` allows any version, which only a mod without
+/// `[compat]` contains).
 pub fn incompatible_mods(
     requirement: Option<&VersionReq>,
     mods: &[ResolvedMod],
 ) -> Vec<Incompatible> {
     mods.iter()
-        .filter_map(|module| {
-            let compat = module.rune_compat.as_ref()?;
-            (!fits(requirement, compat)).then(|| Incompatible {
-                name: module.name.clone(),
-                version: module.version.clone(),
-                compat: compat.clone(),
-            })
+        .filter(|module| !compat_fits(requirement, &module.compat))
+        .map(|module| Incompatible {
+            name: module.name.clone(),
+            version: module.version.clone(),
+            compat: module.compat.clone(),
         })
         .collect()
 }
@@ -54,17 +54,29 @@ pub fn fits(requirement: Option<&VersionReq>, compat: &VersionReq) -> bool {
         .within(&Range::of(compat))
 }
 
-/// Whether a mod with `compat` (its `compat.rune`, `None` for any) may be used by a project
-/// with `requirement`: see [`fits`].
-pub(crate) fn compat_fits(requirement: Option<&VersionReq>, compat: Option<&VersionReq>) -> bool {
-    compat.is_none_or(|compat| fits(requirement, compat))
+/// Whether a mod with `compat` may be used by a project with `requirement`: see [`fits`].
+pub(crate) fn compat_fits(requirement: Option<&VersionReq>, compat: &Compat) -> bool {
+    match compat.rune() {
+        Ok(Some(rune)) => fits(requirement, rune),
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
+/// Which Rune versions a mod with `compat` works with, for messages.
+pub(crate) fn describe_compat(compat: &Compat) -> String {
+    match compat.rune() {
+        Ok(Some(rune)) => format!("works with Rune {rune}"),
+        Ok(None) => "works with any Rune version".to_owned(),
+        Err(e) => e.to_string(),
+    }
 }
 
 /// What a project with `requirement` needs of its mods, for messages.
 pub(crate) fn describe_need(requirement: Option<&VersionReq>) -> String {
     match requirement {
         Some(requirement) => format!("every Rune version `{requirement}` allows"),
-        None => "any Rune version (rune.toml has no `rune` in [project])".to_owned(),
+        None => "any Rune version (rune.toml has no `rune` in [compat])".to_owned(),
     }
 }
 

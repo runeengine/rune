@@ -34,6 +34,7 @@ pub enum Build {
 /// [`REGISTRY_ENV`]: scribe::cli::REGISTRY_ENV
 pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModList, String> {
     let manifest = Manifest::from_project_dir(project_dir).map_err(|e| e.to_string())?;
+    let requirement = manifest.rune().map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
         return Ok(ModList::default());
     }
@@ -85,7 +86,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
     }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(manifest.project.rune.as_ref(), resolved)
+    list(requirement, resolved)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those

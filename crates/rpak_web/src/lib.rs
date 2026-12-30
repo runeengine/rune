@@ -12,7 +12,10 @@ use wasm_bindgen::prelude::*;
 const PROJECT: &str = r#"
 /** What `open` returns. */
 export interface Project {
+  /** What identifies it. */
   name: string;
+  /** What to call it where people read it. */
+  title: string;
   files: { path: string; data: Uint8Array }[];
   /**
    * In the order they are loaded. `name` is what the project calls the mod. `component` is still
@@ -30,7 +33,7 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     let version: Option<Version> = version.map(|version| version.parse()).transpose()?;
     let package = Package::from_archive(archive, Limits::default())?;
     let project = &package.manifest().project;
-    check("the project", project.rune.as_ref(), version.as_ref())?;
+    check("the project", package.manifest().rune()?, version.as_ref())?;
 
     let entries: Vec<String> = package
         .mods()
@@ -48,7 +51,8 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
 
     let mods = Array::new();
     for (alias, module) in package.mods() {
-        let compat = module.manifest().compat.rune.as_ref();
+        let compat = module.manifest().compat.rune();
+        let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
         check(&format!("mod `{alias}`"), compat, version.as_ref())?;
         mods.push(&object(&[
             ("name", alias.into()),
@@ -58,6 +62,7 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     }
     Ok(object(&[
         ("name", (&project.name).into()),
+        ("title", project.display_name().into()),
         ("files", files.into()),
         ("mods", mods.into()),
     ]))

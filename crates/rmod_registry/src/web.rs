@@ -324,8 +324,11 @@ where
             tr {
                 th { "Rune" }
                 td {
-                    @if let Some(rune) = &shown.manifest.compat.rune { code { (display(rune)) } }
-                    @else { span.muted { "any version" } }
+                    @match shown.manifest.compat.rune() {
+                        Ok(Some(rune)) => { code { (display(rune)) } }
+                        Ok(None) => { span.muted { "any version" } }
+                        Err(e) => { span.muted { (display(&e)) } }
+                    }
                 }
             }
             tr { th { "Size" } td { (size(shown.size)) } }

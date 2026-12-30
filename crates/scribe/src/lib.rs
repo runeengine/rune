@@ -72,7 +72,7 @@ pub enum Error {
     NoScope { scope: String, registry: String },
     /// Some of a project's mods could not be resolved.
     Unresolved(Vec<Unresolved>),
-    /// The project's `[project] rune` allows Rune versions some of its mods do not work
+    /// The project's `compat.rune` allows Rune versions some of its mods do not work
     /// with (their `compat.rune`). `None` allows any version.
     Incompatible {
         requirement: Option<VersionReq>,
@@ -130,7 +130,7 @@ impl fmt::Display for Error {
                     )?,
                     None => write!(
                         f,
-                        "rune.toml allows any Rune version (it has no `rune` in [project]), but \
+                        "rune.toml allows any Rune version (it has no `rune` in [compat]), but \
                          these mods work only with some:"
                     )?,
                 }

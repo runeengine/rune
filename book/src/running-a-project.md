@@ -21,10 +21,21 @@ Every project has a `rune.toml` at its root:
 [project]
 name = "hello_world"
 version = "0.1.0"
+
+[compat]
 rune = "0.0.2"                              # Rune versions it runs with
 
 [mods]
 minimal_mod = { path = "mods/minimal_mod" } # a local mod
+```
+
+`name` can have lowercase letters, digits, `_` and `-`, and a scope before it, as in
+`@alice/hello_world`. What people see goes in `title`, which can have any characters:
+
+```toml
+[project]
+name = "hello_world"
+title = "Hello, world!"
 ```
 
 A mod is given either by `path`, relative to `rune.toml`, or by its name and a version
