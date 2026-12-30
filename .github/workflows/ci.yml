@@ -3,6 +3,7 @@
 # the rest skips the two Arm runners, which are slower and scarcer.
 # A release (release.yml) only starts on a commit of a release branch this workflow passed
 # on, so every target of the runtime has been tested.
+# Changes to documentation alone skip the tests and the packages (the job `changes`).
 # Design: docs/design/releasing.md.
 
 name: CI
@@ -16,9 +17,10 @@ permissions:
   contents: read
 
 concurrency:
-  # By branch too: a release branch starts on a commit of main, and each has a run of its own.
-  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # One run at a time for each pull request and for main, where a newer commit cancels the run of
+  # the one before. On release branches every commit has a run of its own, never cancelled.
+  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -38,6 +40,43 @@ defaults:
     shell: bash
 
 jobs:
+  # Whether only documentation changed, for the jobs that build the most to be skipped. They run
+  # unless this says so for certain: also when it fails, hence `!cancelled()` in their conditions.
+  changes:
+    name: Find what changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the last run that passed on main
+    outputs:
+      docs-only: ${{ steps.compare.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # A pull request is compared with its base, the first parent of the merge checked out.
+      # main is compared with the last commit CI passed on, not with the one before: that one's
+      # run may have failed or been cancelled, and passing here would let it be released
+      # untested. Release branches always run everything.
+      - name: Compare
+        id: compare
+        run: |
+          case $GITHUB_EVENT_NAME:$GITHUB_REF in
+            pull_request:*) base=HEAD^1 ;;
+            push:refs/heads/main)
+              base=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+                -f branch=main -f event=push -f status=success -F per_page=1 \
+                --jq '.workflow_runs[0].head_sha // empty') || base= ;;
+            *) base= ;;
+          esac
+          docs_only=$(bash .github/scripts/docs-only.sh "$base")
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   lint:
     name: Lint
     runs-on: ubuntu-24.04
@@ -113,20 +152,19 @@ jobs:
   # and builds each from its package, up to the upload. Two jobs, since the runtime's crates
   # build Bevy; they are packaged without the others, as they are released. A crate not named
   # here is in the second.
-  package:
-    name: Package (${{ matrix.name }})
+  #
+  # Not a matrix, like the tests: main requires these checks by name, and a job that is skipped
+  # counts as passed, but a skipped matrix never gets its names.
+  package-runtime:
+    name: Package (runtime)
+    needs: changes
+    if: &unless-docs-only ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-24.04
     container: fedora:44
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: runtime
-            crates: -p bevy_rune -p runeengine
-          - name: front and shared
-            crates: --workspace --exclude bevy_rune --exclude runeengine
-    steps:
+    env:
+      CRATES: -p bevy_rune -p runeengine
+    steps: &package-steps
       - name: Install system packages
         run: |
           # shellcheck disable=SC2086 # split into options and packages on purpose
@@ -141,7 +179,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Not `cargo package`, which stops at the crates that are not published instead of
@@ -152,11 +189,20 @@ jobs:
           rm -rf target/package
           # shellcheck disable=SC2086 # split into arguments on purpose
           cargo publish --dry-run --locked $CRATES
-        env:
-          CRATES: ${{ matrix.crates }}
 
       - name: Compare with crates.io
         run: bash .github/scripts/check-published.sh target/package/tmp-crate/*.crate
+
+  package-front:
+    name: Package (front and shared)
+    needs: changes
+    if: *unless-docs-only
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 30
+    env:
+      CRATES: --workspace --exclude bevy_rune --exclude runeengine
+    steps: *package-steps
 
   # The workflows themselves, release.yml above all: it holds the signing key and runs
   # rarely, so its mistakes would otherwise first show up on a release.
@@ -187,26 +233,14 @@ jobs:
           advanced-security: false
           annotations: true
 
-  test:
-    name: Test (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
+  test-linux:
+    name: Test (Linux)
+    needs: changes
+    if: *unless-docs-only
+    runs-on: ubuntu-24.04
+    container: fedora:44
     # A cold build on Windows takes about 25 minutes.
     timeout-minutes: &test-timeout 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            runner: ubuntu-24.04
-            container: fedora:44
-          - name: Windows
-            runner: windows-2025
-          # Left out until GitHub reliably assigns the runner: jobs are cancelled after waiting
-          # 15 minutes for one, which fails CI and so holds back releases. Put it back then, with
-          # the rest of "macOS is paused" in docs/design/releasing.md.
-          # - name: macOS
-          #   runner: xcode-27
     env: &test-env
       MACOSX_DEPLOYMENT_TARGET: "27.0"
     steps: &test-steps
@@ -226,7 +260,7 @@ jobs:
       # Unlike releases, which are built from nothing, tests use a cache. Not on Arm: main, whose
       # caches the others restore, is not tested there.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: github.job == 'test'
+        if: ${{ !endsWith(github.job, '-arm') }}
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -240,12 +274,35 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+  test-windows:
+    name: Test (Windows)
+    needs: changes
+    if: *unless-docs-only
+    runs-on: windows-2025
+    timeout-minutes: *test-timeout
+    env: *test-env
+    steps: *test-steps
+
+  # Left out until GitHub reliably assigns the runner: jobs are cancelled after waiting 15 minutes
+  # for one, which fails CI and so holds back releases. Put it back then, with the rest of "macOS
+  # is paused" in docs/design/releasing.md.
+  # test-macos:
+  #   name: Test (macOS)
+  #   needs: changes
+  #   if: *unless-docs-only
+  #   runs-on: xcode-27
+  #   timeout-minutes: *test-timeout
+  #   env: *test-env
+  #   steps: *test-steps
+
   # The Arm targets, for release branches only: on pushes to them and pull requests into them.
-  # Same steps as `test`, without the cache. Not a matrix: main requires these checks by name,
-  # and a job that is skipped counts as passed, but a skipped matrix never gets its names.
+  # Same steps as on the others, without the cache.
   test-linux-arm:
     name: Test (Linux Arm)
-    if: &release-branch startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')
+    needs: changes
+    if: &release-branch >-
+      ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' &&
+      (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/')) }}
     runs-on: ubuntu-24.04-arm
     container: fedora:44
     timeout-minutes: *test-timeout
@@ -254,6 +311,7 @@ jobs:
 
   test-windows-arm:
     name: Test (Windows Arm)
+    needs: changes
     if: *release-branch
     runs-on: windows-11-arm
     timeout-minutes: *test-timeout
