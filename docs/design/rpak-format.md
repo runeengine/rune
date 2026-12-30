@@ -92,31 +92,33 @@ and how those of a project and its mods have to fit, stays the same.
 Since unknown names are ignored, a misspelled one would be too. `rune pack` therefore warns about
 names it does not know, and fails if the project is not for Rune.
 
+### Names of runtimes
+
+ASCII only: letters, digits, `-` and `_`, which are what a TOML key can have without quotes.
+
 ## `[runtime.<name>]`
 
 The name is the one the runtime has in `[compat]`: `compat.rune` says which versions of Rune will
-do, and `runtime.rune` how the project is run there.
+do, and `runtime.rune` how the project is run there. `rmod.toml` has the table too, for how a mod is
+run, by the same rules.
 
 - **Other runtimes' tables are ignored**, and what is in them is not checked.
 - **They cannot change what the common tables mean**: `[runtime.rune]` cannot replace something in
-  `[project]` or `[mods]`, or registries and other tools would read the project wrongly.
+  `[project]` or `[mods]`, nor in a mod's `[mod]` or `[dependencies]`, or registries and other tools
+  would read them wrongly.
 - **They do not say that a runtime works**: only `[compat]` does.
 - **The top level is reserved** for the format. `rune pack` refuses a table it does not know there,
   or `[runtime]` would not keep runtimes' own tables out of it.
 
 Rune has nothing to put in `[runtime.rune]` yet. Only the name and these rules are settled now.
 
-## Changing from `[project] rune`
+## Replacing `[project] rune`
 
-- **New `rune`, old project**: `[project] rune` is still read, with a warning that says what to write
-  instead. Having it and `[compat]` both is an error.
-- **In archives** it is refused, and so `rune pack` asks for the change first. No release has made an
-  rpak with it.
-- **Old `rune`, new project**: released versions ignore `[compat]`, and take the project to work with
-  any version. They may run it with a runtime that does not fit. Nothing can be done about it in
-  them, so the changelog has to say it.
-- **Old `rune` and `scribe`, new mod**: they refuse an `rmod.toml` with another runtime in
-  `[compat]`. One with `rune` alone reads as before.
+`[project] rune` is removed, not deprecated: nothing reads it or warns about it. Nobody relies on it
+yet, and [nothing has to stay compatible](toolchains.md#while-the-runtime-is-at-00x) while the
+runtime is at 0.0.x. The changelog says what to write instead.
+
+A project that still has it is then taken to work with any version, as an unknown field is ignored.
 
 ## Why not
 
@@ -137,20 +139,19 @@ more of this neutral can wait until there is such a runtime.
 
 ## Steps
 
-1. Read `[compat]` in `rune.toml`, with the change from `[project] rune`, and allow other runtimes in
-   that of `rmod.toml`. `rune new`, the examples and the book write the new form.
+1. Read `[compat]` in `rune.toml` in place of `[project] rune`, and allow other runtimes in that of
+   `rmod.toml`. `rune new`, the examples and the book write the new form.
 2. Name the files `rpak.toml` and `rpak.lock` in archives, and back when unpacking. The browser
    prototype and the index of [Downloading only what changed of an rpak](rpak-downloads.md) use the
    archive's names, and follow.
-3. Refuse unknown top-level tables in `rune pack`, and reserve `[runtime]`.
+3. Refuse unknown top-level tables in `rune pack`, and allow `[runtime.<name>]` in `rune.toml` and
+   `rmod.toml`, which refuses it today.
 
 All of them come before a release that has `rune pack`.
 
 ## Open questions
 
 - **Newer rpaks in older readers**: whether a reader refuses or ignores a top-level table it does not
-  know, and whether the manifest needs a version of its format to tell.
-- **Names of runtimes**: which characters they have, and who makes sure that two runtimes do not take
-  the same one.
-- **`[runtime.<name>]` in `rmod.toml`**: whether mods need it too.
-- **How long** `[project] rune` is still read.
+  know, and whether the manifest needs a version of its format to tell. It has to be settled before
+  0.1.0, when formats begin to be kept.
+- **The same name twice**: who makes sure that two runtimes do not take the same one.

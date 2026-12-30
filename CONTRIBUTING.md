@@ -70,6 +70,13 @@ mdbook serve book --open
 Pull requests that change it build it, and merging them
 [publishes it](docs/design/releasing.md#the-book). Design notes go in `docs/design` instead.
 
+## Compatibility
+
+While the runtime is at 0.0.x, nothing has to stay backward compatible, the `rune` command and the
+registries included: remove old forms instead of supporting them beside new ones. Breaking changes
+are still [marked](#commit-messages) and written in changelogs. See
+[While the runtime is at 0.0.x](docs/design/toolchains.md#while-the-runtime-is-at-00x).
+
 ## Branches
 
 Changes reach `main` by pull request only, the maintainers' too: GitHub refuses a push to it.
