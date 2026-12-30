@@ -88,9 +88,9 @@ migrations.
   `_migration` table, in its own transaction with its record. A registry runs this crate's
   `MIGRATIONS` under `registry_core`, then its own under its own component name. A database
   migrated further than the running registry knows is refused. Migrations live in
-  `src/surreal/*.surql`. Once the registry is 1.0.0, never edit one that was released: add a
-  new one. Until then the first may be rewritten, and a database made before that has to be
-  made anew.
+  `src/surreal/*.surql`. Until the registry is 1.0.0, there is only the first, which is
+  edited for every change to the schema: nothing is migrated, and a database made before a
+  change has to be made anew. From 1.0.0 on, never edit one that was released: add a new one.
 - Records are identified by a random `uid` field rather than by SurrealDB record ids, so ids
   stay plain strings outside the database.
 

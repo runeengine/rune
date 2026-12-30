@@ -76,7 +76,8 @@ Images of the server, for x86-64 Linux, are published to
 `ghcr.io/runeengine/rmod-registry` from `main`:
 
 - `sha-<commit>`: built from that commit. Use this one, so that upgrades happen when you
-  choose; back up `/data` before one, since the database is migrated on start.
+  choose; back up `/data` before one. Until the registry is 1.0.0, one that changes the
+  database's schema needs a new `/data`.
 - `edge`: the newest.
 
 ```sh
@@ -131,8 +132,8 @@ Register `<public URL>/auth/<provider>/callback` as the redirect URI with each p
 
 The database is embedded by default (`surrealkv://<dir>`), so a self-hosted registry needs
 nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead. The
-schema is migrated on start. Until the registry is 1.0.0, though, a new version may need a new
-database, without what was in the old one.
+schema is made on the first start. Until the registry is 1.0.0, databases are not migrated: a
+version that changes the schema needs a new one, without what was in the old one.
 
 Archives are stored in the `--storage` directory under their SHA-256, apart from the
 database. Back up both, with the server stopped: the embedded database cannot be copied

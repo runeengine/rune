@@ -41,8 +41,8 @@ pub async fn connect(
 /// A schema change, applied once and recorded in the `_migration` table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Migration {
-    /// Position in its component's list, from 1. Once the registry is 1.0.0, never change or
-    /// reuse a released one. Until then the first may be rewritten, without carrying data over.
+    /// Position in its component's list, from 1. Until the registry is 1.0.0, change the first
+    /// instead of adding others. From then on, never change or reuse a released one.
     pub version: u32,
     pub name: &'static str,
     /// SurrealQL to run, in the same transaction as recording the migration.

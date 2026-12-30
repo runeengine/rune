@@ -71,12 +71,11 @@ machine once, before you need it.
 
 ## Upgrading
 
-1. Back up: the database is migrated when the new version starts, and older versions refuse it
-   from then on.
+Until the registry is 1.0.0, databases are not migrated: a version that changes the schema
+needs a new one, without what was in the old one.
+
+1. Back up.
 2. Set `REGISTRY_TAG` in `.env` to the new version.
 3. `docker compose pull && docker compose up -d`
-
-Until the registry is 1.0.0, a new version may need a new database, without what was in the old
-one.
 
 To go back, set the old `REGISTRY_TAG` and [restore](#restoring) the backup.
