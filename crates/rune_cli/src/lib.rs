@@ -5,11 +5,12 @@ mod pick;
 mod project;
 mod rpak;
 mod rpak_cache;
+mod template;
 mod toolchain;
 mod uninstall;
 
 use clap::Parser;
-use cli::{Cli, Commands, GlobalOptions, PackArgs, RunArgs, SelfCommand};
+use cli::{Cli, Commands, GlobalOptions, NewArgs, PackArgs, RunArgs, SelfCommand};
 use mods::Build;
 use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
@@ -166,6 +167,25 @@ fn create_command(
     }
 }
 
+fn new_command(global: &GlobalOptions, args: &NewArgs) -> ExitCode {
+    let (dir, name) = (&args.path, args.name.as_deref());
+    let Some(source) = &args.template else {
+        return create_command(global, dir, name, project::new);
+    };
+    match template::new(dir, name, source, args.tag.as_deref(), global.quiet) {
+        Ok(name) => {
+            if !global.quiet {
+                println!("created project `{name}` in {}", dir.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Takes a leading `+TOOLCHAIN` out of `args` (after the program name), as rustup does.
 fn take_toolchain(args: &mut Vec<OsString>) -> Result<Option<Override>, String> {
     let Some(arg) = args.get(1) else {
@@ -196,9 +216,7 @@ pub fn main() -> ExitCode {
             eprintln!("error: +TOOLCHAIN only applies to `rune run`");
             ExitCode::FAILURE
         }
-        Commands::New(args) => {
-            create_command(&cli.global, &args.path, args.name.as_deref(), project::new)
-        }
+        Commands::New(args) => new_command(&cli.global, args),
         Commands::Init(args) => create_command(
             &cli.global,
             args.path.as_deref().unwrap_or(Path::new(".")),
