@@ -229,6 +229,38 @@ release only once it has been out for a week, so that a compromised one is more 
 have been pulled first. Dependabot does not update the actionlint image (named by digest in
 `ci.yml`), the zizmor version given to its action, or cargo-deny: those are raised by hand.
 
+### Dependabot
+
+[`dependabot-review.yml`](../../.github/workflows/dependabot-review.yml) has Claude review each
+of Dependabot's pull requests to `main`: what changed between the versions, and whether it
+reaches what this repository uses. The review is posted as a comment. What happens next depends
+on the versions, compared by
+[`classify-dependabot.sh`](../../.github/scripts/classify-dependabot.sh):
+
+- **Compatible updates**, by Cargo's rule (1.2 to 1.3, 0.2.3 to 0.2.4), actions included, are
+  merged once Claude approves and the required checks pass. If either does not, the pull request
+  waits for a person.
+- **Breaking updates** (1.x to 2.x, but also 0.2 to 0.3) always wait for a person, whatever Claude
+  says. So does a group with a single one, or an update whose versions cannot be read.
+  Dependabot's own `update-type` is not used, since it calls 0.2 to 0.3 minor.
+- **Pull requests someone else pushed to** are neither reviewed nor merged.
+
+What keeps this safe:
+
+- It runs on `pull_request_target`, so from the workflow of `main`: a pull request that raises
+  the actions it uses does not run them with its secrets. It never checks out the pull request.
+- Release notes are written by others and may try to instruct Claude. Claude has no shell, writes
+  nothing, and fetches only from a few sites; its job's token can only read. It returns a verdict,
+  and another job merges.
+- The merge names the reviewed commit, so one pushed since is refused. GitHub's auto-merge is not
+  used, since it could stay on after a new push. The ruleset of `main` applies as to anyone.
+- The merge is made by a GitHub App: one made with the workflow's own token would start neither
+  CI nor the book on `main`.
+
+When Claude cannot be reached, the job fails and nothing is merged: run it again, or merge by
+hand, since none of these jobs is a required check. After a change to the workflow,
+`@dependabot rebase` on a pull request tries it.
+
 ### macOS is paused
 
 GitHub does not reliably assign the `xcode-27` runner: a job that gets none is cancelled after
@@ -584,6 +616,17 @@ The workflows rely on settings made by hand, once:
   [`cli-redirects.yml`](../../.github/workflows/cli-redirects.yml), since GitHub creates a missing
   environment without restrictions. Whoever can push such a tag can use the token, since creating
   tags is not restricted: with a second maintainer, add a required reviewer.
+- **Environment `dependabot`**: deployment branch `main` only, and no required reviewer, since it
+  is to run unattended; used by
+  [`dependabot-review.yml`](../../.github/workflows/dependabot-review.yml). Made before that
+  workflow reaches `main`, since GitHub creates a missing environment without restrictions. It
+  holds:
+  - secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, for a Claude subscription) or
+    `ANTHROPIC_API_KEY`: one of the two;
+  - variable `MERGE_APP_CLIENT_ID` and secret `MERGE_APP_PRIVATE_KEY`, of a GitHub App owned by
+    the organization, installed on this repository alone, with the repository permissions
+    Contents, Pull requests and Workflows, all read and write (Workflows for raised actions), and
+    no webhook.
 - **Repository `runeengine/docs`**: a deploy key with write access, used by nothing else;
   Pages deployed from the root of `main`, once the first publish has created it, with the
   domain `docs.runeengine.org`, a `CNAME` record to `runeengine.github.io`. No ruleset may
