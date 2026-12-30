@@ -271,6 +271,9 @@ on the versions, compared by
   says. So does a group with a single one, or an update whose versions cannot be read.
   Dependabot's own `update-type` is not used, since it calls 0.2 to 0.3 minor.
 - **Pull requests someone else pushed to** are neither reviewed nor merged.
+- **Pull requests closed without merging** have their branch deleted. Dependabot does so itself
+  for a single dependency, but not for a group. "Restore branch" on the pull request brings it
+  back.
 
 What keeps this safe:
 
