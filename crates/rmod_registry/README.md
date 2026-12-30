@@ -131,8 +131,8 @@ Register `<public URL>/auth/<provider>/callback` as the redirect URI with each p
 
 The database is embedded by default (`surrealkv://<dir>`), so a self-hosted registry needs
 nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead. The
-schema is migrated on start, and versions published before content hashes get theirs,
-computed from their stored archives.
+schema is migrated on start. Until the registry is 1.0.0, though, a new version may need a new
+database, without what was in the old one.
 
 Archives are stored in the `--storage` directory under their SHA-256, apart from the
 database. Back up both, with the server stopped: the embedded database cannot be copied

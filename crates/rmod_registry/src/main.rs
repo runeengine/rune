@@ -335,10 +335,6 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             let web = signin.web_config(listen).await?;
             let db = open(&db).await?;
             let blobs = FsBlobStore::new(storage);
-            let filled = surreal::backfill_content_hashes(&db, &blobs).await?;
-            if filled > 0 {
-                tracing::info!("computed the content hash of {filled} published versions");
-            }
             let mut registry = Registry::new(
                 SurrealAccountStore::new(db.clone()),
                 SurrealPackageStore::new(db),

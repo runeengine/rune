@@ -41,31 +41,20 @@ pub async fn connect(
 /// A schema change, applied once and recorded in the `_migration` table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Migration {
-    /// Position in its component's list, from 1. Never change or reuse a released one.
+    /// Position in its component's list, from 1. Once the registry is 1.0.0, never change or
+    /// reuse a released one. Until then the first may be rewritten, without carrying data over.
     pub version: u32,
     pub name: &'static str,
     /// SurrealQL to run, in the same transaction as recording the migration.
     pub sql: &'static str,
 }
 
-/// Migrations of the tables defined by this crate (accounts, tokens and scopes).
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "accounts and api tokens",
-        sql: include_str!("surreal/0001_accounts.surql"),
-    },
-    Migration {
-        version: 2,
-        name: "instance id, sessions and tickets",
-        sql: include_str!("surreal/0002_signin.surql"),
-    },
-    Migration {
-        version: 3,
-        name: "scopes",
-        sql: include_str!("surreal/0003_scopes.surql"),
-    },
-];
+/// Migrations of the tables defined by this crate (accounts, tokens, scopes, sessions and tickets).
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "accounts, api tokens, scopes, sessions and tickets",
+    sql: include_str!("surreal/0001_accounts.surql"),
+}];
 
 /// Component name under which [`MIGRATIONS`] are recorded.
 pub const COMPONENT: &str = "registry_core";
@@ -916,58 +905,6 @@ mod tests {
                 "{account:?}"
             );
         }
-    }
-
-    /// A database as the first migration left it, with the account and a token of `alice`.
-    async fn first_database() -> Surreal<Any> {
-        let db = connect("mem://", "test", "test").await.unwrap();
-        migrate(&db, COMPONENT, &MIGRATIONS[..1]).await.unwrap();
-        db.query(
-            "CREATE account SET uid = 'a', provider = 'local', subject = 'alice',
-                 login = 'alice', created_at = time::now();
-             CREATE api_token SET uid = 't', user = 'a', name = 'laptop', hash = $hash,
-                 scopes = ['yank', 'change_owners'], created_at = time::now();",
-        )
-        .bind(("hash", TokenHash::of("secret").to_string()))
-        .await
-        .and_then(|r| r.check())
-        .unwrap();
-        db
-    }
-
-    #[tokio::test]
-    async fn earlier_tokens_and_logins_are_kept() {
-        let db = first_database().await;
-        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
-        let store = SurrealAccountStore::new(db);
-        let alice = store.user_by_login("alice").await.unwrap().unwrap().id;
-        let [token] = &store.tokens(&alice).await.unwrap()[..] else {
-            panic!("one token");
-        };
-        assert_eq!(
-            token.grant.permissions,
-            [Permission::Yank, Permission::ManageScopes].into()
-        );
-        // Tokens changed since are still written.
-        store.mark_token_used(&token.id, now()).await.unwrap();
-        let bob = store.sign_in(github("2"), "bob".into(), now()).await;
-        let bob = bob.unwrap().id;
-        store.create_scope("alice", &bob, now()).await.unwrap_err();
-        store.create_scope("alice", &alice, now()).await.unwrap();
-        let claimed = store.db.query("SELECT VALUE name FROM claimed_name").await;
-        let mut claimed: Vec<String> = claimed.unwrap().take(0).unwrap();
-        claimed.sort();
-        assert_eq!(claimed, ["alice", "bob"]);
-    }
-
-    #[tokio::test]
-    async fn local_accounts_move_to_the_instance_provider() {
-        let db = first_database().await;
-        let store = SurrealAccountStore::new(db.clone());
-        migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
-        let alice = store.user_by_login("alice").await.unwrap().unwrap();
-        let instance = store.instance_id().await.unwrap();
-        assert_eq!(alice.identity.provider, Identity::local_provider(&instance));
     }
 
     #[tokio::test]

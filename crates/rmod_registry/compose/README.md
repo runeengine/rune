@@ -76,4 +76,7 @@ machine once, before you need it.
 2. Set `REGISTRY_TAG` in `.env` to the new version.
 3. `docker compose pull && docker compose up -d`
 
+Until the registry is 1.0.0, a new version may need a new database, without what was in the old
+one.
+
 To go back, set the old `REGISTRY_TAG` and [restore](#restoring) the backup.
