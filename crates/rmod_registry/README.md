@@ -107,7 +107,9 @@ Pass secrets through the environment rather than as options.
 | `--oidc-display-name` | `RMOD_REGISTRY_OIDC_DISPLAY_NAME` | Button text |
 
 Register `<public URL>/auth/<provider>/callback` as the redirect URI with each provider:
-`/auth/workos/callback`, `/auth/github/callback` or `/auth/oidc/callback`.
+`/auth/workos/callback`, `/auth/github/callback` or `/auth/oidc/callback`. With WorkOS, also
+register `<public URL>/` as a sign-out URI: signing out ends the WorkOS session too, and comes
+back there.
 
 The database is embedded by default (`surrealkv://<dir>`), so a self-hosted registry needs
 nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead. The

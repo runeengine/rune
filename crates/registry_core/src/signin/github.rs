@@ -154,6 +154,7 @@ impl IdentityProvider for GitHubProvider {
                 },
                 suggested_login: suggest_login(&user.login),
                 email: user.email,
+                provider_session: None,
             })
         })
     }
