@@ -71,6 +71,9 @@ newer version, change the requirement in `rune.toml` (or remove the mod from `ru
 ## Commands
 
 ```sh
+scribe new PATH [--name NAME]     # start a mod, written in Rust, in a new directory
+scribe init [PATH] [--name NAME]  # the same in a directory that is there, keeping its files
+scribe build [DIR]                # build a mod written in Rust into its entry
 scribe install [--project DIR] [--registry URL]
                                   # install missing mods and write rune.lock
 scribe login --registry URL       # save an API token (created at URL/account), checked first
@@ -92,6 +95,15 @@ scribe store remove NAME VERSION  # remove every stored copy of a version
 
 The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in for
 `--registry` in all of them.
+
+`new` and `init` write the files in [`template`](https://github.com/runeengine/rune/tree/main/crates/scribe/template): a crate that uses
+[wasvy](https://github.com/wasvy-org/wasvy), and its `rmod.toml`. A test keeps its WIT, its
+`compat.rune` and its `wit-bindgen` like those of `minimal_mod` in
+[`examples`](https://github.com/runeengine/rune/tree/main/examples): change both together.
+
+`build` runs `cargo build --release` for `wasm32-wasip2`, which has to be installed
+(`rustup target add wasm32-wasip2`), and copies the component of the crate to the `mod.entry` of
+`rmod.toml`, whatever the crate is named. Mods in other languages are built with their own tools.
 
 `publish`, `yank` and changing owners use the token saved by `login` for that registry.
 `publish` does not build the mod: it sends `rmod.toml` and the entry it names, as they are in

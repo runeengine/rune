@@ -9032,6 +9032,7 @@ dependencies = [
  "runeengine_rmod_client",
  "semver",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
 ]
@@ -9044,6 +9045,7 @@ dependencies = [
  "clap",
  "jiff",
  "runeengine_registry_core",
+ "runeengine_rmod",
  "runeengine_rmod_registry",
  "runeengine_scribe",
  "tempfile",

@@ -23,4 +23,5 @@ rune new my_game --name "My Game"
 To start a project in a directory that is there, such as a repository you cloned, use `rune init`
 in it. It keeps the files that are there, and refuses a directory that has a `rune.toml`.
 
-The project has no mods yet, so running it does nothing: name them under `[mods]` in `rune.toml`.
+The project has no mods yet, so running it does nothing: name them under `[mods]` in `rune.toml`,
+or [write one](writing-a-mod.md).
