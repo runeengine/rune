@@ -41,7 +41,26 @@ registry are to be too, instead of having flat names, each with its owners, as o
 - Mods given by `path` or added with `scribe store add` may have a bare name, as now.
 - Scopes have the characters of logins: lowercase letters, digits and `-`, by the same rules
   (`is_valid_login` in `registry_core`).
-- `@rune`, `@runeengine`, `@rpak`, `@rmod`, `@mod`, `@mods` and `@admin` are reserved.
+- Some names are [reserved](#reserved-names).
+
+### Reserved names
+
+In every registry, whatever its settings, since they are the names of Rune's own products:
+
+- `@rune`, `@runeengine`, `@rune-engine`, `@rpak`, `@rpaks`, `@rmod`, `@rmods`, `@scribe`
+
+By default, for each registry to change in its settings:
+
+- **General terms**: `@mod`, `@mods`
+- **Claiming to be official**: `@official`, `@std`, `@core`
+- **Claiming to run the registry**: `@admin`, `@support`, `@security`, `@staff`, `@system`, `@root`
+- **What Rune is built on**: `@bevy`, `@wasvy`. They are handed to those projects if they ask.
+- **Placeholders**: `@example`, `@test`, `@local`
+
+The second list can be changed because a self-hosted registry may well want `@core` or `@test` for
+ordinary use.
+
+Both lists hold for logins too: no account can be made with a reserved name.
 
 ### Who owns a scope
 
