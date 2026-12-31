@@ -117,7 +117,7 @@ gives by `path` in the same way. Mods in other languages are built with their ow
 `publish` does not build the mod: it sends `rmod.toml` and the files it names, as they are in
 the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
 It first checks the
-[schema](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas) of the mod's config, if it takes one.
+[schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of the mod's config, if it takes one.
 Published versions are for good: they can be yanked, but not replaced or deleted.
 
 Mods in a registry are named in a scope, as `@alice/physics`. `scope create` makes one, with you as

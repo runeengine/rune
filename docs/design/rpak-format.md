@@ -1,8 +1,9 @@
 # The rpak format beyond Rune
 
 Status: draft design. Implemented, but for what needs a registry for rpaks:
-[checking scopes](#names) when one is published. The formats as they are now are in the READMEs of
-[`rpak`](../../crates/rpak) and [`rpak_manifest`](../../crates/rpak_manifest).
+[checking scopes](#names) when one is published. This is why the format is as it is. What it is, and what
+has to be followed, is in the specifications of [rpaks](../../spec/rpak.md) and
+[rmods](../../spec/rmod.md) alone.
 
 How the manifest of an rpak can be a format of its own, that other runtimes than Rune's could read,
 of which `rune.toml` is the form in a Rune project.
@@ -24,24 +25,7 @@ is in archives is hard to change later.
 
 ## The manifest
 
-```toml
-[project]
-name = "@alice/minimal"                  # or without a scope: "minimal"
-title = "Minimal"                        # optional: what people see
-version = "0.1.0"
-description = "A minimal project"        # optional
-
-[compat]                                 # optional: the runtimes it works with
-rune = "0.3"
-other-runtime = "1.2"
-
-[mods]                                   # optional
-physics = "@alice/physics@1.2"
-
-[runtime.rune]                           # optional: settings only Rune reads
-
-[runtime.other-runtime]                  # optional: settings only that runtime reads
-```
+It has [four tables](../../spec/rpak.md#the-manifest), told apart by who reads them:
 
 | Table | Holds | Read by |
 |---|---|---|
@@ -52,21 +36,16 @@ physics = "@alice/physics@1.2"
 
 ## Names
 
-`[project] name` says which project it is, and is written as the name of a mod is: lowercase ASCII
-letters, digits, `_` and `-`, after a scope if it has one (`@alice/my_game`), by the same rules (see
-[Scopes](registries.md#scopes)).
+`[project] name` is written [as the name of a mod is](../../spec/rmod.md#names), so that it says which
+project it is, and one rule serves both (see [Scopes](registries.md#scopes)).
 
 - **A scope is only needed to publish** to a registry. A project that is not published can be called
   `my_game`.
-- **`title` is what people see**: optional, and in any characters. Without one, the name is shown.
-  It comes from whoever made the rpak, so where it is shown it must not be read as anything else,
-  such as commands to a terminal.
+- **`title` is apart from it**, since what people see should be in any characters, which something that
+  names files and addresses cannot be.
 - **The scope is only a claim**: anyone can write `@alice` in a file. A registry checks, when an rpak
   is published, that whoever publishes it is a member of the scope, as it does for mods. An rpak that
-  came as a file has had no such check, and its scope is not shown or used as proof of who made it.
-- **File names**: `rune pack` names the file `my_game-0.1.0.rpak`, or `alice-my_game-0.1.0.rpak` for
-  `@alice/my_game`. Two projects can get the same name that way, so what an rpak is comes from its
-  manifest, never from its file name.
+  came as a file has had no such check.
 
 ## `rune.toml` and `rpak.toml`
 
@@ -76,12 +55,7 @@ letters, digits, `_` and `-`, after a scope if it has one (`@alice/my_game`), by
 
 The comparison ends there. A `Dockerfile` is only read to build an image, while this manifest is
 shipped, and read by registries, apps and runtimes. If archives could use any runtime's name for it,
-all of those would have to know every name. So an archive has one:
-
-| Where | Manifest | Lockfile |
-|---|---|---|
-| Project directory | `rune.toml` | `rune.lock` |
-| Archive | `rpak.toml` | `rpak.lock` |
+all of those would have to know every name. So an archive has [one](../../spec/rpak.md#the-project-directory).
 
 - **Packing renames, and changes nothing else**: the manifest stays as its author wrote it.
 - **Unpacking to run names them back**: `rune run game.rpak` runs a project directory, and
@@ -91,17 +65,14 @@ all of those would have to know every name. So an archive has one:
 
 ## `[compat]`
 
-Each key is the name of a runtime, and its value the versions that will do.
+[The rules](../../spec/rmod.md#runtimes) are the same for projects and mods.
 
-- **Any one of them is enough**: the project works with each runtime listed, at those versions. It
-  does not need them all. Conditions that must all hold, such as an operating system or a GPU, do
-  not belong here, and would get a table of their own.
-- **Other runtimes are ignored**: Rune looks at `rune` alone. Of the others, it only checks that the
-  names are [written right](#names-of-runtimes) and the values are strings.
-- **Listing others but not `rune` means not for Rune**, and Rune refuses to run it. Without
-  `[compat]`, or with an empty one, any version of any runtime will do.
-- **Mods follow the same rules** in `rmod.toml`. An rpak runs on a runtime only if the project and
-  every mod in it work with that runtime.
+- **Any one of the runtimes is enough**, since a project runs on one at a time. Conditions that must
+  all hold, such as an operating system or a GPU, do not belong here, and would get a table of their own.
+- **What is said of other runtimes is not checked**, not even that it is versions: Rune cannot know how
+  they write them.
+- **Listing others but not `rune` means not for Rune**, so that an author can say so. Leaving the table
+  out says nothing, and so excludes nothing.
 - **A build is not a runtime**: Rune in a browser is the same release as the native one, so both are
   `rune`.
 
@@ -112,23 +83,18 @@ checked.
 Since unknown names are ignored, a misspelled one would be too. `rune pack` therefore warns about
 names it does not know, and fails if the project is not for Rune.
 
-### Names of runtimes
-
-ASCII only: letters, digits, `-` and `_`, which are what a TOML key can have without quotes.
+The names of runtimes have only the characters that a TOML key can have without quotes.
 
 ## `[runtime.<name>]`
 
 The name is the one the runtime has in `[compat]`: `compat.rune` says which versions of Rune will
 do, and `runtime.rune` how the project is run there. `rmod.toml` has the table too, for how a mod is
-run, by the same rules.
+run.
 
-- **Other runtimes' tables are ignored**, and what is in them is not checked.
-- **They cannot change what the common tables mean**: `[runtime.rune]` cannot replace something in
-  `[project]` or `[mods]`, nor in a mod's `[mod]` or `[dependencies]`, or registries and other tools
-  would read them wrongly.
-- **They do not say that a runtime works**: only `[compat]` does.
-- **The top level is reserved** for the format. `rune pack` refuses a table it does not know there,
-  or `[runtime]` would not keep runtimes' own tables out of it.
+- **They cannot change what the common tables mean**, or registries and other tools, which do not read
+  them, would read the rest wrongly.
+- **The top level is reserved**, or `[runtime]` would not keep runtimes' own tables out of it. So
+  `rune pack` refuses a table it does not know there.
 
 Rune has nothing to put in `[runtime.rune]` yet. Only the name and these rules are settled now.
 

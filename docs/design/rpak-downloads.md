@@ -1,7 +1,7 @@
 # Downloading only what changed of an rpak
 
 Status: draft design, nothing of it is implemented. What a browser does today is in
-[Running an rpak in a browser](web.md), and the archive format in [`rpak`](../../crates/rpak).
+[Running an rpak in a browser](web.md), and the archive format in [its specification](../../spec/rpak.md).
 
 How a page that ran one build of a game gets the next by downloading only the files that differ. It
 is for the browser first, and for games in development most of all, which change many times a day.

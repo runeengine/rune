@@ -3,8 +3,9 @@
 Reads `rune.toml`, the manifest at the root of a Rune project, and `rune.lock`, the mods it was
 resolved to, and has what else is Rune's own in the formats of projects and mods.
 
-The formats are for any runtime. What can be in the two files is in
-[`rpak_manifest`](https://github.com/runeengine/rune/tree/main/crates/rpak_manifest), whose types are re-exported here.
+The formats are for any runtime. What can be in the two files is
+[specified in `spec/rpak.md`](https://github.com/runeengine/rune/blob/main/spec/rpak.md#the-manifest), and their
+types are those of [`rpak_manifest`](https://github.com/runeengine/rune/tree/main/crates/rpak_manifest), re-exported here.
 This crate adds what that, [`rpak`](https://github.com/runeengine/rune/tree/main/crates/rpak) and
 [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod) are given for Rune:
 
