@@ -24,25 +24,26 @@ pub struct Config {
     pub value: Value,
 }
 
-/// The configs in `project_dir`, of a project with `mods`, by the aliases of the mods: one for each
-/// mod that takes a config. A file that is missing counts as an empty one.
+/// The configs in `project_dir`, of a project with `mods`, by the ids of the mods, which come with them: one
+/// for each mod that takes a config. A file that is missing counts as an empty one. There can be none for a
+/// mod that the project does not declare.
 ///
 /// Fails if a file is for no such mod, or if a config does not fit the schema of its mod or names assets
 /// that are not there for `purpose`, and says all that is wrong with them, not only the first.
 pub fn read(
     project_dir: &Path,
-    mods: &[ResolvedMod],
+    mods: &[(String, ResolvedMod)],
     purpose: Purpose,
 ) -> Result<BTreeMap<String, Config>, String> {
     let takes_config = mods
         .iter()
-        .map(|module| (module.alias.as_str(), module.config_schema.is_some()))
+        .filter_map(|(_, module)| Some((module.alias.as_deref()?, module.config_schema.is_some())))
         .collect();
     let files = rpak::read_configs(project_dir, &takes_config).map_err(|e| e.to_string())?;
     let assets = Arc::new(Assets::new(project_dir, purpose));
     let mut configs = BTreeMap::new();
     let mut errors = Vec::new();
-    for module in mods {
+    for (id, module) in mods {
         let Some(schema) = &module.config_schema else {
             continue;
         };
@@ -54,19 +55,15 @@ pub fn read(
                 ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, check)
                     .map_err(|e| format!("invalid config schema {}: {e}", schema.display()))
             });
-        let file = files.get(&module.alias);
-        let config = schema.map_err(|e| vec![e]).and_then(|schema| {
-            read_one(
-                &module.alias,
-                &module.name,
-                file.map(String::as_str),
-                &schema,
-            )
-        });
+        let alias = module.alias.as_deref();
+        let file = alias.and_then(|alias| files.get(alias));
+        let config = schema
+            .map_err(|e| vec![e])
+            .and_then(|schema| read_one(alias, &module.name, file.map(String::as_str), &schema));
         match config {
             Ok(value) => {
                 let name = module.name.clone();
-                configs.insert(module.alias.clone(), Config { name, value });
+                configs.insert(id.clone(), Config { name, value });
             }
             Err(more) => errors.extend(more),
         }
@@ -81,21 +78,29 @@ pub fn read(
     }
 }
 
-/// What the mod `name`, which the project calls `alias`, gets of `config`, the contents of its file.
+/// What the mod `name`, which the project calls `alias` if it declares it, gets of `config`, the contents of
+/// its file.
 fn read_one(
-    alias: &str,
+    alias: Option<&str>,
     name: &str,
     config: Option<&str>,
     schema: &ConfigSchema,
 ) -> Result<Value, Vec<String>> {
-    let path = rpak::config_path(alias);
+    let path = alias.map(rpak::config_path);
     let value = rpak::config_to_json(config.unwrap_or_default())
-        .map_err(|e| vec![format!("{path}: {e}")])?;
-    let missing = if config.is_none() { " is missing" } else { "" };
+        .map_err(|e| vec![format!("{}: {e}", path.as_deref().unwrap_or(name))])?;
     schema.validate(&value).map_err(|errors| {
         errors
             .iter()
-            .map(|e| format!("{path}{missing}: {e}, for `{name}`"))
+            .map(|e| match (&path, config) {
+                (Some(path), Some(_)) => format!("{path}: {e}, for `{name}`"),
+                (Some(path), None) => format!("{path} is missing: {e}, for `{name}`"),
+                (None, _) => format!(
+                    "`{name}`, which another mod depends on, needs a config: {e}; to write one, \
+                     add the mod to [mods] in {}",
+                    rune_manifest::MANIFEST_FILE_NAME
+                ),
+            })
             .collect::<Vec<_>>()
     })?;
     Ok(value)

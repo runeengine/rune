@@ -28,11 +28,11 @@ fn module(name: &str, version: &str, extra: &str) -> rmod::Package {
 }
 
 /// `module`, under an alias that is its own name.
-fn bundled(name: &str, version: &str, extra: &str) -> (String, rmod::Package) {
-    (name.to_owned(), module(name, version, extra))
+fn bundled(name: &str, version: &str, extra: &str) -> (Option<String>, rmod::Package) {
+    (Some(name.to_owned()), module(name, version, extra))
 }
 
-fn mods() -> Vec<(String, rmod::Package)> {
+fn mods() -> Vec<(Option<String>, rmod::Package)> {
     vec![
         bundled("ui", "0.1.0", "[dependencies]\nphysics = \"1\"\n"),
         bundled("physics", "1.2.3", ""),
@@ -146,8 +146,8 @@ fn mods_are_kept_by_their_aliases() {
     };
     let build = |lock, own_physics: &str, own_ui: &str| {
         let mods = [
-            ("physics".to_owned(), physics(own_physics)),
-            ("ui".to_owned(), ui(own_ui)),
+            (Some("physics".to_owned()), physics(own_physics)),
+            (Some("ui".to_owned()), ui(own_ui)),
         ];
         Package::new(project.clone(), lock, mods, BTreeMap::new())
     };
@@ -193,6 +193,85 @@ fn mods_must_be_those_locked() {
     build(lock(module("physics", "1.2.3", "").content_hash())).unwrap();
     let err = build(lock(module("ui", "1.2.3", "").content_hash())).unwrap_err();
     assert!(err.to_string().contains("pinned by the lockfile"), "{err}");
+}
+
+#[test]
+fn mods_that_only_others_need_are_kept_by_their_own_names() {
+    let project = PROJECT.replace("physics = \"1.2\"\n", "");
+    let ui = || {
+        let needs = "[dependencies]\npaths = \"@bob/paths@1\"\n";
+        bundled("ui", "0.1.0", needs)
+    };
+    // `@bob/paths` and `grid` need each other.
+    let own = |name: &str, needs: &str| {
+        let toml = format!(
+            "[mod]\nname = \"{name}\"\nversion = \"1.2.3\"\nentry = \"a.wasm\"\n\
+             [dependencies]\n{needs}"
+        );
+        (None, rmod::Package::new(toml, name.into()).unwrap())
+    };
+    let paths = || own("@bob/paths", "grid = \"1\"\n");
+    let grid = || own("grid", "paths = \"@bob/paths@1\"\n");
+    let build = |lock, mods| Package::new(project.clone(), lock, mods, BTreeMap::new());
+
+    let package = build(None, vec![grid(), ui(), paths()]).unwrap();
+    let archive = package.to_archive();
+    assert_eq!(
+        Package::from_archive(&archive, Limits::default()).unwrap(),
+        package
+    );
+    let files: Vec<String> = package.files().into_keys().collect();
+    assert_eq!(
+        files,
+        [
+            "deps/@bob/paths/a.wasm",
+            "deps/@bob/paths/rmod.toml",
+            "deps/grid/a.wasm",
+            "deps/grid/rmod.toml",
+            "mods/ui/bin/ui.wasm",
+            "mods/ui/rmod.toml",
+            "rpak.toml",
+        ]
+    );
+    let aliases: Vec<_> = package.mods().map(|(alias, _)| alias).collect();
+    assert_eq!(aliases, [Some("ui"), None, None]);
+
+    let locked = lock(module("other", "1.0.0", "").content_hash());
+    let locked = locked.replace("\"physics\"", "\"grid\"");
+    let unneeded = own("unneeded", "");
+    let twice = (Some("ui".to_owned()), paths().1);
+    for (lock, mods, expected) in [
+        (None, vec![ui(), paths()], "needs `grid`"),
+        (None, vec![ui(), paths(), grid(), unneeded], "nor needed"),
+        (None, vec![ui(), paths(), grid(), grid()], "bundled twice"),
+        (None, vec![twice, paths(), grid()], "are the same mod"),
+        (
+            Some(locked),
+            vec![ui(), paths(), grid()],
+            "`grid` is not the one pinned",
+        ),
+    ] {
+        let error = build(lock, mods).unwrap_err().to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+
+    // Each has to be in the directory of its name.
+    let files = package.files();
+    for (to, expected) in [
+        ("deps/@bob/other/", "holds the mod `@bob/paths`"),
+        ("deps/", "unexpected file"),
+    ] {
+        let moved: Vec<_> = files
+            .iter()
+            .map(|(path, data)| (path.replace("deps/@bob/paths/", to), *data))
+            .collect();
+        let moved: Vec<_> = moved
+            .iter()
+            .map(|(path, data)| (path.as_str(), tar::EntryType::Regular, *data))
+            .collect();
+        let error = Package::from_archive(&raw_archive(&moved), Limits::default()).unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+    }
 }
 
 #[test]
@@ -264,8 +343,8 @@ fn a_package_is_unpacked_as_a_project_directory() {
     let mods: Vec<_> = package()
         .mods()
         .map(|(alias, _)| {
-            let module = rmod::Package::from_mod_dir(unpacked.join("mods").join(alias));
-            (alias.to_owned(), module.unwrap())
+            let module = rmod::Package::from_mod_dir(unpacked.join("mods").join(alias.unwrap()));
+            (alias.map(str::to_owned), module.unwrap())
         })
         .collect();
     assert_eq!(
@@ -406,7 +485,7 @@ fn mods_have_the_schemas_of_their_configs() {
     .unwrap();
     let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\n\
                    [mods]\nui = { path = \"ui\" }\n";
-    let mods = [("ui".to_owned(), ui)];
+    let mods = [(Some("ui".to_owned()), ui)];
     let package = Package::new(project.to_owned(), None, mods, BTreeMap::new()).unwrap();
     assert_eq!(package.files()["mods/ui/config.schema.json"], b"{}");
     let read = Package::from_archive(&package.to_archive(), Limits::default()).unwrap();
@@ -437,7 +516,7 @@ fn with_config(configs: &[(&str, &str)]) -> Result<Package, Error> {
     ];
     let files = files.map(|(path, data)| (path.to_owned(), data.as_bytes().to_vec()));
     let ui = rmod::Package::from_files(files.into()).unwrap();
-    let mods = vec![("ui".to_owned(), ui), bundled("physics", "1.2.3", "")];
+    let mods = vec![(Some("ui".to_owned()), ui), bundled("physics", "1.2.3", "")];
     let configs = configs
         .iter()
         .map(|(alias, config)| ((*alias).to_owned(), (*config).to_owned()))
@@ -459,7 +538,7 @@ fn configs_are_packed_for_mods_that_take_one() {
     let mods = || {
         ["ui", "physics"].map(|alias| {
             let module = rmod::Package::from_mod_dir(dir.join("mods").join(alias));
-            (alias.to_owned(), module.unwrap())
+            (Some(alias.to_owned()), module.unwrap())
         })
     };
     assert_eq!(

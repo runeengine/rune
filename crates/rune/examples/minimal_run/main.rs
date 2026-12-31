@@ -37,15 +37,18 @@ fn available_projects() -> Vec<String> {
 /// The mods of the project in `project_dir`, resolved as the front does.
 fn resolve_mods(project_dir: &Path) -> Result<Vec<ModSource>, scribe::Error> {
     let store = scribe::RuneHome::from_env()?.mod_store();
-    Ok(scribe::resolve_project(project_dir, &store)?
+    let mods = scribe::resolve_project(project_dir, &store)?;
+    let ids = rune_manifest::mod_ids(mods.iter().map(|m| (m.alias.as_deref(), &*m.name)));
+    Ok(ids
         .into_iter()
-        .map(|module| ModSource {
+        .zip(mods)
+        .map(|(name, module)| ModSource {
             entry: module
                 .entry
                 .strip_prefix(&module.dir)
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
-            name: module.alias,
+            name,
             dir: module.dir,
             // `rune` reads and checks configs: here, mods get none.
             config: None,

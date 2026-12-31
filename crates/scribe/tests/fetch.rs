@@ -34,14 +34,13 @@ impl FakeRegistry {
     }
 
     fn publish_archive(&mut self, name: &str, version: &str, yanked: bool, archive: Vec<u8>) {
+        let package = Package::from_archive(&archive, Limits::default()).unwrap();
         let entry = IndexVersion {
             version: version.parse().unwrap(),
-            dependencies: BTreeMap::new(),
-            compat: Default::default(),
+            dependencies: package.manifest().dependencies.clone(),
+            compat: package.manifest().compat.clone(),
             checksum: Checksum::of(&archive),
-            content_hash: Package::from_archive(&archive, Limits::default())
-                .unwrap()
-                .content_hash(),
+            content_hash: package.content_hash(),
             yanked,
         };
         self.mods
@@ -58,8 +57,12 @@ impl FakeRegistry {
         );
         let package = Package::new(manifest, b"\0asm".to_vec()).unwrap();
         self.publish_archive(name, version, false, package.to_archive());
-        let (entry, _) = self.mods.get_mut(name).unwrap().last_mut().unwrap();
-        entry.compat = package.manifest().compat.clone();
+    }
+
+    /// Publishes `name` at `version` with `dependencies`, as written in `rmod.toml`.
+    fn publish_with(&mut self, name: &str, version: &str, dependencies: &str) {
+        let archive = archive_with(name, version, dependencies);
+        self.publish_archive(name, version, false, archive);
     }
 
     fn set_yanked(&mut self, name: &str, yanked: bool) {
@@ -106,6 +109,16 @@ fn archive(name: &str, version: &str, extra: &[u8]) -> Vec<u8> {
     Package::new(manifest, entry).unwrap().to_archive()
 }
 
+fn archive_with(name: &str, version: &str, dependencies: &str) -> Vec<u8> {
+    let manifest = format!(
+        "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"mod.wasm\"\n\n\
+         [dependencies]\n{dependencies}"
+    );
+    Package::new(manifest, b"\0asm".to_vec())
+        .unwrap()
+        .to_archive()
+}
+
 /// `archive` compressed again at another level: the same files in other bytes.
 fn recompressed(archive: &[u8]) -> Vec<u8> {
     let mut tar = Vec::new();
@@ -140,7 +153,7 @@ fn run(
     registry: Option<&str>,
     registries: &[&FakeRegistry],
 ) -> Result<Installed, Error> {
-    install(manifest, lock, store, registry, |url| {
+    install(manifest, Path::new("."), lock, store, registry, |url| {
         *registries
             .iter()
             .find(|r| r.url == url)
@@ -210,10 +223,7 @@ fn downloads_newest_matching_versions_and_locks_them() {
     registry.publish("@alice/physics", "1.3.0", true);
     registry.publish("@alice/physics", "2.0.0", false);
     registry.publish("@alice/ui", "0.3.1", false);
-    let manifest = project(
-        "physics = \"@alice/physics@1\"\nui = \"@alice/ui@0.3\"\nlocal = { path = \"mods/local\" }\n",
-    );
-    let local_free = project("physics = \"@alice/physics@1\"\nui = \"@alice/ui@0.3\"\n");
+    let manifest = project("physics = \"@alice/physics@1\"\nui = \"@alice/ui@0.3\"\n");
 
     let installed = run(&manifest, None, &store, Some(URL), &[&registry]).unwrap();
     assert_eq!(
@@ -228,13 +238,7 @@ fn downloads_newest_matching_versions_and_locks_them() {
         registry.mods["@alice/physics"][1].0.content_hash
     );
 
-    let mods = resolve(
-        &local_free,
-        Path::new("."),
-        &store,
-        Some(&installed.lockfile),
-    )
-    .unwrap();
+    let mods = resolve(&manifest, Path::new("."), &store, Some(&installed.lockfile)).unwrap();
     assert!(
         mods.iter()
             .all(|m| m.origin == ModOrigin::Store && m.entry.is_file())
@@ -571,4 +575,120 @@ fn picks_versions_that_work_with_the_project_rune_requirement() {
         let offline = unresolved(run(&manifest, None, &store, None, &[]).unwrap_err());
         assert!(offline[0].1.contains("works with Rune"), "{}", offline[0].1);
     }
+}
+
+#[test]
+fn what_mods_depend_on_is_installed_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let mut registry = FakeRegistry::new(URL);
+    registry.publish_with("@alice/enemies", "1.0.0", "paths = \"@bob/paths@1\"\n");
+    registry.publish_with("@bob/paths", "1.1.0", "grid = \"@bob/grid@0.2\"\n");
+    registry.publish("@bob/paths", "2.0.0", false);
+    registry.publish("@bob/grid", "0.2.0", false);
+    let manifest = project("enemies = \"@alice/enemies@1\"\n");
+    let installed = run(&manifest, None, &store, Some(URL), &[&registry]).unwrap();
+    let expected = [
+        "@alice/enemies 1.0.0",
+        "@bob/grid 0.2.0",
+        "@bob/paths 1.1.0",
+    ];
+    assert_eq!(versions(&installed.lockfile), expected);
+    assert_eq!(installed.downloaded.len(), 3);
+
+    // They are locked as those of the project are, and come from where they are locked.
+    registry.publish("@bob/grid", "0.2.1", false);
+    let empty = ModStore::new(tmp.path().join("other"));
+    for store in [&store, &empty] {
+        let again = run(
+            &manifest,
+            Some(&installed.lockfile),
+            store,
+            None,
+            &[&registry],
+        )
+        .unwrap();
+        assert_eq!(again.lockfile, installed.lockfile);
+    }
+    let resolved = resolve(&manifest, Path::new("."), &empty, Some(&installed.lockfile)).unwrap();
+    let shown: Vec<_> = resolved
+        .iter()
+        .map(|m| (m.alias.as_deref(), m.name.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (Some("enemies"), "@alice/enemies"),
+            (None, "@bob/grid"),
+            (None, "@bob/paths"),
+        ]
+    );
+
+    // One that nothing needs any more is not locked any more.
+    registry.publish("@alice/enemies", "2.0.0", false);
+    let manifest = project("enemies = \"@alice/enemies@2\"\n");
+    let lock = Some(&installed.lockfile);
+    let installed = run(&manifest, lock, &store, Some(URL), &[&registry]).unwrap();
+    assert_eq!(versions(&installed.lockfile), ["@alice/enemies 2.0.0"]);
+}
+
+#[test]
+fn versions_are_picked_that_fit_together() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let mut registry = FakeRegistry::new(URL);
+    registry.publish_with("@alice/a", "1.0.0", "shared = \"@bob/shared@1\"\n");
+    registry.publish_with("@alice/a", "1.1.0", "shared = \"@bob/shared@2\"\n");
+    registry.publish_with("@alice/b", "1.0.0", "shared = \"@bob/shared@>=1, <1.5\"\n");
+    registry.publish_with("@alice/c", "1.0.0", "gone = \"@bob/gone@1\"\n");
+    for version in ["1.4.0", "1.5.0", "2.0.0"] {
+        registry.publish("@bob/shared", version, false);
+    }
+    let install = |mods: &str, lock: Option<&Lockfile>| {
+        run(&project(mods), lock, &store, Some(URL), &[&registry])
+    };
+    let a = "a = \"@alice/a@1\"\n";
+    let alone = install(a, None).unwrap().lockfile;
+    assert_eq!(versions(&alone), ["@alice/a 1.1.0", "@bob/shared 2.0.0"]);
+    // What is locked moves if it has to, for a mod that was added.
+    let both = install("a = \"@alice/a@1\"\nb = \"@alice/b@1\"\n", Some(&alone));
+    assert_eq!(
+        versions(&both.unwrap().lockfile),
+        ["@alice/a 1.0.0", "@alice/b 1.0.0", "@bob/shared 1.4.0"]
+    );
+
+    let downloads = registry.downloads.borrow().len();
+    let error = |mods: &str| unresolved(install(mods, None).unwrap_err());
+    let problems = error("a = \"@alice/a@1.1\"\nb = \"@alice/b@1\"\n");
+    assert_eq!(problems[0].0, "@bob/shared");
+    for by in ["`^2` by `@alice/a` 1.1.0", "by `@alice/b` 1.0.0"] {
+        assert!(problems[0].1.contains(by), "{problems:?}");
+    }
+    let problems = error("c = \"@alice/c@1\"\n");
+    assert_eq!(problems[0].0, "@bob/gone");
+    assert!(
+        problems[0]
+            .1
+            .contains("required by `@alice/c` 1.0.0: not found"),
+        "{problems:?}"
+    );
+    // Nothing is downloaded for what cannot run.
+    assert_eq!(registry.downloads.borrow().len(), downloads);
+}
+
+#[test]
+fn an_index_has_to_list_the_dependencies_of_the_archive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let mut registry = FakeRegistry::new(URL);
+    registry.publish_with("@alice/a", "1.0.0", "b = \"@alice/b@1\"\n");
+    let (entry, _) = &mut registry.mods.get_mut("@alice/a").unwrap()[0];
+    entry.dependencies.clear();
+    let manifest = project("a = \"@alice/a@1\"\n");
+    let problems = unresolved(run(&manifest, None, &store, Some(URL), &[&registry]).unwrap_err());
+    assert!(
+        problems[0].1.contains("dependencies the index lists"),
+        "{problems:?}"
+    );
+    assert!(store.list().unwrap().is_empty());
 }

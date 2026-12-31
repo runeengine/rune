@@ -102,7 +102,8 @@ my_mod = { path = "../my_mod" }
 
 ### In the runtime and in rpaks
 
-The `id` a runtime is given for each mod, and the directory `mods/<name>` in an rpak, are the alias.
+The `id` a runtime is given for each mod, and the directory `mods/<name>` in an rpak, are the alias. What
+those have that only other mods depend on is in [Picking them](mod-config.md#picking-them).
 
 - **Runtimes stay as they are**, the published 0.0.2 included. It accepts only `[a-z0-9_-]` in an
   `id`, which every alias fits and `@alice/physics` would not. It uses the `id` in messages and to

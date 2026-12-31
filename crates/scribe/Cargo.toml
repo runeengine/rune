@@ -19,6 +19,7 @@ rmod = { workspace = true, features = ["config"] }
 rmod_api.workspace = true
 rmod_client.workspace = true
 rune_manifest.workspace = true
+scribe_resolver.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true

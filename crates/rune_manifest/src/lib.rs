@@ -12,6 +12,7 @@ pub use rpak_manifest::{
 
 use rmod::{AssetKeyword, Compat, Keywords, NotForRuntime};
 use semver::VersionReq;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// File name of the manifest inside a project directory.
@@ -84,6 +85,35 @@ pub fn write_lockfile(dir: impl AsRef<Path>, lockfile: &Lockfile) -> Result<(), 
     lockfile.write(dir.as_ref().join(LOCK_FILE_NAME))
 }
 
+/// What the runtime calls each of `mods`, which are given by the alias that the project has for it, if it
+/// declares it, and by its own name. That is the alias, or else one that is made of the name, as in
+/// `alice-physics` of `@alice/physics`, with a number if that is taken. No two are the same.
+pub fn mod_ids<'a>(mods: impl IntoIterator<Item = (Option<&'a str>, &'a str)>) -> Vec<String> {
+    let mods: Vec<_> = mods.into_iter().collect();
+    let mut taken: BTreeSet<String> = mods
+        .iter()
+        .filter_map(|(alias, _)| alias.map(str::to_owned))
+        .collect();
+    let id = |(alias, name): (Option<&str>, &str)| {
+        if let Some(alias) = alias {
+            return alias.to_owned();
+        }
+        let base = match rmod::split_scope(name) {
+            (Some(scope), bare) => format!("{scope}-{bare}"),
+            (None, bare) => bare.to_owned(),
+        };
+        let mut id = base.clone();
+        for number in 2.. {
+            if taken.insert(id.clone()) {
+                break;
+            }
+            id = format!("{base}-{number}");
+        }
+        id
+    };
+    mods.into_iter().map(id).collect()
+}
+
 /// The Rune versions a project works with (its `compat.rune`), which `rune run` picks a toolchain
 /// by: `None` for any. Fails with [`Error::NotForRuntime`] if it is only for other runtimes.
 pub fn project_versions(manifest: &Manifest) -> Result<Option<&VersionReq>, Error> {
@@ -129,6 +159,27 @@ mod tests {
                 .to_string(),
             "the project works with `other`, not with `rune`"
         );
+    }
+
+    #[test]
+    fn every_mod_has_an_id_of_its_own() {
+        let ids = mod_ids([
+            (Some("bob-ui"), "@alice/ui"),
+            (Some("ui"), "other"),
+            (None, "@alice/physics"),
+            (None, "@bob/ui"),
+            (None, "ui"),
+            (None, "ui-2"),
+        ]);
+        let expected = [
+            "bob-ui",
+            "ui",
+            "alice-physics",
+            "bob-ui-2",
+            "ui-2",
+            "ui-2-2",
+        ];
+        assert_eq!(ids, expected);
     }
 
     #[test]

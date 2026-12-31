@@ -17,6 +17,7 @@ mod create;
 mod credentials;
 mod fetch;
 mod home;
+mod pick;
 mod resolve;
 mod store;
 
@@ -24,7 +25,7 @@ pub use build::build_mod;
 pub use compat::{Incompatible, fits, incompatible_mods};
 pub use create::{CreatedMod, init_mod, new_mod};
 pub use credentials::Credentials;
-pub use fetch::{Installed, ModSource, install, select};
+pub use fetch::{Installed, ModSource, install};
 pub use home::{RUNE_HOME_ENV, RuneHome};
 pub use resolve::{ModOrigin, ResolvedMod, Unresolved, resolve, resolve_project};
 pub use store::{ModStore, StoredMod};
@@ -72,6 +73,8 @@ pub enum Error {
     NoScope { scope: String, registry: String },
     /// Some of a project's mods could not be resolved.
     Unresolved(Vec<Unresolved>),
+    /// Whether the mods that a project needs fit together was not found out in the time there is for it.
+    TooHard,
     /// The project's `compat.rune` allows Rune versions some of its mods do not work
     /// with (their `compat.rune`). `None` allows any version.
     Incompatible {
@@ -121,6 +124,10 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Self::TooHard => f.write_str(
+                "it takes too long to find versions of all mods that fit together; allow fewer \
+                 versions in [mods] of rune.toml",
+            ),
             Self::Incompatible { requirement, mods } => {
                 match requirement {
                     Some(requirement) => write!(

@@ -338,6 +338,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             let lock = rune_manifest::read_lockfile(&project_dir).map_err(Error::Lockfile)?;
             let installed = crate::install(
                 &manifest,
+                &project_dir,
                 lock.as_ref(),
                 &store,
                 registry.as_deref(),

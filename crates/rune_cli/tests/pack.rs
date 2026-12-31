@@ -236,7 +236,7 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
         Package::new(
             manifest.to_owned(),
             Some(lock.clone()),
-            [("ui".to_owned(), module.clone())],
+            [(Some("ui".to_owned()), module.clone())],
             [(asset.to_owned(), Vec::new())].into(),
         )
     };
@@ -363,4 +363,68 @@ fn configs_name_assets_that_are_there() {
     }
     let output = pack("img/a.png");
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn mods_that_only_others_need_are_packed_too() {
+    let project = Project::new("game", "0.3");
+    let module = |name: &str, more: &str| {
+        format!("[mod]\nname = \"{name}\"\nversion = \"1.2.0\"\nentry = \"a.wasm\"\n{more}")
+    };
+    project.write(
+        "ui/rmod.toml",
+        &module("ui", "[dependencies]\npaths = \"@bob/paths@1\"\n").replace("a.wasm", "ui.wasm"),
+    );
+    assert_fails(
+        &project.pack(&["game"]),
+        "mod `@bob/paths`: required by `ui`",
+    );
+
+    let paths = module("@bob/paths", "");
+    project.write("paths/rmod.toml", &paths);
+    project.write("paths/a.wasm", "component");
+    let store = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rune"))
+            .args(["scribe", "store"])
+            .args(args)
+            .current_dir(project.dir.path())
+            .env("RUNE_HOME", project.path("home"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    store(&["add", "paths"]);
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let package = read(&project.path("game-0.1.0.rpak"));
+    assert!(package.files().contains_key("deps/@bob/paths/a.wasm"));
+    let output = inspect(&project.path("game-0.1.0.rpak"), &[]);
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        shown.contains("@bob/paths (needed by another mod) 1.2.0"),
+        "{shown}"
+    );
+
+    // One that needs a config has to be named by the project, which can write it then.
+    store(&["remove", "@bob/paths", "1.2.0"]);
+    project.write(
+        "paths/rmod.toml",
+        &format!("{paths}[config]\nschema = \"schema.json\"\n"),
+    );
+    project.write("paths/schema.json", SCHEMA);
+    store(&["add", "paths"]);
+    assert_fails(
+        &project.pack(&["game"]),
+        "add the mod to [mods] in rune.toml",
+    );
+    let manifest = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    project.write(
+        "game/rune.toml",
+        &format!("{manifest}paths = \"@bob/paths@1\"\n"),
+    );
+    project.write("game/config/paths.toml", "text = 'a'\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let package = read(&project.path("game-0.1.0.rpak"));
+    assert!(package.files().contains_key("mods/paths/a.wasm"));
 }

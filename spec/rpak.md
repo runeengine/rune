@@ -29,7 +29,8 @@ A project is a directory with
 | The [lockfile](#the-lockfile), optional | Named by the runtime | `rpak.lock` |
 | [Configs](#configs) of mods, optional | `config/<alias>.toml` | The same |
 | [Assets](#assets), optional | `assets/` | The same |
-| The mods | Anywhere | `mods/<alias>/` |
+| The mods in `[mods]` | Anywhere | `mods/<alias>/` |
+| The mods that only [others depend on](#what-mods-depend-on) | Anywhere | `deps/<name>/` |
 | What is left out of the assets, optional | `.rpakignore` | None |
 
 Each runtime has its own names for the manifest and lockfile in a directory. For Rune they are
@@ -95,8 +96,18 @@ It must be a [bare name](rmod.md#names). Each value says which mod it is:
 
 - With a `path` there may be a `version` too, which the mod in the directory must match.
 - The same mod must not be there twice, under two aliases.
-- Mods that others [depend on](rmod.md#dependencies) must be there as well.
+- Mods that others [depend on](rmod.md#dependencies) need not be there. A project names one to configure it,
+  or to have a say in its version.
 - In an archive, a `path` is where the mod was for the project's author. A reader must not use it.
+
+### What mods depend on
+
+A project has these mods and all that they depend on, directly or through others. There is one version of
+each mod in it, which must match every requirement on it: that in `[mods]`, and those of all mods that
+depend on it. If there is no such version, the project cannot run.
+
+- Which of the versions that match is taken is up to the tool, but for what the [lockfile](#the-lockfile) says.
+- A mod that is given by `path` is the one that others depend on by its name.
 
 ## The lockfile
 
@@ -114,7 +125,8 @@ content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517
 ```
 
 `version` is that of the format of the file. A reader must refuse one it does not know. There is one
-`[[mod]]` for each mod, with all of these and nothing else:
+`[[mod]]` for each mod, also for those that only [others depend on](#what-mods-depend-on), with all of these
+and nothing else:
 
 | Key | |
 |---|---|
@@ -131,7 +143,8 @@ content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517
 A project configures a mod in `config/<alias>.toml`, by the alias it has in `[mods]`. The file is TOML in
 UTF-8.
 
-- There must be such a mod, and it must [take a config](rmod.md#config).
+- There must be such a mod, and it must [take a config](rmod.md#config). One that only others depend on has
+  no alias, so there is no file for it, and it gets the JSON of an empty one.
 - Nothing else may be in `config/`. In a project directory, tools must pass over what has a name that
   starts with `.`, `Thumbs.db` and `desktop.ini`, and must not package them.
 - A config must fit the [schema](rmod.md#config-schemas) of the mod, once it is made JSON as below. A
@@ -190,6 +203,7 @@ rpak.lock                      the lockfile, if there is one
 mods/<alias>/rmod.toml         the files of each mod
 mods/<alias>/<entry>
 mods/<alias>/<schema>          if the mod takes a config
+deps/<name>/...                the same, for mods that only others depend on
 config/<alias>.toml            configs
 assets/...                     assets
 ```
@@ -197,12 +211,15 @@ assets/...                     assets
 and nothing else. A reader must refuse any other file.
 
 - The manifest, lockfile and configs must be as their author wrote them, comments too.
-- Every mod in `[mods]` must be there, and no other. In `mods/<alias>/` must be exactly the
-  [files of the mod](rmod.md#the-mod-directory), so running an rpak needs no registry.
+- Every mod in `[mods]` must be in `mods/`, and every other one that these [depend on](#what-mods-depend-on) in
+  `deps/`. No other mod may be there. So running an rpak needs no registry.
+- The directory in `deps/` is the mod's own [name](rmod.md#names), as in `deps/@bob/pathfinding/`.
+- In the directory of a mod must be exactly the [files of the mod](rmod.md#the-mod-directory).
 
 A reader must check that the mods are those that the manifest means:
 
-- The name of each is the one `[mods]` says, where it says one, and no two have the same.
+- The name of each is the one `[mods]` or its directory in `deps/` says, where it says one, and no two have the
+  same.
 - The version of each matches the requirement in `[mods]`, if there is one.
 - Every mod that one [depends on](rmod.md#dependencies) is there, at a version that will do.
 - The content hash of each is the one in the lockfile, if that has the mod. This is not checked for
@@ -220,7 +237,7 @@ from its file name.
 A runtime runs an rpak only if the project and every mod in it [work with it](rmod.md#runtimes).
 
 To run one from a directory, it is unpacked with the manifest and lockfile named as the runtime names
-them, and the mods in `mods/<alias>/`.
+them, and the mods in `mods/<alias>/` and `deps/<name>/`.
 
 What mods can call, and which assets can be loaded, is up to each runtime and version of it, and is not
 part of this format.

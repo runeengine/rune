@@ -5,6 +5,7 @@ use rmod::ContentHash;
 use rune_manifest::{LockedMod, Source};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// File in each stored mod's directory recording where it came from.
@@ -47,6 +48,13 @@ impl StoredMod {
         rmod::Manifest::from_mod_dir(&self.dir)
             .map(|manifest| manifest.compat)
             .unwrap_or_default()
+    }
+
+    /// The mods this one depends on, from its `rmod.toml`.
+    pub(crate) fn dependencies(&self) -> Result<BTreeMap<String, VersionReq>, String> {
+        rmod::Manifest::from_mod_dir(&self.dir)
+            .map(|manifest| manifest.dependencies)
+            .map_err(|e| e.to_string())
     }
 
     /// The lockfile entry for this mod.
@@ -172,36 +180,10 @@ impl ModStore {
         requirement: &VersionReq,
         prefer: Option<&Source>,
     ) -> Result<Option<StoredMod>, Error> {
-        self.find_where(name, requirement, prefer, |_| true)
-    }
-
-    /// The newest stored version of `name` that matches `requirement` and works with every
-    /// Rune version `rune` (a project's requirement) allows, per its `compat.rune` (see
-    /// [`fits`](crate::fits)). If several sources provide that version, one from `prefer` is
-    /// picked first.
-    pub fn find_for_rune(
-        &self,
-        name: &str,
-        requirement: &VersionReq,
-        rune: Option<&VersionReq>,
-        prefer: Option<&Source>,
-    ) -> Result<Option<StoredMod>, Error> {
-        self.find_where(name, requirement, prefer, |m| {
-            crate::compat::compat_fits(rune, &m.compat())
-        })
-    }
-
-    fn find_where(
-        &self,
-        name: &str,
-        requirement: &VersionReq,
-        prefer: Option<&Source>,
-        usable: impl Fn(&StoredMod) -> bool,
-    ) -> Result<Option<StoredMod>, Error> {
         let matching: Vec<StoredMod> = self
             .entries(name)?
             .into_iter()
-            .filter(|m| requirement.matches(&m.version) && usable(m))
+            .filter(|m| requirement.matches(&m.version))
             .collect();
         let Some(newest) = matching.last().map(|m| m.version.clone()) else {
             return Ok(None);

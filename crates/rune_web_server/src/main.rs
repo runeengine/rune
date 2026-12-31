@@ -157,10 +157,15 @@ fn pack(launch: &Launch) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
         Some(path) => ModList::read(path)?,
         None => ModList::default(),
     };
+    let declared = rune_manifest::read_manifest(&launch.project_dir)?.mods;
     let mods = list
         .mods
         .into_iter()
-        .map(|module| Ok((module.id, rmod::Package::from_mod_dir(module.dir)?)))
+        .map(|module| {
+            // Those that only other mods depend on have an id that is no alias.
+            let alias = Some(module.id).filter(|id| declared.contains_key(id));
+            Ok((alias, rmod::Package::from_mod_dir(module.dir)?))
+        })
         .collect::<Result<Vec<_>, rmod::Error>>()?;
     let (package, excluded) = Package::from_project_dir(&launch.project_dir, PROJECT_FILES, mods)?;
     Ok((package.to_archive(), excluded.len()))
