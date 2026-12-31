@@ -19,7 +19,7 @@ use std::sync::Arc;
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Server of the rpak registry, where Rune apps are published"
+    about = "Server of the rpak registry, where rpaks are published"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -77,7 +77,7 @@ struct SignInArgs {
     #[arg(
         long,
         env = "RPAK_REGISTRY_WORKOS_DISPLAY_NAME",
-        default_value = "Rune account"
+        default_value = "WorkOS"
     )]
     workos_display_name: String,
 }
@@ -118,7 +118,7 @@ struct DbArgs {
     )]
     db: String,
     /// Database namespace
-    #[arg(long, env = "RPAK_REGISTRY_DB_NAMESPACE", default_value = "rune")]
+    #[arg(long, env = "RPAK_REGISTRY_DB_NAMESPACE", default_value = "registry")]
     namespace: String,
     /// Database name
     #[arg(long, env = "RPAK_REGISTRY_DB_DATABASE", default_value = "rpak")]

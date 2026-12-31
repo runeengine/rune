@@ -10,7 +10,7 @@
 //! Browser sign-in also keeps [`Session`]s and short-lived [`Ticket`]s here.
 
 use crate::StoreError;
-use crate::auth::{Grant, TokenHash, TokenSecret};
+use crate::auth::{Grant, RegistryKind, TokenHash, TokenSecret};
 use crate::scopes::{Scope, ScopeMember, ScopeRole};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -266,7 +266,7 @@ pub async fn issue_token<S: AccountStore>(
     now: Timestamp,
     expires_at: Option<Timestamp>,
 ) -> Result<(ApiToken, TokenSecret), StoreError> {
-    let secret = TokenSecret::generate();
+    let secret = TokenSecret::generate(grant.registry);
     let token = store
         .insert_token(NewToken {
             user: user.clone(),
@@ -280,17 +280,24 @@ pub async fn issue_token<S: AccountStore>(
     Ok((token, secret))
 }
 
-/// Finds the account and token for `secret`, as sent by a client, and records its use.
+/// Finds the account and token for `secret`, as sent by a client to `registry`, and records its use.
 ///
-/// Returns `None` for unknown and expired tokens.
+/// Returns `None` for unknown and expired tokens, and for those of another registry.
 pub async fn authenticate<S: AccountStore>(
     store: &S,
+    registry: RegistryKind,
     secret: &TokenSecret,
     now: Timestamp,
 ) -> Result<Option<(User, ApiToken)>, StoreError> {
+    if secret.registry() != registry {
+        return Ok(None);
+    }
     let Some(token) = store.token_by_hash(&secret.hash()).await? else {
         return Ok(None);
     };
+    if token.grant.registry != registry {
+        return Ok(None);
+    }
     if token.expires_at.is_some_and(|expires_at| expires_at <= now) {
         return Ok(None);
     }
@@ -840,6 +847,8 @@ mod tests {
     use crate::auth::Permission;
     use jiff::ToSpan;
 
+    const MODS: RegistryKind = RegistryKind::Rmod;
+
     fn github(subject: &str) -> Identity {
         Identity {
             provider: "github".into(),
@@ -866,37 +875,71 @@ mod tests {
             .await
             .unwrap();
 
-        let (token, secret) =
-            issue_token(&store, &user.id, "laptop".into(), Grant::full(), now, None)
-                .await
-                .unwrap();
-        let (found_user, found_token) = authenticate(&store, &secret, now).await.unwrap().unwrap();
+        let (token, secret) = issue_token(
+            &store,
+            &user.id,
+            "laptop".into(),
+            Grant::full(MODS),
+            now,
+            None,
+        )
+        .await
+        .unwrap();
+        let (found_user, found_token) = authenticate(&store, MODS, &secret, now)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(found_user, user);
         assert!(found_token.grant.allows(Permission::Yank, "ui"));
         let listed = store.tokens(&user.id).await.unwrap();
         assert_eq!(listed[0].last_used_at, Some(now));
 
         assert!(store.revoke_token(&user.id, &token.id).await.unwrap());
-        assert_eq!(authenticate(&store, &secret, now).await.unwrap(), None);
+        assert_eq!(
+            authenticate(&store, MODS, &secret, now).await.unwrap(),
+            None
+        );
 
         let expires_at = now + 1.hour();
         let (_, secret) = issue_token(
             &store,
             &user.id,
             "ci".into(),
-            Grant::full(),
+            Grant::full(MODS),
             now,
             Some(expires_at),
         )
         .await
         .unwrap();
-        assert!(authenticate(&store, &secret, now).await.unwrap().is_some());
+        assert!(
+            authenticate(&store, MODS, &secret, now)
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(
-            authenticate(&store, &secret, expires_at).await.unwrap(),
+            authenticate(&store, MODS, &secret, expires_at)
+                .await
+                .unwrap(),
             None
         );
 
-        let unknown = TokenSecret::generate();
-        assert_eq!(authenticate(&store, &unknown, now).await.unwrap(), None);
+        // Accounts may be shared by registries, but tokens are for one.
+        let grant = Grant::full(RegistryKind::Rpak);
+        let (token, secret) = issue_token(&store, &user.id, "rpaks".into(), grant, now, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            authenticate(&store, MODS, &secret, now).await.unwrap(),
+            None
+        );
+        let found = authenticate(&store, RegistryKind::Rpak, &secret, now).await;
+        assert_eq!(found.unwrap().unwrap().1.id, token.id);
+
+        let unknown = TokenSecret::generate(MODS);
+        assert_eq!(
+            authenticate(&store, MODS, &unknown, now).await.unwrap(),
+            None
+        );
     }
 }

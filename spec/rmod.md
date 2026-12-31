@@ -142,14 +142,14 @@ up to but not including 2.0.0, and `>=1.2, <1.5` what it says.
 The name of a runtime is one or more ASCII letters, digits, `_` and `-`.
 
 **`[compat]`** says which runtimes a mod works with. Each key is the name of one, and each value a
-string: the versions that will do.
+[requirement](#versions): the versions that will do.
 
 - Any one of them is enough. It works with each that is listed, at those versions.
 - Without the table, or with an empty one, it works with every version of every runtime.
 - If the table lists others but not a runtime, the mod does not work with it, and that runtime must
   refuse to run it.
-- A runtime must ignore what is said of others. How each writes its versions is its own matter, so a
-  reader must not refuse those of a runtime it does not know.
+- Every value must be a requirement, whichever runtime it is for. A reader must refuse a manifest with one
+  that is not. Else a runtime must ignore what is said of others.
 
 **`[runtime.<name>]`** has settings that only that runtime reads.
 
@@ -157,8 +157,7 @@ string: the versions that will do.
 - It must not change what the rest of the manifest means.
 - It does not say that the runtime works. Only `[compat]` does.
 
-For Rune, the name is `rune`, the versions are a [requirement](#versions), and there are no settings
-yet.
+For Rune, the name is `rune`, and there are no settings yet.
 
 ## Config schemas
 

@@ -11,7 +11,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use registry_core::signin::{GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider};
 use registry_core::web::{WebConfig, WebState, router};
-use registry_core::{AccountStore, MemoryAccountStore, ReservedNames, TokenSecret, authenticate};
+use registry_core::{
+    AccountStore, MemoryAccountStore, RegistryKind, ReservedNames, TokenSecret, authenticate,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -103,6 +105,10 @@ impl WebState for TestRegistry {
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rmod
     }
 
     fn reserved_names(&self) -> &ReservedNames {
@@ -272,12 +278,17 @@ async fn sign_up_sign_in_and_manage_tokens() {
     let (response, html) = send(&app, post_req("/account/tokens", Some(&cookie), &form)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    let start = html.find("rune_").unwrap();
+    let start = html.find("rmod_").unwrap();
     let secret = TokenSecret::parse(&html[start..start + 69]).unwrap();
-    let (_, token) = authenticate(&registry.accounts, &secret, jiff::Timestamp::now())
-        .await
-        .unwrap()
-        .unwrap();
+    let (_, token) = authenticate(
+        &registry.accounts,
+        RegistryKind::Rmod,
+        &secret,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(token.grant.permissions.len(), 1);
 
     // Forms without the session's CSRF token are refused.
@@ -533,7 +544,7 @@ async fn signing_out_ends_the_workos_session() {
         );
         assert_eq!(query_param(&logout, "session_id"), "session_01XYZ");
         assert_eq!(query_param(&logout, "return_to"), "http://registry.test/");
-        assert_eq!(session_cookie(&response), "rune_session=");
+        assert_eq!(session_cookie(&response), "registry_session=");
         let (response, _) = send(&app, get_req("/account", Some(cookie))).await;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
     };

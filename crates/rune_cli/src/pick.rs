@@ -104,7 +104,9 @@ pub fn pick(
     offline: bool,
 ) -> Result<Option<Toolchain>, String> {
     let manifest = rune_manifest::read_manifest(&launch.project_dir).map_err(|e| e.to_string())?;
-    let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
+    let requirement = rune_manifest::project_versions(&manifest)
+        .map_err(|e| e.to_string())?
+        .cloned();
     let policy = InstallPolicy::from_env()?;
     let wanted = match &requirement {
         Some(requirement) => format!("{requirement} (from {MANIFEST_FILE_NAME})"),

@@ -6,7 +6,7 @@
 
 use crate::ResolvedMod;
 use rmod::Compat;
-use rune_manifest::mod_versions;
+use rune_manifest::rune_versions;
 use semver::{Comparator, Op, Version, VersionReq};
 use std::fmt;
 
@@ -57,8 +57,8 @@ pub fn fits(requirement: Option<&VersionReq>, compat: &VersionReq) -> bool {
 
 /// Whether a mod with `compat` may be used by a project with `requirement`: see [`fits`].
 pub(crate) fn compat_fits(requirement: Option<&VersionReq>, compat: &Compat) -> bool {
-    match mod_versions(compat) {
-        Ok(Some(rune)) => fits(requirement, &rune),
+    match rune_versions(compat) {
+        Ok(Some(rune)) => fits(requirement, rune),
         Ok(None) => true,
         Err(_) => false,
     }
@@ -66,7 +66,7 @@ pub(crate) fn compat_fits(requirement: Option<&VersionReq>, compat: &Compat) -> 
 
 /// Which Rune versions a mod with `compat` works with, for messages.
 pub(crate) fn describe_compat(compat: &Compat) -> String {
-    match mod_versions(compat) {
+    match rune_versions(compat) {
         Ok(Some(rune)) => format!("works with Rune {rune}"),
         Ok(None) => "works with any Rune version".to_owned(),
         Err(e) => e.to_string(),

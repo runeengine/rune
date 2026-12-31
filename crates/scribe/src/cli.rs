@@ -357,10 +357,10 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             let mods = crate::resolve(&manifest, &project_dir, &store, Some(&installed.lockfile))?;
             let requirement =
                 rune_manifest::project_versions(&manifest).map_err(Error::ProjectManifest)?;
-            let incompatible = crate::incompatible_mods(requirement.as_ref(), &mods);
+            let incompatible = crate::incompatible_mods(requirement, &mods);
             if !incompatible.is_empty() {
                 return Err(Error::Incompatible {
-                    requirement,
+                    requirement: requirement.cloned(),
                     mods: incompatible,
                 });
             }
@@ -433,7 +433,6 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             package
                 .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
                 .map_err(Error::Package)?;
-            rune_manifest::check_compat(&package.manifest().compat).map_err(Error::Compat)?;
             let published = signed_in_client(registry)?
                 .publish(&package.to_archive())
                 .map_err(Error::Registry)?;

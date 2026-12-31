@@ -62,8 +62,6 @@ pub enum Error {
     NoCargo { dir: PathBuf },
     /// A mod package could not be read or written.
     Package(rmod::Error),
-    /// What a mod says of the Rune versions it works with is wrong.
-    Compat(rmod::CompatError),
     /// A registry refused a request or could not be reached.
     Registry(rmod_client::Error),
     /// The store already holds this version of the mod.
@@ -94,7 +92,6 @@ impl fmt::Display for Error {
             Self::ModManifest(source) => source.fmt(f),
             Self::Lockfile(source) => source.fmt(f),
             Self::Package(source) => source.fmt(f),
-            Self::Compat(source) => write!(f, "the mod {source}"),
             Self::Registry(source) => source.fmt(f),
             Self::InvalidName(name) => write!(f, "invalid mod name `{name}`"),
             Self::MissingEntry { path } => write!(f, "mod entry {} does not exist", path.display()),
@@ -154,7 +151,6 @@ impl std::error::Error for Error {
             Self::ModManifest(source) => Some(source),
             Self::Lockfile(source) => Some(source),
             Self::Package(source) => Some(source),
-            Self::Compat(source) => Some(source),
             Self::Registry(source) => Some(source),
             _ => None,
         }

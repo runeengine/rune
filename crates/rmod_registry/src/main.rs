@@ -16,7 +16,8 @@ use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider};
 use registry_core::surreal::{Credentials, Database, SurrealAccountStore, connect};
 use registry_core::web::WebConfig;
 use registry_core::{
-    AccountStore, FsBlobStore, Grant, Identity, ReservedNames, TokenId, User, issue_token,
+    AccountStore, FsBlobStore, Grant, Identity, RegistryKind, ReservedNames, TokenId, User,
+    issue_token,
 };
 use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
 use std::net::SocketAddr;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Server of the rmod registry, where Rune mods are published"
+    about = "Server of the rmod registry, where mods are published"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -145,7 +146,7 @@ struct SignInArgs {
     #[arg(
         long,
         env = "RMOD_REGISTRY_WORKOS_DISPLAY_NAME",
-        default_value = "Rune account"
+        default_value = "WorkOS"
     )]
     workos_display_name: String,
     /// Client id of a GitHub OAuth app, to sign in with GitHub
@@ -223,8 +224,8 @@ impl SignInArgs {
 
 #[derive(Debug, Args)]
 struct NameArgs {
-    /// Names that no account or scope can be made with, separated by commas, besides those of
-    /// Rune's own products
+    /// Names that no account or scope can be made with, separated by commas, besides `rmod`,
+    /// `rmods`, `rpak` and `rpaks`
     #[arg(
         long,
         env = "RMOD_REGISTRY_RESERVED_NAMES",
@@ -236,16 +237,17 @@ struct NameArgs {
 
 #[derive(Debug, Args)]
 struct DbArgs {
-    /// Database endpoint: `surrealkv://<dir>` (embedded), `ws://<host>` (SurrealDB server)
-    /// or `mem://` (in memory, lost on exit)
-    #[arg(
-        long,
-        env = "RMOD_REGISTRY_DB",
-        default_value = "surrealkv://rmod-registry/db"
+    /// Database endpoint: `ws://<host>` or `wss://<host>` (SurrealDB server) or, in builds with
+    /// the feature `embedded`, `surrealkv://<dir>` (embedded) or `mem://` (in memory, lost on
+    /// exit)
+    #[arg(long, env = "RMOD_REGISTRY_DB")]
+    #[cfg_attr(
+        feature = "embedded",
+        arg(default_value = "surrealkv://rmod-registry/db")
     )]
     db: String,
     /// Database namespace
-    #[arg(long, env = "RMOD_REGISTRY_DB_NAMESPACE", default_value = "rune")]
+    #[arg(long, env = "RMOD_REGISTRY_DB_NAMESPACE", default_value = "registry")]
     namespace: String,
     /// Database name
     #[arg(long, env = "RMOD_REGISTRY_DB_DATABASE", default_value = "rmod")]
@@ -438,7 +440,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             {
                 return Err(format!(
                     "the login `{login}` is reserved; `--reserved-names` sets which are, but for \
-                     those of Rune's own products"
+                     `rmod`, `rmods`, `rpak` and `rpaks`"
                 )
                 .into());
             }
@@ -449,8 +451,15 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                 subject: login.clone(),
             };
             let user = accounts.sign_in(identity, login, now).await?;
-            let (_, secret) =
-                issue_token(&accounts, &user.id, name, Grant::full(), now, None).await?;
+            let (_, secret) = issue_token(
+                &accounts,
+                &user.id,
+                name,
+                Grant::full(RegistryKind::Rmod),
+                now,
+                None,
+            )
+            .await?;
             eprintln!(
                 "Created a token for `{}`. It is shown only once:",
                 user.login
@@ -468,15 +477,16 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             };
             let time = |t: jiff::Timestamp| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
             println!(
-                "{:<32}  {:<20}  {:<20}  {:<20}  NAME",
-                "ID", "LOGIN", "CREATED", "LAST USED"
+                "{:<32}  {:<20}  {:<4}  {:<20}  {:<20}  NAME",
+                "ID", "LOGIN", "FOR", "CREATED", "LAST USED"
             );
             for user in users {
                 for token in accounts.tokens(&user.id).await? {
                     println!(
-                        "{:<32}  {:<20}  {:<20}  {:<20}  {}",
+                        "{:<32}  {:<20}  {:<4}  {:<20}  {:<20}  {}",
                         token.id.0,
                         user.login,
+                        token.grant.registry.name(),
                         time(token.created_at),
                         token.last_used_at.map_or("never".to_owned(), time),
                         // Names are chosen by users: nothing in them may act on the terminal.

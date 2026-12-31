@@ -52,7 +52,7 @@ pub fn resolve(
     let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
-        return list(project_dir, requirement.as_ref(), Vec::new(), purpose);
+        return list(project_dir, requirement, Vec::new(), purpose);
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
@@ -102,7 +102,7 @@ pub fn resolve(
     }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(project_dir, requirement.as_ref(), resolved, purpose)
+    list(project_dir, requirement, resolved, purpose)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those

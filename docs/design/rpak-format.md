@@ -69,8 +69,8 @@ all of those would have to know every name. So an archive has [one](../../spec/r
 
 - **Any one of the runtimes is enough**, since a project runs on one at a time. Conditions that must
   all hold, such as an operating system or a GPU, do not belong here, and would get a table of their own.
-- **What is said of other runtimes is not checked**, not even that it is versions: Rune cannot know how
-  they write them.
+- **Every value is a requirement**, whatever the runtime is, for the [same reasons](rmod-format.md#versions) as
+  in mods. Rune looks at nothing else of what is said of others.
 - **Listing others but not `rune` means not for Rune**, so that an author can say so. Leaving the table
   out says nothing, and so excludes nothing.
 - **A build is not a runtime**: Rune in a browser is the same release as the native one, so both are
@@ -125,12 +125,9 @@ once, in `rune_manifest`:
 
 | | Given to | For Rune |
 |---|---|---|
-| The name in `[compat]` | `Compat::versions_of`, `Manifest::versions_of` | `rune` |
+| The name in `[compat]` | `Compat::versions` | `rune` |
 | Its keywords in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_config_schema` | `x-rune-asset`; no others may start with `x-rune-` |
 | The manifest and lockfile in a project directory | `ProjectFiles` | `rune.toml`, `rune.lock` |
-
-So these crates read the versions of a runtime only when asked for that runtime. That `compat.rune` is a
-version requirement is checked by the tools and registries of Rune.
 
 `rune_manifest` builds on these crates, and none of them on it. It also finds the two files in a project
 directory, and re-exports the types of `rpak_manifest`, so that Rune's tools need only the one.

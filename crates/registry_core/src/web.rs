@@ -25,7 +25,7 @@
 //! style; pages are written with [`maud`], which escapes what they show.
 
 use crate::accounts::{AccountStore, ProviderSession, Session, Ticket, TokenId, User, issue_token};
-use crate::auth::{Grant, Permission, TokenHash, random_secret};
+use crate::auth::{Grant, Permission, RegistryKind, TokenHash, random_secret};
 use crate::scopes::{ReservedNames, is_valid_name};
 use crate::signin::{IdentityProvider, SignedIn};
 use crate::{Identity, StoreError};
@@ -43,7 +43,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// Name of the session cookie.
-pub const SESSION_COOKIE: &str = "rune_session";
+pub const SESSION_COOKIE: &str = "registry_session";
 
 /// A [`Ticket`] that is only good in the browser it was made for, which holds a cookie.
 struct BrowserTicket {
@@ -72,7 +72,7 @@ impl BrowserTicket {
     /// Name of the cookie of the ticket with `secret`. Each ticket has its own, so that
     /// sign-ins started in several tabs do not replace each other's.
     fn cookie_name(&self, secret: &str) -> String {
-        format!("rune_{}_{}", self.kind, TokenHash::of(secret))
+        format!("registry_{}_{}", self.kind, TokenHash::of(secret))
     }
 
     /// Stores a ticket with `secret` and `payload`.
@@ -206,6 +206,9 @@ pub trait WebState: Send + Sync + 'static {
     fn accounts(&self) -> &Self::Accounts;
 
     fn web(&self) -> &WebConfig;
+
+    /// Which registry it is, that the tokens made on its pages are for.
+    fn kind(&self) -> RegistryKind;
 
     /// Names that nobody can sign up with.
     fn reserved_names(&self) -> &ReservedNames;
@@ -858,7 +861,7 @@ async fn render_account<S: WebState>(
             p.muted { "You have no tokens." }
         } @else {
             table {
-                tr { th { "Name" } th { "Can" } th { "Created" } th { "Last used" } th {} }
+                tr { th { "Name" } th { "For" } th { "Can" } th { "Created" } th { "Last used" } th {} }
                 @for token in &tokens {
                     @let permissions: Vec<&str> = PERMISSIONS
                         .iter()
@@ -867,6 +870,7 @@ async fn render_account<S: WebState>(
                         .collect();
                     tr {
                         td { (token.name) }
+                        td { (token.grant.registry) }
                         td { (permissions.join(", ")) }
                         td { (date(token.created_at)) }
                         td { (token.last_used_at.map(date).unwrap_or_else(|| "never".to_owned())) }
@@ -947,6 +951,7 @@ async fn create_token<S: WebState>(
         ));
     }
     let grant = Grant {
+        registry: state.kind(),
         permissions,
         packages: None,
     };
@@ -1059,7 +1064,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_static("a=1; rune_session=abc"),
+            HeaderValue::from_static("a=1; registry_session=abc"),
         );
         assert_eq!(cookie(&headers, SESSION_COOKIE), Some("abc"));
         assert_eq!(cookie(&headers, "b"), None);

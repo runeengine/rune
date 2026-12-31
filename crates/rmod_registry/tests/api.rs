@@ -6,8 +6,8 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use jiff::Timestamp;
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, Permission, ScopeRole,
-    TokenSecret, UserId, issue_token,
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, Permission, RegistryKind,
+    ScopeRole, TokenSecret, UserId, issue_token,
 };
 use rmod::{Checksum, Package};
 use rmod_api::{
@@ -114,7 +114,9 @@ fn error_code(body: &[u8]) -> ErrorCode {
 #[tokio::test]
 async fn publish_index_download_yank() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
     registry.scope("alice", "alice").await;
 
     let math = archive("@alice/math", "0.3.0", "");
@@ -148,10 +150,7 @@ async fn publish_index_download_yank() {
     );
     assert_eq!(entry.dependencies["@alice/math"].to_string(), "^0.3");
     assert_eq!(
-        rune_manifest::mod_versions(&entry.compat)
-            .unwrap()
-            .unwrap()
-            .to_string(),
+        entry.compat.versions("rune").unwrap().unwrap().to_string(),
         "^0.0.1"
     );
     assert!(!entry.yanked);
@@ -217,12 +216,15 @@ async fn publish_index_download_yank() {
 #[tokio::test]
 async fn publishing_is_checked() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
-    let bob = registry.token("bob", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
+    let bob = registry.token("bob", Grant::full(RegistryKind::Rmod)).await;
     let update_only = registry
         .token(
             "carol",
             Grant {
+                registry: RegistryKind::Rmod,
                 permissions: [Permission::PublishUpdate].into(),
                 packages: None,
             },
@@ -267,10 +269,16 @@ async fn publishing_is_checked() {
         (status, error_code(&body)),
         (StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized)
     );
-    let (status, _) = registry
-        .publish(&TokenSecret::generate(), archive("@alice/ui", "1.1.0", ""))
+    // Nor one for the other registry, which may have the same accounts.
+    let rpaks = registry
+        .token("alice", Grant::full(RegistryKind::Rpak))
         .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for token in [TokenSecret::generate(RegistryKind::Rmod), rpaks] {
+        let (status, _) = registry
+            .publish(&token, archive("@alice/ui", "1.1.0", ""))
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 
     // Not a member of the scope, or a token without the permission.
     let (status, body) = registry
@@ -349,7 +357,9 @@ async fn publishing_is_checked() {
 #[tokio::test]
 async fn missing_things_are_not_found() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
     registry.scope("alice", "alice").await;
     registry
         .publish(&alice, archive("@alice/ui", "1.0.0", ""))
@@ -389,7 +399,9 @@ async fn missing_things_are_not_found() {
 #[tokio::test]
 async fn search() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
     registry.scope("alice", "alice").await;
     for version in ["1.0.0", "1.1.0"] {
         registry
@@ -454,9 +466,12 @@ async fn search() {
 #[tokio::test]
 async fn scopes_are_created_once_and_not_with_names_of_others() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
-    let bob = registry.token("bob", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
+    let bob = registry.token("bob", Grant::full(RegistryKind::Rmod)).await;
     let no_scopes = Grant {
+        registry: RegistryKind::Rmod,
         permissions: [Permission::PublishNew].into(),
         packages: None,
     };
@@ -487,7 +502,7 @@ async fn scopes_are_created_once_and_not_with_names_of_others() {
         );
     }
     // Someone else's login, and reserved names.
-    for name in ["bob", "rune", "core"] {
+    for name in ["bob", "rmod", "core"] {
         assert_eq!(create(name, Some(&alice)).await, taken, "{name}");
     }
     assert_eq!(create("alice", Some(&alice)).await, Ok(()));
@@ -507,9 +522,12 @@ async fn scopes_are_created_once_and_not_with_names_of_others() {
 #[tokio::test]
 async fn members_are_changed_by_admins() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
-    let bob = registry.token("bob", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
+    let bob = registry.token("bob", Grant::full(RegistryKind::Rmod)).await;
     let no_scopes = Grant {
+        registry: RegistryKind::Rmod,
         permissions: [
             Permission::PublishNew,
             Permission::PublishUpdate,
@@ -628,7 +646,7 @@ async fn tokens_for_some_mods_do_not_manage_scopes() {
     let registry = TestRegistry::new();
     let limited = Grant {
         packages: Some(["@alice/ui".to_owned()].into()),
-        ..Grant::full()
+        ..Grant::full(RegistryKind::Rmod)
     };
     let alice = registry.token("alice", limited).await;
     registry.scope("alice", "alice").await;
@@ -647,7 +665,9 @@ async fn tokens_for_some_mods_do_not_manage_scopes() {
 #[tokio::test]
 async fn schemas_of_configs_are_checked() {
     let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
+    let alice = registry
+        .token("alice", Grant::full(RegistryKind::Rmod))
+        .await;
     registry.scope("alice", "alice").await;
     let archive = |schema: &str| {
         let manifest = "[mod]\nname = \"@alice/ui\"\nversion = \"1.0.0\"\nentry = \"ui.wasm\"\n\n\
@@ -678,29 +698,5 @@ async fn schemas_of_configs_are_checked() {
 
     let local = schema.replace("REF", "#/$defs/a");
     let (status, body) = registry.publish(&alice, archive(&local)).await;
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
-}
-
-#[tokio::test]
-async fn versions_of_rune_are_checked_and_those_of_other_runtimes_are_not() {
-    let registry = TestRegistry::new();
-    let alice = registry.token("alice", Grant::full()).await;
-    registry.scope("alice", "alice").await;
-    let archive = |compat: &str| {
-        let manifest = format!(
-            "[mod]\nname = \"@alice/ui\"\nversion = \"1.0.0\"\nentry = \"ui.wasm\"\n\n\
-             [compat]\n{compat}\n"
-        );
-        let package = Package::new(manifest, b"component".to_vec());
-        package.unwrap().to_archive()
-    };
-    let (status, body) = registry.publish(&alice, archive("rune = \"new\"")).await;
-    assert_eq!(
-        (status, error_code(&body)),
-        (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
-    );
-    let (status, body) = registry
-        .publish(&alice, archive("other = \"stone age\""))
-        .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
 }

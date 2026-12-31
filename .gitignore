@@ -2,9 +2,8 @@
 # Installed by `cargo xtask setup`.
 /.tools
 *.wasm
-# Of crates/rmod_registry/compose, where it holds secrets.
+# Secrets.
 .env
-/crates/rmod_registry/compose/backups
 # Of crates/rmod_registry_worker: what it is built into, Wrangler's local data, and secrets.
 /crates/rmod_registry_worker/build
 .wrangler

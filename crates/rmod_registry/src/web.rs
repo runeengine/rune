@@ -125,7 +125,7 @@ where
     let content = html! {
         @if query.is_empty() {
             h1 { "Mods" }
-            p.muted { "Mods for Rune, published to the " (registry.web.site_name) "." }
+            p.muted { "Mods published to the " (registry.web.site_name) "." }
         } @else {
             h1 { "Mods matching \u{201c}" (query) "\u{201d}" }
         }
@@ -310,19 +310,19 @@ where
         }
 
         h2 { "Use it" }
-        p { "Add it to the " code { "[mods]" } " of your project's " code { "rune.toml" } ":" }
+        p { "Add it to " code { "[mods]" } " in your project's manifest:" }
         pre { code { "[mods]\n" (alias) " = \"" (name) "@" (display(shown_version)) "\"" } }
 
         h2 { "About this version" }
         table {
             tr { th { "Published" } td { (date(shown.published_at)) " by " (logins[&shown.published_by]) } }
             tr {
-                th { "Rune" }
+                th { "Works with" }
                 td {
-                    @match rune_manifest::mod_versions(&shown.manifest.compat) {
-                        Ok(Some(rune)) => { code { (display(rune)) } }
-                        Ok(None) => { span.muted { "any version" } }
-                        Err(e) => { span.muted { (display(&e)) } }
+                    @if shown.manifest.compat.is_empty() { span.muted { "any runtime" } }
+                    @for (i, (runtime, versions)) in shown.manifest.compat.runtimes().enumerate() {
+                        @if i > 0 { ", " }
+                        code { (runtime) " " (display(versions)) }
                     }
                 }
             }
