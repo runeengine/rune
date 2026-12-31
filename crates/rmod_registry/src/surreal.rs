@@ -1,13 +1,14 @@
 //! [`PackageStore`] in SurrealDB, and the registry's schema migrations.
 
 use crate::store::{
-    PackageStore, PublishError, SearchPage, VersionRecord, YankError, canonical_name,
+    PackageStore, PublishError, Schemas, SearchPage, VersionRecord, YankError, canonical_name,
 };
 use registry_core::surreal::surrealdb::types::{Datetime, SurrealValue};
 use registry_core::surreal::{Database, Migration};
 use registry_core::surreal::{backend, from_datetime, to_datetime, write_error};
 use registry_core::{ScopeId, StoreError, UserId};
 use semver::{BuildMetadata, Version};
+use std::collections::BTreeMap;
 
 /// Component name under which [`MIGRATIONS`] are recorded.
 pub const COMPONENT: &str = "rmod_registry";
@@ -65,8 +66,15 @@ struct VersionRow {
     yanked: bool,
     published_at: Datetime,
     published_by: String,
-    /// Only written with a row: it is not in [`VERSION_FIELDS`], as it can be large.
+    /// The schemas are only written with a row: they are not in [`VERSION_FIELDS`], as they can be large.
     config_schema: Option<String>,
+    component_schemas: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct SchemasRow {
+    config_schema: Option<String>,
+    component_schemas: BTreeMap<String, String>,
 }
 
 impl From<&VersionRecord> for VersionRow {
@@ -84,6 +92,7 @@ impl From<&VersionRecord> for VersionRow {
             published_at: to_datetime(record.published_at),
             published_by: record.published_by.0.clone(),
             config_schema: None,
+            component_schemas: None,
         }
     }
 }
@@ -166,7 +175,7 @@ impl PackageStore for SurrealPackageStore {
     async fn publish(
         &self,
         record: VersionRecord,
-        config_schema: Option<String>,
+        schemas: Schemas,
         scope: &ScopeId,
     ) -> Result<(), PublishError> {
         let name = record.name().to_owned();
@@ -181,7 +190,8 @@ impl PackageStore for SurrealPackageStore {
             .take(0)
             .map_err(backend)?;
         let row = VersionRow {
-            config_schema,
+            config_schema: schemas.config,
+            component_schemas: Some(schemas.components),
             ..VersionRow::from(&record)
         };
         match existing {
@@ -228,15 +238,11 @@ impl PackageStore for SurrealPackageStore {
         }
     }
 
-    async fn config_schema(
-        &self,
-        name: &str,
-        version: &Version,
-    ) -> Result<Option<String>, StoreError> {
-        let schemas: Vec<Option<String>> = self
+    async fn schemas(&self, name: &str, version: &Version) -> Result<Schemas, StoreError> {
+        let rows: Vec<SchemasRow> = self
             .db
             .query(
-                "SELECT VALUE config_schema FROM rmod_version
+                "SELECT config_schema, component_schemas FROM rmod_version
                  WHERE name = $name AND version_key = $version_key",
             )
             .bind(("name", name.to_owned()))
@@ -246,7 +252,11 @@ impl PackageStore for SurrealPackageStore {
             .map_err(backend)?
             .take(0)
             .map_err(backend)?;
-        Ok(schemas.into_iter().next().flatten())
+        let row = rows.into_iter().next();
+        Ok(row.map_or_else(Schemas::default, |row| Schemas {
+            config: row.config_schema,
+            components: row.component_schemas,
+        }))
     }
 
     async fn search(&self, query: &str, offset: u64, limit: u64) -> Result<SearchPage, StoreError> {

@@ -257,8 +257,11 @@ fn resolve_dir(
         .config
         .as_ref()
         .map(|config| dir.join(&config.schema));
-    if let Some(schema) = config_schema.as_ref().filter(|schema| !schema.is_file()) {
-        return Err(format!("config schema {} does not exist", schema.display()));
+    for (of, path) in manifest.schemas() {
+        let schema = dir.join(path);
+        if !schema.is_file() {
+            return Err(format!("{of} {} does not exist", schema.display()));
+        }
     }
     Ok(ResolvedMod {
         alias: alias.map(str::to_owned),

@@ -13,6 +13,6 @@ pub mod web;
 
 pub use api::{Registry, router, router_with_accounts_server};
 pub use store::{
-    MemoryPackageStore, PackageStore, PublishError, SearchPage, VersionRecord, YankError,
+    MemoryPackageStore, PackageStore, PublishError, Schemas, SearchPage, VersionRecord, YankError,
 };
 pub use surreal::SurrealPackageStore;

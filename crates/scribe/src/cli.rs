@@ -410,7 +410,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
             let package = crate::store::read_mod_dir(dir)?;
             package
-                .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
+                .check_schemas(rune_manifest::CONFIG_KEYWORDS)
                 .map_err(Error::Package)?;
             let client = signed_in_client(registry)?;
             for warning in crate::publish::check_dependencies(&package, &client)? {

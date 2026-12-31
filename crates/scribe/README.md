@@ -140,7 +140,8 @@ registry, or of the accounts server that the registry names: `login` says where.
 `publish` does not build the mod: it sends `rmod.toml` and the files it names, as they are in
 the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
 It first checks the
-[schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of the mod's config, if it takes one.
+[schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of the mod's config, if it takes one, and those of its
+[components](https://github.com/runeengine/rune/blob/main/spec/rmod.md#schemas-of-components).
 It also checks what the mod
 [writes in the configs](https://github.com/runeengine/rune/blob/main/spec/rmod.md#what-a-mod-writes-in-their-configs)
 of the mods it depends on, by the schemas of the newest versions that will do. What cannot work is an error, and

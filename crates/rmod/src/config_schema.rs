@@ -1,5 +1,5 @@
 //! The JSON Schema of a mod's config: checking it when the mod is published, and configs by it
-//! before a project runs.
+//! before a project runs. Those of components are checked in the same way.
 //!
 //! Published versions are never replaced, so what is let through here has to be read for good.
 //! When in doubt it is refused: to allow more later breaks nothing.
@@ -8,7 +8,7 @@ use crate::passing::{depth, show_path};
 use crate::{Item, Keywords, Manifest, project_only};
 use jsonschema::error::ValidationErrorKind;
 use jsonschema::{Draft, Keyword, PatternOptions, ValidationError, ValidationOptions, Validator};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::fmt;
 use std::sync::Arc;
 
@@ -217,6 +217,63 @@ fn about(kind: &ValidationErrorKind) -> About {
 /// Checks that `schema` is one of a config, by the `keywords` of a runtime, and returns it, or says
 /// why it is not.
 pub fn check(schema: &str, keywords: Keywords<'_>) -> Result<Value, String> {
+    let (schema, walk) = read(schema, keywords)?;
+    if walk.project_only
+        && let Some(at_reference) = &walk.reference
+    {
+        return Err(format!(
+            "with `{}` in it, references can only lead to `#/$defs/...`{at_reference}",
+            project_only::KEYWORD
+        ));
+    }
+    if walk.patterns > MAX_PATTERNS {
+        return Err(format!("it has more than {MAX_PATTERNS} patterns"));
+    }
+    check_all(&schema, &walk.definitions)?;
+    Ok(schema)
+}
+
+/// What the schemas of a mod's components may still have. The limits of one schema are for all of them together, so
+/// that a mod with many takes no longer to check.
+pub(crate) struct ComponentLimits {
+    size: usize,
+    patterns: usize,
+}
+
+impl Default for ComponentLimits {
+    fn default() -> Self {
+        Self {
+            size: MAX_SIZE,
+            patterns: MAX_PATTERNS,
+        }
+    }
+}
+
+/// Checks that `schema` is one of a component, within what is `left` for it, which it takes from.
+pub(crate) fn check_component(
+    schema: &str,
+    keywords: Keywords<'_>,
+    left: &mut ComponentLimits,
+) -> Result<(), String> {
+    left.size = left.size.checked_sub(schema.len()).ok_or_else(|| {
+        let max = MAX_SIZE / 1024;
+        format!("the schemas of all components together are larger than {max} KiB")
+    })?;
+    let (schema, walk) = read(schema, keywords)?;
+    if walk.project_only {
+        return Err(format!(
+            "`{}` is for configs: mods do not decide what is in the scenes of a project",
+            project_only::KEYWORD
+        ));
+    }
+    left.patterns = left.patterns.checked_sub(walk.patterns).ok_or_else(|| {
+        format!("the schemas of all components together have more than {MAX_PATTERNS} patterns")
+    })?;
+    check_all(&schema, &walk.definitions)
+}
+
+/// Reads `schema` and checks what does not take building a validator of it.
+fn read<'a>(schema: &str, keywords: Keywords<'a>) -> Result<(Value, Walk<'a>), String> {
     if schema.len() > MAX_SIZE {
         return Err(format!("it is larger than {} KiB", MAX_SIZE / 1024));
     }
@@ -231,7 +288,9 @@ pub fn check(schema: &str, keywords: Keywords<'_>) -> Result<Value, String> {
         return Err(format!("it must have `\"$schema\": \"{DRAFT}\"`"));
     }
     if top.get("type").and_then(Value::as_str) != Some("object") {
-        return Err("it must have `\"type\": \"object\"` at the top, as a TOML file is one".into());
+        return Err(
+            "it must have `\"type\": \"object\"` at the top, as a TOML table is one".into(),
+        );
     }
     jsonschema::draft202012::meta::validate(&schema)
         .map_err(|e| format!("{e}{}", at(e.instance_path().as_str())))?;
@@ -244,28 +303,17 @@ pub fn check(schema: &str, keywords: Keywords<'_>) -> Result<Value, String> {
         reference: None,
     };
     walk.schema(&schema, "")?;
-    if walk.project_only
-        && let Some(at_reference) = walk.reference
-    {
-        return Err(format!(
-            "with `{}` in it, references can only lead to `#/$defs/...`{at_reference}",
-            project_only::KEYWORD
-        ));
-    }
-    if walk.patterns > MAX_PATTERNS {
-        return Err(format!("it has more than {MAX_PATTERNS} patterns"));
-    }
-    check_all(top, &walk.definitions)?;
-    Ok(schema)
+    Ok((schema, walk))
 }
 
 /// Builds a validator of all of the schema, which finds what the meta-schema does not say: references that lead
 /// nowhere, and patterns that are not regular expressions.
-fn check_all(top: &Map<String, Value>, definitions: &[String]) -> Result<(), String> {
+fn check_all(schema: &Value, definitions: &[String]) -> Result<(), String> {
     // Definitions that nothing refers to are not looked at, so refer to all of them.
-    let mut schema = top.clone();
+    let mut schema = schema.clone();
     if !definitions.is_empty() {
-        let all_of = schema.entry("allOf").or_insert_with(|| json!([]));
+        let top = schema.as_object_mut().expect("it is checked before");
+        let all_of = top.entry("allOf").or_insert_with(|| json!([]));
         let all_of = all_of.as_array_mut().expect("the meta-schema says so");
         all_of.extend(
             definitions
@@ -273,7 +321,7 @@ fn check_all(top: &Map<String, Value>, definitions: &[String]) -> Result<(), Str
                 .map(|pointer| json!({ "$ref": format!("#{}", fragment(pointer)) })),
         );
     }
-    validator(&Value::Object(schema)).map(|_| ()).map_err(|e| {
+    validator(&schema).map(|_| ()).map_err(|e| {
         let path = e.instance_path().as_str();
         if path.ends_with("/pattern") || path.contains("/patternProperties") {
             format!(

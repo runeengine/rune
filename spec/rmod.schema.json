@@ -64,6 +64,23 @@
         }
       }
     },
+    "components": {
+      "description": "The components of the mod that others can give entities, by their names",
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^[a-z0-9_-]+$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema"],
+        "properties": {
+          "schema": {
+            "description": "Path of the JSON Schema of its values, relative to this file",
+            "$ref": "#/$defs/path"
+          }
+        }
+      }
+    },
     "dependencies": {
       "description": "The mods this one needs, by names that only this file uses",
       "type": "object",

@@ -169,7 +169,9 @@ cargo test -p runeengine_rmod_registry --features embedded
   Dependencies must already be published in this registry.
 - The [schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of a mod's config, if it takes one,
   is checked, and that it has what the mod passes on to others. Whether that fits their schemas is only checked by
-  `scribe publish`. The page of the mod shows what the config can have.
+  `scribe publish`. So are the schemas of its
+  [components](https://github.com/runeengine/rune/blob/main/spec/rmod.md#schemas-of-components). The page of the mod
+  shows what the config and the components can have.
 - Versions are never replaced, even with other build metadata; they can only be yanked.
   Yanked versions stay in the index and can still be downloaded, so lockfiles keep working.
 - Names that differ only in `-` and `_` cannot both exist in a scope.

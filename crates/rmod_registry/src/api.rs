@@ -1,6 +1,6 @@
 //! HTTP handlers of the registry API (see [`rmod_api`] for the endpoints and bodies).
 
-use crate::store::{PackageStore, PublishError, VersionRecord, YankError};
+use crate::store::{PackageStore, PublishError, Schemas, VersionRecord, YankError};
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
@@ -399,7 +399,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
         e => invalid_package(e.to_string()),
     })?;
     package
-        .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
+        .check_schemas(rune_manifest::CONFIG_KEYWORDS)
         .map_err(|e| invalid_package(e.to_string()))?;
     let manifest = package.manifest();
     let name = &manifest.module.name;
@@ -451,11 +451,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
     };
     registry
         .packages
-        .publish(
-            record,
-            package.config_schema().map(str::to_owned),
-            &publisher.scope,
-        )
+        .publish(record, Schemas::of(&package), &publisher.scope)
         .await
         .map_err(|e| match e {
             PublishError::VersionExists => ApiError::new(

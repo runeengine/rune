@@ -296,14 +296,16 @@ where
 
     let module = &shown.manifest.module;
     let shown_version = shown.version();
-    let config_schema = registry.packages.config_schema(&name, shown_version);
-    let config_schema: Option<Value> = match config_schema.await? {
-        // It was checked when it was published.
-        Some(schema) => {
-            Some(serde_json::from_str(&schema).map_err(|e| StoreError::Backend(e.into()))?)
-        }
-        None => None,
+    let schemas = registry.packages.schemas(&name, shown_version).await?;
+    // They were checked when they were published.
+    let read = |schema: &String| -> Result<Value, StoreError> {
+        serde_json::from_str(schema).map_err(|e| StoreError::Backend(e.into()))
     };
+    let config_schema = schemas.config.as_ref().map(read).transpose()?;
+    let components = schemas.components.iter();
+    let components = components
+        .map(|(name, schema)| Ok((name, read(schema)?)))
+        .collect::<Result<Vec<_>, StoreError>>()?;
     let date = |t: Timestamp| t.strftime("%Y-%m-%d").to_string();
     let content = html! {
         h1 { (name) " " span.tag { (display(shown_version)) } }
@@ -344,6 +346,15 @@ where
         @if let Some(schema) = &config_schema {
             h2 { "Config" }
             (config_section(alias, schema))
+        }
+
+        @if !components.is_empty() {
+            h2 { "Components" }
+            p { "Other mods can give these to entities, with values for each entity." }
+            @for (name, schema) in &components {
+                h3 { code { (name) } }
+                (values_table(schema))
+            }
         }
 
         h2 { "Dependencies" }
@@ -396,14 +407,21 @@ where
 
 /// What a project can write in the config of a mod, by its `schema`.
 fn config_section(alias: &str, schema: &Value) -> Html {
-    let outline = rmod::outline(schema, rune_manifest::CONFIG_KEYWORDS);
-    let mut rows = Vec::new();
-    config_rows(&mut rows, &outline.items, "");
     html! {
         p {
             "A project writes these in " code { "config/" (alias) ".toml" } ", which "
             code { "rune config new " (alias) } " makes. " code { (alias) } " is what it calls the mod."
         }
+        (values_table(schema))
+    }
+}
+
+/// The values that `schema` describes, and what is said of each.
+fn values_table(schema: &Value) -> Html {
+    let outline = rmod::outline(schema, rune_manifest::CONFIG_KEYWORDS);
+    let mut rows = Vec::new();
+    config_rows(&mut rows, &outline.items, "");
+    html! {
         @if rows.is_empty() {
             p.muted { "None." }
         } @else {

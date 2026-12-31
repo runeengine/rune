@@ -18,9 +18,12 @@
   `[runtime.<name>]` has settings for one. Earlier versions cannot read such rmods.
 - The format of rmods: `[config]` in `rmod.toml` names a JSON Schema, which is in the archive and in
   the content hash. Mods without one keep their hash. Earlier versions cannot read such rmods.
+- The format of rmods: `[components.<name>]` in `rmod.toml` names a component that others can give entities, with a
+  JSON Schema as that of a config. Earlier versions cannot read such rmods.
+- `Package::component_schemas`, and `ComponentInfo` and `SchemaOf` from `runeengine_rmod_manifest`.
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
-- The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs. Both are
+- The feature `config`, with `Package::check_schemas`, and `ConfigSchema`, which checks configs. Both are
   given the `Keywords` of a runtime, one of which can say that a string is an asset (`AssetKeyword`).
 - `check_path`, `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 - The format of rmods: a mod can write in the configs of those it depends on. Earlier versions cannot read
@@ -28,7 +31,7 @@
 - `Configs`, which puts together the configs of a project's mods and says where each item is from, with `Origin`,
   `Writer` and `PassError`.
 - With the feature `config`: `ConfigSchema::check_bound`, `ConfigSchema::check_dependency`, and what a
-  `ConfigError` is about. `Package::check_config_schema` refuses a mod that passes on an item it does not have.
+  `ConfigError` is about. `Package::check_schemas` refuses a mod that passes on an item it does not have.
 - `Dependency`, `Item`, `item_key` and `config_to_json`, from `runeengine_rmod_manifest`.
 - With the feature `config`: `outline`, which says what a config can have by its schema, as an `Outline`, and
   `check_config_schema`.
@@ -39,7 +42,7 @@
 
 ### Changed
 
-- Breaking: `Error::MissingConfigSchema` and `Error::InvalidConfigSchema` are new, and have to be
+- Breaking: `Error::MissingSchema` and `Error::InvalidSchema` are new, and have to be
   handled where errors are matched exhaustively.
 - Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
   runtimes.

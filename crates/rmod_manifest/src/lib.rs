@@ -21,6 +21,9 @@
 //! [config]                                 # optional: the mod takes a config
 //! schema = "config.schema.json"            # JSON Schema of it, relative to rmod.toml
 //!
+//! [components.enemy]                       # optional: a component that others can give entities
+//! schema = "enemy.schema.json"             # JSON Schema of its values
+//!
 //! [dependencies]                           # optional
 //! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 //! ```
@@ -67,6 +70,9 @@ use std::str::FromStr;
 /// File name of the manifest inside a mod directory.
 pub const MANIFEST_FILE_NAME: &str = "rmod.toml";
 
+/// Most components a mod can name.
+const MAX_COMPONENTS: usize = 64;
+
 /// Contents of an `rmod.toml` file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +85,9 @@ pub struct Manifest {
     pub runtime: RuntimeTables,
     /// What the mod takes from the project, if it takes a config.
     pub config: Option<ConfigInfo>,
+    /// The components of the mod that others can give entities, by their names.
+    #[serde(default)]
+    pub components: BTreeMap<String, ComponentInfo>,
     /// Mods this mod depends on, by their own names, not the aliases the manifest gives them.
     #[serde(default, deserialize_with = "dependency::read_dependencies")]
     pub dependencies: BTreeMap<String, Dependency>,
@@ -101,6 +110,31 @@ pub struct ModInfo {
 pub struct ConfigInfo {
     /// JSON Schema of the config, relative to the directory containing `rmod.toml`.
     pub schema: PathBuf,
+}
+
+/// A `[components.<name>]` table.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentInfo {
+    /// JSON Schema of its values, relative to the directory containing `rmod.toml`.
+    pub schema: PathBuf,
+}
+
+/// What a schema that a manifest names is of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchemaOf {
+    Config,
+    /// The component of this name.
+    Component(String),
+}
+
+impl fmt::Display for SchemaOf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Config => f.write_str("config schema"),
+            Self::Component(name) => write!(f, "schema of component `{name}`"),
+        }
+    }
 }
 
 /// Why `alias`, a key of a manifest, cannot be the alias of a mod.
@@ -136,6 +170,17 @@ impl Manifest {
             .collect()
     }
 
+    /// Every schema the manifest names, and its path relative to the directory containing `rmod.toml`.
+    pub fn schemas(&self) -> impl Iterator<Item = (SchemaOf, &Path)> {
+        let config = self.config.iter();
+        let config = config.map(|config| (SchemaOf::Config, config.schema.as_path()));
+        let components = self.components.iter().map(|(name, component)| {
+            let of = SchemaOf::Component(name.clone());
+            (of, component.schema.as_path())
+        });
+        config.chain(components)
+    }
+
     fn validate(&self) -> Result<(), Error> {
         let name = &self.module.name;
         if !is_valid_name(name) {
@@ -144,22 +189,25 @@ impl Manifest {
                  after a scope if it has one (`@scope/name`)"
             )));
         }
-        let entry = &self.module.entry;
-        check_file("entry", entry)?;
-        if let Some(ConfigInfo { schema }) = &self.config {
-            check_file("config schema", schema)?;
-            // One file, or a file that would have to be a directory too. Without case, since some
-            // file systems do not tell names apart by it.
-            let [a, b] =
-                [entry, schema].map(|path| PathBuf::from(path.to_string_lossy().to_lowercase()));
-            if a.starts_with(&b) || b.starts_with(&a) {
+        for name in self.components.keys() {
+            if !is_valid_bare_name(name) {
                 return Err(Error::Invalid(format!(
-                    "entry `{}` and config schema `{}` cannot both be files",
-                    entry.display(),
-                    schema.display()
+                    "component name `{name}` must only contain lowercase letters, digits, `_` and `-`"
                 )));
             }
         }
+        if self.components.len() > MAX_COMPONENTS {
+            return Err(Error::Invalid(format!(
+                "a mod can have at most {MAX_COMPONENTS} components"
+            )));
+        }
+        let entry = ("entry".to_owned(), self.module.entry.as_path());
+        let schemas = self.schemas().map(|(of, path)| (of.to_string(), path));
+        let files: Vec<_> = std::iter::once(entry).chain(schemas).collect();
+        for (what, path) in &files {
+            check_file(what, path)?;
+        }
+        check_apart(&files)?;
         let mut dependencies = self.dependencies.iter();
         if self.config.is_none()
             && let Some((name, _)) = dependencies.find(|(_, d)| !d.bind.is_empty())
@@ -183,6 +231,29 @@ fn check_file(what: &str, path: &Path) -> Result<(), Error> {
         return Err(Error::Invalid(format!(
             "{what} must not be `{MANIFEST_FILE_NAME}` itself"
         )));
+    }
+    Ok(())
+}
+
+/// Checks that `files`, what each is and its path, can all be files: that no two are one, and none would have to be
+/// a directory too.
+fn check_apart(files: &[(String, &Path)]) -> Result<(), Error> {
+    // Without case, since some file systems do not tell names apart by it. Sorted, a path comes right before one
+    // that is inside it, if there is any.
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let mut sorted: Vec<_> = files.iter().map(|(_, path)| lower(path)).zip(0..).collect();
+    sorted.sort();
+    for pair in sorted.windows(2) {
+        let [(a, i), (b, j)] = pair else { continue };
+        if b.starts_with(a) {
+            let [(first, first_path), (second, second_path)] =
+                [i.min(j), i.max(j)].map(|&at: &usize| &files[at]);
+            return Err(Error::Invalid(format!(
+                "{first} `{}` and {second} `{}` cannot both be files",
+                first_path.display(),
+                second_path.display()
+            )));
+        }
     }
     Ok(())
 }
@@ -381,6 +452,54 @@ mod tests {
             .parse::<Manifest>()
             .unwrap_err();
         assert!(error.to_string().contains("there is no [config]"));
+    }
+
+    #[test]
+    fn components_are_named_with_a_schema() {
+        let parse = |more: &str| format!("{MINIMAL}\n{more}").parse::<Manifest>();
+        let manifest = parse(
+            "[config]\nschema = \"a.json\"\n[components.enemy]\nschema = \"b/e.json\"\n\
+             [components.a-b_1]\nschema = \"b/a.json\"",
+        )
+        .unwrap();
+        let schemas: Vec<_> = manifest
+            .schemas()
+            .map(|(of, path)| (of.to_string(), path.to_str().unwrap()))
+            .collect();
+        let of = |name| format!("schema of component `{name}`");
+        assert_eq!(
+            schemas,
+            [
+                ("config schema".to_owned(), "a.json"),
+                (of("a-b_1"), "b/a.json"),
+                (of("enemy"), "b/e.json")
+            ]
+        );
+
+        let component =
+            |name: &str, path: &str| format!("[components.{name}]\nschema = \"{path}\"\n");
+        let many = |n| (0..n).map(|i| component(&format!("c{i}"), &format!("{i}.json")));
+        parse(&many(64).collect::<String>()).unwrap();
+        for (more, expected) in [
+            (component("Enemy", "a.json"), "component name `Enemy`"),
+            (component("\"\"", "a.json"), "component name ``"),
+            (component("a", "../a.json"), "schema of component `a`"),
+            (component("a", "rmod.toml"), "must not be `rmod.toml`"),
+            ("[components.a]".to_owned(), "missing field `schema`"),
+            (many(65).collect(), "at most 64 components"),
+            // Between the two in the order of text.
+            (
+                component("a", "s") + &component("b", "s.json") + &component("c", "S/a.json"),
+                "schema of component `a` `s` and schema of component `c` `S/a.json` cannot both",
+            ),
+            (
+                component("a", "minimal_mod.wasm"),
+                "entry `minimal_mod.wasm` and schema of component `a`",
+            ),
+        ] {
+            let error = parse(&more).unwrap_err().to_string();
+            assert!(error.contains(expected), "{more}: {error}");
+        }
     }
 
     #[test]

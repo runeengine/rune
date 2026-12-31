@@ -15,7 +15,8 @@ DEFINE INDEX rmod_canonical ON rmod FIELDS canonical UNIQUE;
 -- rmod.toml as published, from which dependencies and compatible runtimes are read.
 -- `checksum` is that of the archive; `content_hash` is that of the mod's files (rmod.toml and
 -- its entry), which identifies the mod in lockfiles whatever archive carries it.
--- `config_schema` is the JSON Schema of its config, as in the archive, if it takes one.
+-- `config_schema` is the JSON Schema of its config, as in the archive, if it takes one, and
+-- `component_schemas` are those of its components by their names.
 DEFINE TABLE rmod_version SCHEMAFULL;
 DEFINE FIELD name ON rmod_version TYPE string;
 DEFINE FIELD version ON rmod_version TYPE string;
@@ -28,5 +29,7 @@ DEFINE FIELD yanked ON rmod_version TYPE bool;
 DEFINE FIELD published_at ON rmod_version TYPE datetime;
 DEFINE FIELD published_by ON rmod_version TYPE string;
 DEFINE FIELD config_schema ON rmod_version TYPE option<string>;
+DEFINE FIELD component_schemas ON rmod_version TYPE object;
+DEFINE FIELD component_schemas.* ON rmod_version TYPE string;
 DEFINE INDEX rmod_version_key ON rmod_version FIELDS name, version_key UNIQUE;
 DEFINE INDEX rmod_version_name ON rmod_version FIELDS name;

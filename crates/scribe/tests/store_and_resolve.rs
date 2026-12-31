@@ -443,7 +443,7 @@ fn finds_mods_whose_compat_does_not_contain_the_project_requirement() {
 }
 
 #[test]
-fn the_schema_of_a_config_is_stored_and_has_to_be_there() {
+fn schemas_are_stored_and_have_to_be_there() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ModStore::new(tmp.path().join("store"));
     let src = write_mod(&tmp.path().join("ui"), "ui", "0.3.0", "");
@@ -471,6 +471,15 @@ fn the_schema_of_a_config_is_stored_and_has_to_be_there() {
     let stored = store.add(&src, false).unwrap();
     let schema = fs::read_to_string(stored.dir.join("config.schema.json")).unwrap();
     assert_eq!(schema, "{}");
+
+    let components = "[components.enemy]\nschema = \"enemy.json\"\n";
+    fs::write(src.join("rmod.toml"), format!("{manifest}\n{components}")).unwrap();
+    let error = resolve_project(&project, &store).unwrap_err().to_string();
+    assert!(error.contains("schema of component `enemy`"), "{error}");
+    fs::write(src.join("enemy.json"), "{}").unwrap();
+    resolve_project(&project, &store).unwrap();
+    let stored = store.add(&src, true).unwrap();
+    assert!(stored.dir.join("enemy.json").is_file());
 
     // The store's own record is in the same directory.
     name_schema(".rune-store.toml");

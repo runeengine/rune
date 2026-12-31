@@ -681,17 +681,19 @@ async fn tokens_can_be_limited_to_some_mods() {
 }
 
 #[tokio::test]
-async fn schemas_of_configs_are_checked() {
+async fn schemas_are_checked() {
     let registry = TestRegistry::new();
     let alice = registry.token("alice", Grant::full(TokenKind::Rmod)).await;
     registry.scope("alice", "alice").await;
-    let archive = |schema: &str| {
-        let manifest = "[mod]\nname = \"@alice/ui\"\nversion = \"1.0.0\"\nentry = \"ui.wasm\"\n\n\
-                        [config]\nschema = \"config.schema.json\"\n";
+    let archive = |table: &str, version: &str, schema: &str| {
+        let manifest = format!(
+            "[mod]\nname = \"@alice/ui\"\nversion = \"{version}\"\nentry = \"ui.wasm\"\n\n\
+             [{table}]\nschema = \"schema.json\"\n"
+        );
         let files = [
-            ("rmod.toml", manifest),
+            ("rmod.toml", manifest.as_str()),
             ("ui.wasm", "component"),
-            ("config.schema.json", schema),
+            ("schema.json", schema),
         ];
         let files = files.map(|(path, data)| (path.to_owned(), data.as_bytes().to_vec()));
         Package::from_files(files.into()).unwrap().to_archive()
@@ -704,15 +706,28 @@ async fn schemas_of_configs_are_checked() {
         "$defs": { "a": { "type": "string" } }
     }"#;
     let remote = schema.replace("REF", "https://example.com/a.json");
-    let (status, body) = registry.publish(&alice, archive(&remote)).await;
-    assert_eq!(
-        (status, error_code(&body)),
-        (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
-    );
-    let body = String::from_utf8_lossy(&body);
-    assert!(body.contains("invalid config schema"), "{body}");
-
     let local = schema.replace("REF", "#/$defs/a");
-    let (status, body) = registry.publish(&alice, archive(&local)).await;
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    for (table, version, expected) in [
+        ("config", "1.0.0", "invalid config schema"),
+        (
+            "components.enemy",
+            "1.1.0",
+            "invalid schema of component `enemy`",
+        ),
+    ] {
+        let (status, body) = registry
+            .publish(&alice, archive(table, version, &remote))
+            .await;
+        assert_eq!(
+            (status, error_code(&body)),
+            (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
+        );
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains(expected), "{body}");
+
+        let (status, body) = registry
+            .publish(&alice, archive(table, version, &local))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    }
 }
