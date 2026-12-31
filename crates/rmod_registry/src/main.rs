@@ -27,7 +27,7 @@ use std::sync::Arc;
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Server of the rmod registry, where Rune mods are published"
+    about = "Server of the rmod registry, where mods are published"
 )]
 struct Cli {
     #[command(subcommand)]

@@ -14,13 +14,14 @@
   `[dependencies]`. Earlier versions cannot read such rmods.
 - `ScopedRequirement`, `split_scope`, `is_valid_scope`, `is_valid_bare_name` and `invalid_alias`,
   from `runeengine_rmod_manifest`.
-- The format of rmods: `[compat]` can name other runtimes than Rune, and `[runtime.<name>]` has
-  settings for one. Earlier versions cannot read such rmods.
-- `NotForRune`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
+- The format of rmods: `[compat]` can name any runtimes, each with a version requirement, and
+  `[runtime.<name>]` has settings for one. Earlier versions cannot read such rmods.
+- `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 
 ### Changed
 
-- Breaking: `Compat::rune` is a method, which fails for what is only for other runtimes.
+- Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
+  runtimes.
 - `is_valid_name` accepts names with a scope, which are two directories deep as a path.
 
 ## 0.1.0 - 2026-12-25

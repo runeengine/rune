@@ -30,7 +30,8 @@ my_mod = { path = "../my_mod" }          # local mod directory
 - `name` says which project it is, and has the characters of a mod's name. Only publishing needs a
   scope, and only a registry checks it. `title` can have any characters.
 - `[compat]` has the runtimes the project works with. Any one of them is enough, and Rune only reads
-  its own: a project with others but not `rune` is not for Rune.
+  its own: a project with others but not `rune` is not for Rune. Every value has to be a version
+  requirement, though, whatever the runtime.
 - Unknown fields are ignored, but `rune pack` refuses unknown tables at the top level.
 
 In an rpak, the same files are called `rpak.toml` and `rpak.lock`: see
