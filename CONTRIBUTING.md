@@ -70,6 +70,18 @@ mdbook serve book --open
 Pull requests that change it build it, and merging them
 [publishes it](docs/design/releasing.md#the-book). Design notes go in `docs/design` instead.
 
+## Simple over easy
+
+When a problem has several solutions, and one is easy while another is simple, choose the simple
+one:
+
+- **Simple** is about the result: each part does one thing and can be understood without the
+  others.
+- **Easy** is about getting there: familiar, close at hand, or quick to write.
+
+A simple solution may take more work now. The terms are those of Rich Hickey's talk
+[Simple Made Easy](https://www.infoq.com/presentations/Simple-Made-Easy/).
+
 ## Specifications
 
 [`spec`](spec) says what has to be followed to make or read a [mod](spec/rmod.md) or an
