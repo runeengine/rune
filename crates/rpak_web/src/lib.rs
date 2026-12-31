@@ -5,6 +5,7 @@
 
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use rpak::{Limits, Package, config_path, config_to_json};
+use rune_manifest::rune_versions;
 use semver::{Version, VersionReq};
 use wasm_bindgen::prelude::*;
 
@@ -41,7 +42,7 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     let project = &package.manifest().project;
     check(
         "the project",
-        rune_manifest::project_versions(package.manifest())?.as_ref(),
+        rune_manifest::project_versions(package.manifest())?,
         version.as_ref(),
     )?;
 
@@ -61,9 +62,9 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
 
     let mods = Array::new();
     for (alias, module) in package.mods() {
-        let compat = rune_manifest::mod_versions(&module.manifest().compat);
+        let compat = rune_versions(&module.manifest().compat);
         let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
-        check(&format!("mod `{alias}`"), compat.as_ref(), version.as_ref())?;
+        check(&format!("mod `{alias}`"), compat, version.as_ref())?;
         let mut fields = vec![
             ("name", alias.into()),
             ("hash", module.content_hash().to_string().into()),

@@ -27,7 +27,7 @@ pub use accounts::{
     AccountStore, ApiToken, Identity, MemoryAccountStore, NewToken, ProviderSession, Session,
     Ticket, TokenId, User, UserId, authenticate, issue_token,
 };
-pub use auth::{Grant, Permission, TOKEN_PREFIX, TokenHash, TokenSecret, random_secret};
+pub use auth::{Grant, Permission, RegistryKind, TokenHash, TokenSecret, random_secret};
 pub use scopes::{ReservedNames, Scope, ScopeMember, ScopeRole};
 #[cfg(not(target_family = "wasm"))]
 pub use storage::FsBlobStore;

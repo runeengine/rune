@@ -89,7 +89,7 @@ fn reserved_logins() {
         &[&["create", "--login", "admin"], &chosen[..]].concat(),
     );
     refused(&[&["create", "--login", "acme"], &chosen[..]].concat());
-    refused(&["create", "--login", "scribe", "--reserved-names", ""]);
+    refused(&["create", "--login", "rmods", "--reserved-names", ""]);
     // The account is there now, so it gets tokens whatever is reserved.
     succeed(dir, &["create", "--login", "admin"]);
 }

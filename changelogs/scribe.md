@@ -17,7 +17,6 @@
 - `ResolvedMod::alias`, what the project calls the mod.
 - The commands `scope create`, `scope list`, `scope add` and `scope remove`, as
   `cli::ScopeCommand`, and `Error::NoScope`.
-- `Error::Compat`: `publish` refuses a mod whose `compat.rune` is not a version requirement.
 - Mods that take a config: their schema is stored, and `publish` checks it.
   `ResolvedMod::config_schema` has its path.
 

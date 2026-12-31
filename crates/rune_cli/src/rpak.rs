@@ -7,7 +7,7 @@ use crate::mods::ProjectMods;
 use crate::size;
 use rmod::Compat;
 use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
-use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, mod_versions};
+use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, rune_versions};
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -68,11 +68,8 @@ pub fn pack(
              with (`rune` in [compat]), so the rpak may be run with any"
         );
     }
-    let others: Vec<&str> = manifest
-        .compat
-        .runtimes()
-        .filter(|name| *name != RUNTIME_NAME)
-        .collect();
+    let runtimes = manifest.compat.runtimes().map(|(name, _)| name);
+    let others: Vec<&str> = runtimes.filter(|name| *name != RUNTIME_NAME).collect();
     if !others.is_empty() {
         eprintln!(
             "warning: [compat] in {MANIFEST_FILE_NAME} has runtimes that `rune` knows nothing of, \
@@ -138,7 +135,7 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
         let sizes = contents.iter().filter(|(path, _)| path.starts_with(prefix));
         sizes.map(|(_, data)| data.len() as u64).sum::<u64>()
     };
-    let rune = |compat: &Compat| match mod_versions(compat) {
+    let rune = |compat: &Compat| match rune_versions(compat) {
         Ok(Some(requirement)) => requirement.to_string(),
         Ok(None) => "any version (none is declared)".to_owned(),
         Err(e) => e.to_string(),
@@ -254,5 +251,5 @@ pub fn mods(dir: &Path) -> Result<ProjectMods, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    crate::mods::list(dir, requirement.as_ref(), mods)
+    crate::mods::list(dir, requirement, mods)
 }

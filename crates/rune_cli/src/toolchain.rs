@@ -88,7 +88,7 @@ fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
         .map(|dir| rune_manifest::read_manifest(&dir))
         .transpose()?;
     let (project, not_for_rune) = match project.as_ref().map(rune_manifest::project_versions) {
-        Some(Ok(requirement)) => (Some(requirement), None),
+        Some(Ok(requirement)) => (Some(requirement.cloned()), None),
         Some(Err(e)) => (None, Some(e)),
         None => (None, None),
     };
@@ -171,7 +171,7 @@ fn gc(toolchains: &Toolchains, dry_run: bool) -> Result<(), Box<dyn std::error::
         // The project's requirement as it is now, or else as it was when last run.
         let rune = match rune_manifest::read_manifest(&project.dir) {
             Ok(manifest) => match rune_manifest::project_versions(&manifest) {
-                Ok(requirement) => requirement,
+                Ok(requirement) => requirement.cloned(),
                 // It is for other runtimes now, and needs none of these.
                 Err(_) => continue,
             },
@@ -239,7 +239,7 @@ fn remember(toolchains: &Toolchains, launch: &Launch) {
     let Ok(requirement) = rune_manifest::project_versions(&manifest) else {
         return;
     };
-    if let Err(e) = toolchains.remember_project(&launch.project_dir, requirement.as_ref()) {
+    if let Err(e) = toolchains.remember_project(&launch.project_dir, requirement) {
         eprintln!("warning: could not remember this project for `rune toolchain gc`: {e}");
     }
 }
