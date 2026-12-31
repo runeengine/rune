@@ -15,8 +15,9 @@ repository = "https://github.com/runeengine/rune"
 # Versions of every dependency are set here, so that all crates use the same ones. Crates
 # refer to them with `name.workspace = true` and add the features they need.
 
-# Workspace crates. Those not published (registry_core, rmod_registry) have no version, so
+# Workspace crates. Those not published (such as registry_core) have no version, so
 # that crates using them in tests are packaged without them.
+accounts_api = { package = "runeengine_accounts_api", path = "crates/accounts_api" }
 bevy_rune = { version = "0.0.3", path = "crates/bevy_rune" }
 registry_core = { package = "runeengine_registry_core", path = "crates/registry_core" }
 rmod = { package = "runeengine_rmod", version = "0.1.0", path = "crates/rmod" }

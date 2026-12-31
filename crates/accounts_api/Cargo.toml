@@ -1,0 +1,25 @@
+[package]
+name = "runeengine_accounts_api"
+description = "Request and response types of the accounts server, which registries ask about accounts and scopes"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# Built on by the servers alone: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "registries"
+
+[lib]
+name = "accounts_api"
+
+[dependencies]
+serde = { workspace = true, features = ["std", "derive"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -10,8 +10,11 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use maud::html;
-use registry_core::web::{WebConfig, WebResult, WebState, page, signed_in_login};
-use registry_core::{AccountStore, RegistryKind, ReservedNames, SiteStore};
+use registry_core::accounts_client::AccountsTransport;
+use registry_core::web::{
+    SignInAtServer, SignInPages, TokenPages, WebConfig, WebResult, WebState, page, signed_in_login,
+};
+use registry_core::{AccountStore, AccountsClient, RegistryKind, ReservedNames, SiteStore};
 use std::sync::Arc;
 
 /// Everything the registry needs to serve requests.
@@ -26,13 +29,12 @@ pub struct Registry<A, S> {
     pub reserved_names: ReservedNames,
 }
 
-impl<A: AccountStore + 'static, S: SiteStore + 'static> WebState for Registry<A, S> {
-    type Accounts = A;
+impl<A, S> WebState for Registry<A, S>
+where
+    A: Send + Sync + 'static,
+    S: SiteStore + 'static,
+{
     type Site = S;
-
-    fn accounts(&self) -> &A {
-        &self.accounts
-    }
 
     fn site(&self) -> &S {
         &self.site
@@ -41,13 +43,43 @@ impl<A: AccountStore + 'static, S: SiteStore + 'static> WebState for Registry<A,
     fn web(&self) -> &WebConfig {
         &self.web
     }
+}
 
+impl<A, S> TokenPages for Registry<A, S>
+where
+    A: Send + Sync + 'static,
+    S: SiteStore + 'static,
+{
     fn kind(&self) -> RegistryKind {
         RegistryKind::Rpak
+    }
+}
+
+impl<A, S> SignInPages for Registry<A, S>
+where
+    A: AccountStore + 'static,
+    S: SiteStore + 'static,
+{
+    type Accounts = A;
+
+    fn accounts(&self) -> &A {
+        &self.accounts
     }
 
     fn reserved_names(&self) -> &ReservedNames {
         &self.reserved_names
+    }
+}
+
+impl<T, S> SignInAtServer for Registry<AccountsClient<T>, S>
+where
+    T: AccountsTransport + 'static,
+    S: SiteStore + 'static,
+{
+    type Transport = T;
+
+    fn accounts_client(&self) -> &AccountsClient<T> {
+        &self.accounts
     }
 }
 
@@ -59,6 +91,19 @@ pub fn router<A: AccountStore + 'static, S: SiteStore + 'static>(
         .route("/", get(home::<A, S>))
         .with_state(Arc::clone(&registry))
         .merge(registry_core::web::router(registry))
+}
+
+/// The routes of a registry whose accounts an accounts server keeps, where people sign in.
+pub fn router_with_accounts_server<T: AccountsTransport + 'static, S: SiteStore + 'static>(
+    registry: Arc<Registry<AccountsClient<T>, S>>,
+) -> Router {
+    Router::new()
+        .route("/", get(home::<AccountsClient<T>, S>))
+        .with_state(Arc::clone(&registry))
+        .merge(registry_core::web::sign_in_at_server_router(
+            registry.clone(),
+        ))
+        .merge(registry_core::web::token_router(registry))
 }
 
 async fn home<A, S: SiteStore>(

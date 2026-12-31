@@ -57,8 +57,8 @@ No account or scope can be made with a reserved name:
 
 - In every registry: `rmod`, `rmods`, `rpak`, `rpaks`.
 - Unless `--reserved-names` gives others, separated by commas: `mod`, `mods`, `official`, `std`,
-  `core`, `admin`, `support`, `security`, `staff`, `system`, `root`, `rune`, `runeengine`,
-  `rune-engine`, `scribe`, `bevy`, `wasvy`, `example`, `test`, `local`.
+  `core`, `admin`, `support`, `security`, `staff`, `system`, `root`, `example`, `test`, `local`.
+  Add the names of your own project or company.
 
 The option replaces the second list: `--reserved-names admin,root` frees `@core` and `@test`, and
 `--reserved-names ""` all of it. `token create` takes it too, so prefer the environment variable.
@@ -106,6 +106,28 @@ Register `<public URL>/auth/<provider>/callback` as the redirect URI with each p
 `/auth/workos/callback`, `/auth/github/callback` or `/auth/oidc/callback`. With WorkOS, also
 register `<public URL>/` as a sign-out URI: signing out ends the WorkOS session too, and comes
 back there.
+
+### With an accounts server
+
+By default a registry keeps its own accounts and scopes. Several can share those of one
+[accounts server](https://github.com/runeengine/rune/tree/main/crates/accounts_server) instead, where people then sign in:
+
+| Option | Environment variable | |
+|---|---|---|
+| `--accounts-server` | `RMOD_REGISTRY_ACCOUNTS_SERVER` | Its address, such as `https://accounts.example.com` |
+| `--accounts-server-key` | `RMOD_REGISTRY_ACCOUNTS_SERVER_KEY` | The key it knows the registry by. Pass it through the environment |
+| `--accounts-server-site` | `RMOD_REGISTRY_ACCOUNTS_SERVER_SITE` | The name it knows the registry by, `rmod` by default |
+
+- `--public-url` has to be the address that the accounts server has for the registry.
+- The identity providers, sign-out URIs and reserved names are the accounts server's. The registry's
+  own providers cannot be used along with it.
+- Tokens still belong to the registry, and are made and revoked at `/account`. `token` does not work.
+- Scopes cannot be changed through the registry, which can only read them.
+- While the accounts server cannot be reached, mods can be browsed and downloaded, but publishing,
+  yanking and signing in answer 503.
+- Decide before opening the registry: accounts and scopes are not moved from one to the other.
+
+### The database and the archives
 
 Built with the feature `embedded`, the server embeds its database by default
 (`surrealkv://<dir>`), so a self-hosted registry needs nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead, and

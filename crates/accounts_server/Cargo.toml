@@ -1,0 +1,68 @@
+[package]
+name = "runeengine_accounts_server"
+description = "Server that keeps the accounts and scopes that several registries share"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+# A server, run from its own builds: not published on crates.io (see docs/design/toolchains.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "registries"
+
+[lib]
+name = "accounts_server"
+
+[[bin]]
+name = "accounts_server"
+path = "src/main.rs"
+required-features = ["server"]
+
+[dependencies]
+accounts_api.workspace = true
+axum.workspace = true
+base64.workspace = true
+clap = { workspace = true, features = ["derive", "env"], optional = true }
+jiff.workspace = true
+maud.workspace = true
+registry_core = { workspace = true, features = ["surrealdb", "web", "workos"] }
+serde = { workspace = true, features = ["std", "derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+surrealdb.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"], optional = true }
+url.workspace = true
+
+[features]
+default = ["server"]
+# The server of the binary, for a database on a SurrealDB server. Without, only the library.
+server = [
+    "axum/http1",
+    "axum/tokio",
+    "axum/tower-log",
+    "axum/tracing",
+    "dep:clap",
+    "dep:tracing-subscriber",
+    "surrealdb/protocol-ws",
+    "surrealdb/rustls",
+    "tokio/net",
+    "tokio/rt-multi-thread",
+    "tokio/signal",
+]
+# The databases the server can embed. Not by default: they bring in all of SurrealDB
+# (surrealdb-core), which takes long to build.
+embedded = ["server", "surrealdb/kv-mem", "surrealdb/kv-surrealkv"]
+
+[dev-dependencies]
+http-body-util.workspace = true
+rmod.workspace = true
+rmod_api.workspace = true
+rmod_registry = { workspace = true, default-features = false }
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

@@ -20,11 +20,17 @@
 //! has a short-lived cookie of its own there. Otherwise anyone could start a sign-in as
 //! themselves and have someone else's browser finish it, signing it in to their account.
 //!
-//! A registry serves these routes by implementing [`WebState`] and merging [`router`] into
-//! its own router. Its own pages use [`page`], so that every page has the same header and
+//! A registry serves these routes by implementing [`WebState`], [`SignInPages`] and [`TokenPages`],
+//! and merging [`router`] into its own router. One whose accounts are kept by an accounts server
+//! has no accounts to sign up for: it implements [`SignInAtServer`] instead of [`SignInPages`], and
+//! merges [`sign_in_at_server_router`] and [`token_router`]. Its own pages use [`page`], so that every page has the same header and
 //! style; pages are written with [`maud`], which escapes what they show.
 
-use crate::accounts::{AccountStore, User, UserId};
+mod at_server;
+
+pub use at_server::{AccountsServer, SignInAtServer, sign_in_at_server_router};
+
+use crate::accounts::{AccountStore, UserId};
 use crate::auth::{Grant, Permission, RegistryKind, TokenHash, random_secret};
 use crate::scopes::{ReservedNames, is_valid_name};
 use crate::signin::{IdentityProvider, SignedIn};
@@ -141,6 +147,9 @@ pub struct WebConfig {
     /// Page that the header's search box sends its words to, as `?q=`. Without one, the
     /// header has no search box.
     pub search_path: Option<String>,
+    /// What keeps the accounts, if it is not this server. People then sign in there, and
+    /// `providers` are not used.
+    pub accounts_server: Option<AccountsServer>,
 }
 
 impl WebConfig {
@@ -151,7 +160,14 @@ impl WebConfig {
             providers: Vec::new(),
             session_lifetime: SignedDuration::from_hours(30 * 24),
             search_path: None,
+            accounts_server: None,
         }
+    }
+
+    /// Has people sign in at an accounts server.
+    pub fn with_accounts_server(mut self, server: AccountsServer) -> Self {
+        self.accounts_server = Some(server);
+        self
     }
 
     /// Adds a search box to the header, sending its words to `path` as `?q=`.
@@ -166,6 +182,7 @@ impl WebConfig {
         self
     }
 
+    /// The way to sign in called `name`.
     fn provider(&self, name: &str) -> Option<&dyn IdentityProvider> {
         self.providers
             .iter()
@@ -196,39 +213,58 @@ impl std::fmt::Debug for WebConfig {
             .field("providers", &providers)
             .field("session_lifetime", &self.session_lifetime)
             .field("search_path", &self.search_path)
+            .field("accounts_server", &self.accounts_server)
             .finish()
     }
 }
 
-/// What the pages need from a registry.
+/// What every page needs from a site.
 pub trait WebState: Send + Sync + 'static {
-    type Accounts: AccountStore + 'static;
     type Site: SiteStore + 'static;
 
-    fn accounts(&self) -> &Self::Accounts;
-
-    /// The tokens made on the pages, and the browsers signed in to them.
+    /// The browsers signed in to the site, and the tokens made on it.
     fn site(&self) -> &Self::Site;
 
     fn web(&self) -> &WebConfig;
+}
 
-    /// Which registry it is, that the tokens made on its pages are for.
-    fn kind(&self) -> RegistryKind;
+/// What signing in with a provider needs, and choosing a login: the server that keeps the accounts.
+pub trait SignInPages: WebState {
+    type Accounts: AccountStore + 'static;
+
+    fn accounts(&self) -> &Self::Accounts;
 
     /// Names that nobody can sign up with.
     fn reserved_names(&self) -> &ReservedNames;
 }
 
-/// The routes of the sign-in and account pages.
-pub fn router<S: WebState>(state: Arc<S>) -> Router {
+/// What the account page of a registry needs.
+pub trait TokenPages: WebState {
+    /// Which registry it is, that the tokens made on its pages are for.
+    fn kind(&self) -> RegistryKind;
+}
+
+/// The routes of the sign-in and account pages of a registry that keeps its own accounts.
+pub fn router<S: SignInPages + TokenPages>(state: Arc<S>) -> Router {
+    sign_in_router(state.clone()).merge(token_router(state))
+}
+
+/// The routes to manage the account's tokens of a registry.
+pub fn token_router<S: TokenPages>(state: Arc<S>) -> Router {
+    Router::new()
+        .route("/account", get(account_page::<S>))
+        .route("/account/tokens", post(create_token::<S>))
+        .route("/account/tokens/{id}/revoke", post(revoke_token::<S>))
+        .with_state(state)
+}
+
+/// The routes to sign in with a provider, to choose a login, and to sign out.
+pub fn sign_in_router<S: SignInPages>(state: Arc<S>) -> Router {
     Router::new()
         .route("/login", get(login_page::<S>))
         .route("/auth/{provider}/login", get(start_signin::<S>))
         .route("/auth/{provider}/callback", get(callback::<S>))
         .route("/signup", get(signup_page::<S>).post(signup::<S>))
-        .route("/account", get(account_page::<S>))
-        .route("/account/tokens", post(create_token::<S>))
-        .route("/account/tokens/{id}/revoke", post(revoke_token::<S>))
         .route("/logout", post(logout::<S>))
         .with_state(state)
 }
@@ -395,7 +431,7 @@ fn now() -> Timestamp {
 }
 
 /// The value of the cookie `name` in a request.
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -406,7 +442,9 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value)
 }
 
-fn set_cookie(
+/// A `Set-Cookie` header for the paths below `path`. One with a `max_age` (in seconds) of 0 removes
+/// the cookie.
+pub fn set_cookie(
     config: &WebConfig,
     name: &str,
     value: &str,
@@ -431,14 +469,17 @@ fn csrf_token(secret: &str) -> String {
 }
 
 /// The signed-in account of a request, with what is needed of its session.
-struct SignedInUser {
-    id: UserId,
-    login: String,
-    csrf: String,
-    provider_session: Option<ProviderSession>,
+pub struct SignedInUser {
+    pub id: UserId,
+    pub login: String,
+    /// The token that forms must carry, as `csrf`.
+    pub csrf: String,
+    /// The session of the browser.
+    pub session: Session,
 }
 
-async fn current_user(
+/// The account signed in in the browser making the request, if any.
+pub async fn current_user(
     site: &impl SiteStore,
     headers: &HeaderMap,
 ) -> WebResult<Option<SignedInUser>> {
@@ -449,15 +490,15 @@ async fn current_user(
         return Ok(None);
     };
     Ok(Some(SignedInUser {
-        id: session.user,
-        login: session.login,
+        id: session.user.clone(),
+        login: session.login.clone(),
         csrf: csrf_token(secret),
-        provider_session: session.provider_session,
+        session,
     }))
 }
 
-/// The signed-in account, or a redirect to the sign-in page coming back to `here`.
-async fn require_user<S: WebState>(
+/// The signed-in account, or a redirect to the sign-in page coming back to `here`, a path.
+pub async fn require_user<S: WebState>(
     state: &S,
     headers: &HeaderMap,
     here: &str,
@@ -472,6 +513,7 @@ async fn require_user<S: WebState>(
     })
 }
 
+/// Checks what a form `sent` as its `csrf`, so that no other site can send it.
 fn check_csrf(user: &SignedInUser, sent: &str) -> WebResult<()> {
     if sent == user.csrf {
         Ok(())
@@ -483,10 +525,11 @@ fn check_csrf(user: &SignedInUser, sent: &str) -> WebResult<()> {
     }
 }
 
-/// Starts a session for `user` and sends the browser to `return_to`.
+/// Starts a session for the account `user` with `login`, and sends the browser to `return_to`.
 async fn start_session<S: WebState>(
     state: &S,
-    user: User,
+    user: UserId,
+    login: String,
     provider_session: Option<ProviderSession>,
     return_to: &str,
 ) -> WebResult {
@@ -497,8 +540,8 @@ async fn start_session<S: WebState>(
         .site()
         .insert_session(Session {
             hash: TokenHash::of(&secret),
-            user: user.id,
-            login: user.login,
+            user,
+            login,
             created_at,
             expires_at: created_at + lifetime,
             provider_session,
@@ -517,7 +560,7 @@ struct ReturnTo {
     return_to: Option<String>,
 }
 
-async fn login_page<S: WebState>(
+async fn login_page<S: SignInPages>(
     State(state): State<Arc<S>>,
     Query(query): Query<ReturnTo>,
 ) -> WebResult {
@@ -553,7 +596,7 @@ struct SigninTicket {
     return_to: String,
 }
 
-async fn start_signin<S: WebState>(
+async fn start_signin<S: SignInPages>(
     State(state): State<Arc<S>>,
     Path(provider_name): Path<String>,
     Query(query): Query<ReturnTo>,
@@ -600,7 +643,7 @@ struct SignupTicket {
     return_to: String,
 }
 
-async fn callback<S: WebState>(
+async fn callback<S: SignInPages>(
     State(state): State<Arc<S>>,
     Path(provider_name): Path<String>,
     headers: HeaderMap,
@@ -622,7 +665,7 @@ async fn callback<S: WebState>(
 
 /// Answers the browser coming back from the provider. `started_here` is whether it is the
 /// browser that started the sign-in.
-async fn finish_signin<S: WebState>(
+async fn finish_signin<S: SignInPages>(
     state: &S,
     provider_name: String,
     query: CallbackQuery,
@@ -681,7 +724,14 @@ async fn finish_signin<S: WebState>(
         .user_by_identity(&signed_in.identity)
         .await?
     {
-        return start_session(state, user, provider_session, &ticket.return_to).await;
+        return start_session(
+            state,
+            user.id,
+            user.login,
+            provider_session,
+            &ticket.return_to,
+        )
+        .await;
     }
 
     // First sign-in: the person chooses a login before the account is made.
@@ -756,7 +806,7 @@ fn signup_form(
     page(config, None, "Sign up", content)
 }
 
-async fn signup_page<S: WebState>(
+async fn signup_page<S: SignInPages>(
     State(state): State<Arc<S>>,
     headers: HeaderMap,
     Query(query): Query<SignupQuery>,
@@ -778,7 +828,7 @@ struct SignupForm {
     login: String,
 }
 
-async fn signup<S: WebState>(
+async fn signup<S: SignInPages>(
     State(state): State<Arc<S>>,
     headers: HeaderMap,
     Form(form): Form<SignupForm>,
@@ -817,8 +867,14 @@ async fn signup<S: WebState>(
         .site()
         .take_ticket(&TokenHash::of(&form.ticket), SIGNUP_TICKET.kind, now())
         .await?;
-    let mut response =
-        start_session(&*state, user, ticket.provider_session, &ticket.return_to).await?;
+    let mut response = start_session(
+        &*state,
+        user.id,
+        user.login,
+        ticket.provider_session,
+        &ticket.return_to,
+    )
+    .await?;
     SIGNUP_TICKET.clear(state.web(), &mut response, &form.ticket);
     Ok(response)
 }
@@ -843,7 +899,15 @@ const PERMISSIONS: [(Permission, &str, &str); 4] = [
     ),
 ];
 
-async fn render_account<S: WebState>(
+/// The permissions that tokens of the site can have. Scopes are managed where they are kept.
+fn offered(config: &WebConfig) -> impl Iterator<Item = (Permission, &'static str, &'static str)> {
+    let own_scopes = config.accounts_server.is_none();
+    PERMISSIONS
+        .into_iter()
+        .filter(move |(permission, ..)| own_scopes || *permission != Permission::ManageScopes)
+}
+
+async fn render_account<S: TokenPages>(
     state: &S,
     user: &SignedInUser,
     created: Option<(&str, &str)>,
@@ -901,7 +965,7 @@ async fn render_account<S: WebState>(
                 input type="text" name="name" placeholder="Name, such as the machine using it"
                     required maxlength="64";
             }
-            @for (_, name, label) in PERMISSIONS {
+            @for (_, name, label) in offered(config) {
                 p { label { input type="checkbox" name=(name) value="on" checked; " " (label) } }
             }
             p { button type="submit" { "Create token" } }
@@ -910,7 +974,7 @@ async fn render_account<S: WebState>(
     Ok(page(config, Some(login), login, content).into_response())
 }
 
-async fn account_page<S: WebState>(State(state): State<Arc<S>>, headers: HeaderMap) -> WebResult {
+async fn account_page<S: TokenPages>(State(state): State<Arc<S>>, headers: HeaderMap) -> WebResult {
     let user = match require_user(&*state, &headers, "/account").await? {
         Ok(user) => user,
         Err(redirect) => return Ok(redirect),
@@ -928,7 +992,7 @@ struct TokenForm {
     manage_scopes: Option<String>,
 }
 
-async fn create_token<S: WebState>(
+async fn create_token<S: TokenPages>(
     State(state): State<Arc<S>>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
@@ -952,7 +1016,9 @@ async fn create_token<S: WebState>(
     ];
     let permissions: BTreeSet<Permission> = chosen
         .into_iter()
-        .filter(|(_, value)| value.is_some())
+        .filter(|(permission, value)| {
+            value.is_some() && offered(state.web()).any(|(offered, ..)| offered == *permission)
+        })
         .map(|(permission, _)| permission)
         .collect();
     if permissions.is_empty() {
@@ -980,7 +1046,7 @@ struct CsrfForm {
     csrf: String,
 }
 
-async fn revoke_token<S: WebState>(
+async fn revoke_token<S: TokenPages>(
     State(state): State<Arc<S>>,
     Path(id): Path<String>,
     headers: HeaderMap,
@@ -995,6 +1061,19 @@ async fn revoke_token<S: WebState>(
     Ok(Redirect::to("/account").into_response())
 }
 
+/// Where to send the browser to end the session that `session` came from, if there is one. The
+/// browser comes back to the home page.
+pub fn sign_out_url(config: &WebConfig, session: &Session) -> Option<String> {
+    let session = session.provider_session.as_ref()?;
+    if let Some(server) = &config.accounts_server {
+        return server.sign_out_url(session);
+    }
+    // The provider may have been removed from the configuration since.
+    config
+        .provider(&session.provider)?
+        .sign_out_url(&session.id, &config.home_url())
+}
+
 /// Ends the session and goes to the home page, not `/login`: with a single provider that goes
 /// straight to it, which could sign the browser back in.
 async fn logout<S: WebState>(
@@ -1006,11 +1085,7 @@ async fn logout<S: WebState>(
     let mut next = "/".to_owned();
     if let Some(user) = current_user(state.site(), &headers).await? {
         check_csrf(&user, &form.csrf)?;
-        // The provider may have been removed from the configuration since.
-        if let Some(session) = user.provider_session
-            && let Some(provider) = config.provider(&session.provider)
-            && let Some(url) = provider.sign_out_url(&session.id, &config.home_url())
-        {
+        if let Some(url) = sign_out_url(config, &user.session) {
             next = url;
         }
         if let Some(secret) = cookie(&headers, SESSION_COOKIE) {

@@ -10,11 +10,12 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use jiff::Timestamp;
-use registry_core::web::{WebConfig, WebState};
+use registry_core::accounts_client::AccountsTransport;
+use registry_core::web::{SignInAtServer, SignInPages, TokenPages, WebConfig, WebState};
 use registry_core::{
-    AccountDirectory, AccountStore, ApiToken, BlobKey, BlobStore, Permission, RegistryKind,
-    ReservedNames, ScopeAccess, ScopeId, ScopeMember, ScopeRole, SiteStore, StoreError,
-    TokenSecret, UserId, if_available,
+    AccountDirectory, AccountStore, AccountsClient, ApiToken, BlobKey, BlobStore, Permission,
+    RegistryKind, ReservedNames, ScopeAccess, ScopeId, ScopeMember, ScopeRole, SiteStore,
+    StoreError, TokenSecret, UserId, if_available,
 };
 use rmod::{Checksum, Limits, Package};
 use rmod_api::paths;
@@ -68,17 +69,12 @@ impl<A, S, P, B> Registry<A, S, P, B> {
 
 impl<A, S, P, B> WebState for Registry<A, S, P, B>
 where
-    A: AccountStore + 'static,
+    A: Send + Sync + 'static,
     S: SiteStore + 'static,
     P: Send + Sync + 'static,
     B: Send + Sync + 'static,
 {
-    type Accounts = A;
     type Site = S;
-
-    fn accounts(&self) -> &A {
-        &self.accounts
-    }
 
     fn site(&self) -> &S {
         &self.site
@@ -87,9 +83,31 @@ where
     fn web(&self) -> &WebConfig {
         &self.web
     }
+}
 
+impl<A, S, P, B> TokenPages for Registry<A, S, P, B>
+where
+    A: Send + Sync + 'static,
+    S: SiteStore + 'static,
+    P: Send + Sync + 'static,
+    B: Send + Sync + 'static,
+{
     fn kind(&self) -> RegistryKind {
         RegistryKind::Rmod
+    }
+}
+
+impl<A, S, P, B> SignInPages for Registry<A, S, P, B>
+where
+    A: AccountStore + 'static,
+    S: SiteStore + 'static,
+    P: Send + Sync + 'static,
+    B: Send + Sync + 'static,
+{
+    type Accounts = A;
+
+    fn accounts(&self) -> &A {
+        &self.accounts
     }
 
     fn reserved_names(&self) -> &ReservedNames {
@@ -97,13 +115,75 @@ where
     }
 }
 
+impl<T, S, P, B> SignInAtServer for Registry<AccountsClient<T>, S, P, B>
+where
+    T: AccountsTransport + 'static,
+    S: SiteStore + 'static,
+    P: Send + Sync + 'static,
+    B: Send + Sync + 'static,
+{
+    type Transport = T;
+
+    fn accounts_client(&self) -> &AccountsClient<T> {
+        &self.accounts
+    }
+}
+
 type Shared<A, S, P, B> = State<Arc<Registry<A, S, P, B>>>;
 
 /// The registry's routes: the API, the pages for browsing mods (see [`crate::web`]), and the
 /// sign-in and account pages (see [`registry_core::web`]).
+///
+/// For a registry that keeps its own accounts and scopes: see [`router_with_accounts_server`].
 pub fn router<A, S, P, B>(registry: Arc<Registry<A, S, P, B>>) -> Router
 where
     A: AccountStore + 'static,
+    S: SiteStore + 'static,
+    P: PackageStore + 'static,
+    B: BlobStore + 'static,
+{
+    let scopes = Router::new()
+        .route(paths::SCOPE_ROUTE, put(create_scope::<A, S, P, B>))
+        .route(
+            paths::SCOPE_MEMBERS_ROUTE,
+            put(add_members::<A, S, P, B>)
+                .delete(remove_members::<A, S, P, B>)
+                .layer(DefaultBodyLimit::max(MAX_MEMBERS_CHANGE)),
+        )
+        .with_state(registry.clone());
+    mod_router(registry.clone())
+        .merge(scopes)
+        .merge(registry_core::web::router(registry))
+}
+
+/// The routes of a registry whose accounts and scopes an accounts server keeps: those of
+/// [`router`], but people sign in there, and scopes are not changed here.
+pub fn router_with_accounts_server<T, S, P, B>(
+    registry: Arc<Registry<AccountsClient<T>, S, P, B>>,
+) -> Router
+where
+    T: AccountsTransport + 'static,
+    S: SiteStore + 'static,
+    P: PackageStore + 'static,
+    B: BlobStore + 'static,
+{
+    let elsewhere = scopes_elsewhere::<AccountsClient<T>, S, P, B>;
+    let scopes = Router::new()
+        .route(paths::SCOPE_ROUTE, put(elsewhere))
+        .route(paths::SCOPE_MEMBERS_ROUTE, put(elsewhere).delete(elsewhere))
+        .with_state(registry.clone());
+    mod_router(registry.clone())
+        .merge(scopes)
+        .merge(registry_core::web::sign_in_at_server_router(
+            registry.clone(),
+        ))
+        .merge(registry_core::web::token_router(registry))
+}
+
+/// The routes that need accounts and scopes only to be looked up.
+fn mod_router<A, S, P, B>(registry: Arc<Registry<A, S, P, B>>) -> Router
+where
+    A: AccountDirectory + 'static,
     S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: BlobStore + 'static,
@@ -121,20 +201,17 @@ where
         .route(paths::DOWNLOAD_ROUTE, get(download::<A, S, P, B>))
         .route(paths::YANK_ROUTE, put(yank::<A, S, P, B>))
         .route(paths::UNYANK_ROUTE, put(unyank::<A, S, P, B>))
-        .route(
-            paths::SCOPE_ROUTE,
-            get(scope::<A, S, P, B>).put(create_scope::<A, S, P, B>),
-        )
-        .route(
-            paths::SCOPE_MEMBERS_ROUTE,
-            put(add_members::<A, S, P, B>)
-                .delete(remove_members::<A, S, P, B>)
-                .layer(DefaultBodyLimit::max(MAX_MEMBERS_CHANGE)),
-        )
+        .route(paths::SCOPE_ROUTE, get(scope::<A, S, P, B>))
         .route(paths::ME_ROUTE, get(me::<A, S, P, B>))
         .with_state(registry.clone())
-        .merge(crate::web::router(registry.clone()))
-        .merge(registry_core::web::router(registry))
+        .merge(crate::web::router(registry))
+}
+
+/// Answers changes to scopes that an accounts server keeps.
+async fn scopes_elsewhere<A, S, P, B>(State(registry): Shared<A, S, P, B>) -> ApiError {
+    let server = registry.web.accounts_server.as_ref();
+    let server = server.map_or("the accounts server", |server| &server.url);
+    ApiError::forbidden(format!("scopes are managed at {server}, not here"))
 }
 
 async fn me<A: AccountDirectory, S: SiteStore, P, B>(

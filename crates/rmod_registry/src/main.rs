@@ -16,12 +16,12 @@ use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider};
 use registry_core::surreal::{
     Credentials, Database, SurrealAccountStore, SurrealSiteStore, connect,
 };
-use registry_core::web::WebConfig;
+use registry_core::web::{AccountsServer, WebConfig};
 use registry_core::{
-    AccountStore, FsBlobStore, Grant, Identity, RegistryKind, ReservedNames, SiteStore, TokenId,
-    User, issue_token,
+    AccountStore, AccountsClient, FsBlobStore, Grant, HttpTransport, Identity, RegistryKind,
+    ReservedNames, SiteStore, TokenId, User, issue_token,
 };
-use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
+use rmod_registry::{Registry, SurrealPackageStore, router, router_with_accounts_server, surreal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -59,6 +59,8 @@ enum Command {
         #[command(flatten)]
         names: NameArgs,
         #[command(flatten)]
+        accounts: AccountsServerArgs,
+        #[command(flatten)]
         signin: Box<SignInArgs>,
     },
     /// Bring the database's schema up to date, then exit. `serve` does so too when it starts;
@@ -67,8 +69,17 @@ enum Command {
         #[command(flatten)]
         db: DbArgs,
     },
-    /// Manage accounts' API tokens
+    /// Manage accounts' API tokens. Not for a registry whose accounts an accounts server keeps, whose
+    /// tokens are managed in the browser
     Token {
+        /// Address of the accounts server, if one keeps the registry's accounts
+        #[arg(
+            long,
+            env = "RMOD_REGISTRY_ACCOUNTS_SERVER",
+            value_name = "URL",
+            global = true
+        )]
+        accounts_server: Option<String>,
         #[command(subcommand)]
         command: TokenCommand,
     },
@@ -108,6 +119,39 @@ enum TokenCommand {
         /// Id of the token, as `token list` shows it
         id: String,
     },
+}
+
+/// The accounts server that keeps the registry's accounts and scopes, if it does not do so itself.
+#[derive(Debug, Args)]
+struct AccountsServerArgs {
+    /// Address of the accounts server, such as `https://accounts.example.com`. People sign in there,
+    /// and so do not need the providers here
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_ACCOUNTS_SERVER",
+        value_name = "URL",
+        requires = "accounts_server_key",
+        conflicts_with_all = ["workos_client_id", "github_client_id", "oidc_issuer"]
+    )]
+    accounts_server: Option<String>,
+    /// Key that the accounts server knows this registry by. Pass it through the environment rather
+    /// than as an option
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_ACCOUNTS_SERVER_KEY",
+        value_name = "KEY",
+        hide_env_values = true,
+        requires = "accounts_server"
+    )]
+    accounts_server_key: Option<String>,
+    /// Name that the accounts server knows this registry by
+    #[arg(
+        long,
+        env = "RMOD_REGISTRY_ACCOUNTS_SERVER_SITE",
+        value_name = "NAME",
+        default_value = "rmod"
+    )]
+    accounts_server_site: String,
 }
 
 /// How people sign in from a browser. Every provider is optional; without any, accounts
@@ -368,6 +412,20 @@ async fn user_named(accounts: &impl AccountStore, login: &str) -> Result<User, B
         .ok_or_else(|| format!("no account has the login `{login}`").into())
 }
 
+/// The registry on `db`, whose accounts are kept by `accounts`.
+fn registry<A>(
+    accounts: A,
+    db: Database,
+    storage: PathBuf,
+) -> Registry<A, SurrealSiteStore, SurrealPackageStore, FsBlobStore> {
+    Registry::new(
+        accounts,
+        SurrealSiteStore::new(db.clone()),
+        SurrealPackageStore::new(db),
+        FsBlobStore::new(storage),
+    )
+}
+
 async fn run(cli: Cli) -> Result<(), BoxError> {
     match cli.command {
         Command::Serve {
@@ -376,39 +434,48 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             storage,
             max_upload,
             names,
+            accounts,
             signin,
         } => {
             // Before anything slow, so that a signal received while starting is not lost.
             let shutdown = shutdown_signal()?;
-            let web = signin.web_config(listen).await?;
+            let mut web = signin.web_config(listen).await?;
             let db = open(&db).await?;
-            let blobs = FsBlobStore::new(storage);
-            let mut registry = Registry::new(
-                SurrealAccountStore::new(db.clone()),
-                SurrealSiteStore::new(db.clone()),
-                SurrealPackageStore::new(db),
-                blobs,
-            );
-            registry.max_upload = max_upload;
-            registry.reserved_names = names.reserved_names;
             let listener = tokio::net::TcpListener::bind(listen).await?;
             // Not `listen`, whose port may be 0 for any free one.
             tracing::info!(
                 "serving the rmod registry on http://{}",
                 listener.local_addr()?
             );
-            if web.providers.is_empty() {
-                tracing::info!("no identity provider: accounts are made with `token create`");
+            let app = if let (Some(url), Some(key)) =
+                (accounts.accounts_server, accounts.accounts_server_key)
+            {
+                tracing::info!("the accounts are kept by {url}, where people sign in");
+                let client = AccountsClient::new(HttpTransport::new(&url), key);
+                web = web
+                    .with_accounts_server(AccountsServer::new(url, accounts.accounts_server_site));
+                let mut registry = registry(client, db, storage);
+                registry.max_upload = max_upload;
+                registry.web = web;
+                router_with_accounts_server(Arc::new(registry))
             } else {
-                let names: Vec<&str> = web.providers.iter().map(|p| p.name()).collect();
-                tracing::info!(
-                    "signing in at {}/login with {}",
-                    web.public_url,
-                    names.join(", ")
-                );
-            }
-            registry.web = web;
-            axum::serve(listener, router(Arc::new(registry)))
+                if web.providers.is_empty() {
+                    tracing::info!("no identity provider: accounts are made with `token create`");
+                } else {
+                    let names: Vec<&str> = web.providers.iter().map(|p| p.name()).collect();
+                    tracing::info!(
+                        "signing in at {}/login with {}",
+                        web.public_url,
+                        names.join(", ")
+                    );
+                }
+                let mut registry = registry(SurrealAccountStore::new(db.clone()), db, storage);
+                registry.max_upload = max_upload;
+                registry.reserved_names = names.reserved_names;
+                registry.web = web;
+                router(Arc::new(registry))
+            };
+            axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     shutdown.await;
                     tracing::info!("stopping once the requests in progress are answered");
@@ -422,6 +489,15 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             Ok(())
         }
         Command::Token {
+            accounts_server: Some(url),
+            ..
+        } => Err(format!(
+            "the accounts of this registry are kept by {url}: its tokens are managed in the \
+             browser, at `/account` of the registry"
+        )
+        .into()),
+        Command::Token {
+            accounts_server: None,
             command:
                 TokenCommand::Create {
                     db,
@@ -473,6 +549,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             Ok(())
         }
         Command::Token {
+            accounts_server: None,
             command: TokenCommand::List { db, login },
         } => {
             let db = open(&db).await?;
@@ -504,6 +581,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             Ok(())
         }
         Command::Token {
+            accounts_server: None,
             command: TokenCommand::Revoke { db, login, id },
         } => {
             let db = open(&db).await?;
@@ -516,5 +594,40 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             eprintln!("Revoked the token `{id}` of `{login}`.");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `ws://`, as builds without the feature `embedded` have no default.
+    fn serve(args: &[&str]) -> Result<Cli, clap::Error> {
+        let serve = ["rmod_registry", "serve", "--db", "ws://127.0.0.1:1"];
+        Cli::try_parse_from(serve.iter().chain(args))
+    }
+
+    #[test]
+    fn an_accounts_server_replaces_the_providers() {
+        let server = [
+            "--accounts-server",
+            "https://accounts.test",
+            "--accounts-server-key",
+            "k",
+        ];
+        assert!(serve(&server).is_ok());
+        assert!(serve(&server[..2]).is_err());
+        assert!(serve(&server[2..]).is_err());
+        let github = ["--github-client-id", "id", "--github-client-secret", "s"];
+        assert!(serve(&github).is_ok());
+        assert!(serve(&[&server[..], &github].concat()).is_err());
+    }
+
+    #[tokio::test]
+    async fn tokens_of_other_accounts_are_not_managed_here() {
+        let args =
+            "rmod_registry token list --db ws://127.0.0.1:1 --accounts-server https://a.test";
+        let error = run(Cli::parse_from(args.split(' '))).await.unwrap_err();
+        assert!(error.to_string().contains("https://a.test"), "{error}");
     }
 }

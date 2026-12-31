@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use registry_core::signin::{GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider};
-use registry_core::web::{WebConfig, WebState, router};
+use registry_core::web::{SignInPages, TokenPages, WebConfig, WebState, router};
 use registry_core::{
     AccountStore, MemoryAccountStore, MemorySiteStore, RegistryKind, ReservedNames, SiteStore,
     TokenSecret, authenticate,
@@ -99,12 +99,7 @@ struct TestRegistry {
 }
 
 impl WebState for TestRegistry {
-    type Accounts = MemoryAccountStore;
     type Site = MemorySiteStore;
-
-    fn accounts(&self) -> &MemoryAccountStore {
-        &self.accounts
-    }
 
     fn site(&self) -> &MemorySiteStore {
         &self.site
@@ -113,13 +108,23 @@ impl WebState for TestRegistry {
     fn web(&self) -> &WebConfig {
         &self.web
     }
+}
 
-    fn kind(&self) -> RegistryKind {
-        RegistryKind::Rmod
+impl SignInPages for TestRegistry {
+    type Accounts = MemoryAccountStore;
+
+    fn accounts(&self) -> &MemoryAccountStore {
+        &self.accounts
     }
 
     fn reserved_names(&self) -> &ReservedNames {
         &self.reserved
+    }
+}
+
+impl TokenPages for TestRegistry {
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rmod
     }
 }
 

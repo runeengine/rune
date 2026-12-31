@@ -7,7 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
-use registry_core::web::{SESSION_COOKIE, WebConfig, WebState, router};
+use registry_core::web::{SESSION_COOKIE, SignInPages, TokenPages, WebConfig, WebState, router};
 use registry_core::{
     AccountStore, Identity, MemoryAccountStore, MemorySiteStore, RegistryKind, ReservedNames,
 };
@@ -102,12 +102,7 @@ impl TestRegistry {
 }
 
 impl WebState for TestRegistry {
-    type Accounts = MemoryAccountStore;
     type Site = MemorySiteStore;
-
-    fn accounts(&self) -> &MemoryAccountStore {
-        &self.accounts
-    }
 
     fn site(&self) -> &MemorySiteStore {
         &self.site
@@ -116,13 +111,23 @@ impl WebState for TestRegistry {
     fn web(&self) -> &WebConfig {
         &self.web
     }
+}
 
-    fn kind(&self) -> RegistryKind {
-        RegistryKind::Rmod
+impl SignInPages for TestRegistry {
+    type Accounts = MemoryAccountStore;
+
+    fn accounts(&self) -> &MemoryAccountStore {
+        &self.accounts
     }
 
     fn reserved_names(&self) -> &ReservedNames {
         &self.reserved
+    }
+}
+
+impl TokenPages for TestRegistry {
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rmod
     }
 }
 
