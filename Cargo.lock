@@ -9065,7 +9065,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "toml",
  "toml_edit",
 ]
 
@@ -9204,8 +9203,10 @@ dependencies = [
  "ignore",
  "runeengine_rmod",
  "runeengine_rpak_manifest",
+ "serde_json",
  "tar",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

@@ -4,11 +4,13 @@
 //! and starts its runtime as described by the front to runtime contract (see
 //! [`rune_toolchain::Launch`]).
 
-use rune::{ModSource, RunOptions, Rune};
+use rune::{ModConfig, ModSource, RunOptions, Rune};
 use rune_toolchain::{
-    EXIT_FAILURE, EXIT_USAGE, Launch, METADATA_ARG, ModList, SUPPORTED_CONTRACTS, runtime_metadata,
+    EXIT_FAILURE, EXIT_USAGE, Launch, LaunchMod, METADATA_ARG, ModList, SUPPORTED_CONTRACTS,
+    runtime_metadata,
 };
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -39,16 +41,8 @@ fn main() -> ExitCode {
 
     // The mods the front resolved: the runtime resolves nothing itself.
     let mods = match &launch.mods {
-        Some(path) => match ModList::read(path) {
-            Ok(list) => list
-                .mods
-                .into_iter()
-                .map(|module| ModSource {
-                    name: module.id,
-                    dir: module.dir,
-                    entry: module.entry,
-                })
-                .collect(),
+        Some(path) => match read_mods(path) {
+            Ok(mods) => mods,
             Err(e) => {
                 eprintln!("error: {e}");
                 return ExitCode::from(EXIT_FAILURE);
@@ -73,6 +67,28 @@ fn main() -> ExitCode {
             ExitCode::from(EXIT_FAILURE)
         }
     }
+}
+
+/// The mods in the list at `path`, with their configs, which are passed on as they are.
+fn read_mods(path: &Path) -> Result<Vec<ModSource>, String> {
+    let list = ModList::read(path).map_err(|e| e.to_string())?;
+    let source = |module: LaunchMod| {
+        let config = match module.name.zip(module.config) {
+            Some((name, path)) => Some(ModConfig {
+                name,
+                json: std::fs::read_to_string(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?,
+            }),
+            None => None,
+        };
+        Ok(ModSource {
+            name: module.id,
+            dir: module.dir,
+            entry: module.entry,
+            config,
+        })
+    };
+    list.mods.into_iter().map(source).collect()
 }
 
 /// Prints the `toolchain.toml` describing this runtime, with this executable's file name as

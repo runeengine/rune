@@ -10,6 +10,12 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 - `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`), without a loader of
   mods: `Rune::app` gives the app to add one to. `Rune::with_dir_reader` reads assets and mods from
   elsewhere than the file system.
+- Mods get the config that the project gives them, as the JSON of a component named
+  `rune:config/<the mod's own name>`. In the library, it is `ModConfig`.
+
+### Changed
+
+- Breaking: `ModSource` has a new field, `config`.
 
 ### Fixed
 

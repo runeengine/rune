@@ -10,7 +10,7 @@ mod timing;
 
 use files::FilesReader;
 use js_sys::Array;
-use rune::{ModSource, RunOptions, Rune};
+use rune::{ModConfig, ModSource, RunOptions, Rune};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
@@ -25,12 +25,20 @@ const MODS_DIR: &str = "mods";
 ///
 /// `assets` holds a `[path, File]` for each asset, by its path in the assets directory, and
 /// `mods` a `[name, File]` for each mod, in the order they are loaded, compiled by the
-/// compiler of this same build: anything else is unsafe to load.
+/// compiler of this same build: anything else is unsafe to load. `configs` holds a
+/// `[name, the mod's own name, JSON]` for each mod that takes a config.
 #[wasm_bindgen]
-pub fn start(canvas: String, assets: &Array, mods: &Array) -> Result<(), JsError> {
+pub fn start(canvas: String, assets: &Array, mods: &Array, configs: &Array) -> Result<(), JsError> {
     let assets = files::parse(assets)?;
     let mods = files::parse(mods)?;
-    let sources = mods.iter().map(|(name, _)| mod_source(name)).collect();
+    let mut configs = parse_configs(configs)?;
+    let sources = mods
+        .iter()
+        .map(|(name, _)| ModSource {
+            config: configs.remove(name),
+            ..mod_source(name)
+        })
+        .collect();
     let mods = mods.into_iter().map(|(name, file)| {
         let source = mod_source(&name);
         (source.dir.join(source.entry), file)
@@ -61,5 +69,18 @@ fn mod_source(name: &str) -> ModSource {
         name: name.to_owned(),
         dir: Path::new(MODS_DIR).join(name),
         entry: "mod.wasm".into(),
+        config: None,
     }
+}
+
+/// The configs, by what the project calls the mods.
+fn parse_configs(configs: &Array) -> Result<HashMap<String, ModConfig>, JsError> {
+    let parse = |entry: JsValue| {
+        let entry: Array = entry.dyn_into().ok()?;
+        let text = |i| entry.get(i).as_string();
+        let (name, json) = (text(1)?, text(2)?);
+        Some((text(0)?, ModConfig { name, json }))
+    };
+    let parsed: Option<_> = configs.iter().map(parse).collect();
+    parsed.ok_or_else(|| JsError::new("a config is not `[name, the mod's own name, JSON]`"))
 }

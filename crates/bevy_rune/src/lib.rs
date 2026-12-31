@@ -1,3 +1,5 @@
 mod rune_plugin;
 
-pub use rune_plugin::{DirReader, ModSource, ProjectArgs, RunePlugin, RunePluginBuilder};
+pub use rune_plugin::{
+    DirReader, ModConfig, ModSource, ProjectArgs, RunePlugin, RunePluginBuilder,
+};

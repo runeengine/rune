@@ -4,5 +4,8 @@ version = "0.1.0"
 description = "Spawns text and turns it every frame"
 entry = "spinner.wasm"
 
+[config]
+schema = "config.schema.json"
+
 [compat]
 rune = ">=0.0.1"

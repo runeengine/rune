@@ -1,14 +1,15 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented are steps 2 and 3 of [the steps](#steps): mods have schemas, and
-the configs of projects are checked by them, but not given to mods yet. Decided are that a mod takes
+Status: draft design. Implemented are steps 2 to 4 of [the steps](#steps): mods have schemas, the
+configs of projects are checked by them, and mods get them. Decided are that a mod takes
 one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
 only, that a mod passes values on to the mods it depends on without the project seeing those, and
 that only one may write each item of a config. The rest is a proposal. What is implemented,
 and has to be followed today, is in the specifications of [rmods](../../spec/rmod.md) and
 [rpaks](../../spec/rpak.md). This is why it is so, and what is to come.
 
-What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. None of it has been run.
+What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, only the way [a
+config gets to a mod](#passing-them-to-the-mod) has been run, natively and in a browser.
 
 ## Goal
 
@@ -18,9 +19,9 @@ choose mods, replace assets and edit config files, as text or in an editor made 
 The core of Rune's format for this is not the rpak, which only carries files. It is the contract
 between the two: **what a mod exposes, and how a project fills that in and connects it**.
 
-Today there is no such contract. The mod of
-[`hello_web`](../../examples/projects/hello_web/mods/spinner/src/lib.rs) has its text and its speed
-in its code, so changing either takes Rust and a build. What is missing:
+Before this there was no such contract. The mod of
+[`hello_web`](../../examples/projects/hello_web/mods/spinner/src/lib.rs) had its text and its speed
+in its code, so changing either took Rust and a build. What was missing:
 
 | | Missing | Here |
 |---|---|---|
@@ -501,6 +502,11 @@ entry = "spinner.wasm"
 config = "/home/me/.rune/cache/runs/.../config/spinner.json"
 ```
 
+- **Only for mods that have a schema.** Runtimes made before this refuse a list with fields they do not
+  know, so projects without such mods still run there. For one with such a mod that is right: it
+  would run on without what the project says.
+- **Files next to the list**, not in it, so that the list stays short and one to read.
+
 The runtime then spawns, before it loads any mod, one entity for each mod that has a schema. It has
 one component, that no Rust type stands behind and that wasvy keeps as JSON, named
 `rune:config/<the mod's own name>`. The mod asks for it as for any component:
@@ -512,7 +518,8 @@ spawn.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
 ```
 
 - **Nothing changes in the interface of mods**, nor in wasvy. The browser runs mods with the same
-  components, so it needs only the same entities.
+  components, so it needs only the same entities. There the worker makes the JSON, of the files in the
+  rpak, by the same code as the front.
 - **By the mod's own name**, since it cannot know its alias. A project has each mod once, so the
   name is enough.
 - **It can change while running**: an editor that replaces the component changes what the mod sees
@@ -655,7 +662,7 @@ Each is of use without the next.
    hash, checked by `scribe publish` and the registry.
 3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
-4. **Pass**: the list of mods, the entities, and `hello_web` with its text and speed in a config.
+4. **Pass** (done): the list of mods, the entities, and `hello_web` with its text and speed in a config.
 5. **Assets**: `x-rune-asset`, with the codec of step 1.
 6. **Dependencies of mods**, picked by scribe without being in `[mods]`. This is a change of its own,
    which has to settle what names such a mod in rpaks and in the list of mods, as it has no alias.

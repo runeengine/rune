@@ -1,6 +1,7 @@
 //! Finding the configs that a project gives its mods: `config/<alias>.toml`.
 
 use crate::Error;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -82,4 +83,56 @@ pub(crate) fn check_alias(alias: &str, takes_config: Option<bool>) -> Result<(),
     Err(Error::Config(format!(
         "{CONFIG_DIR}/{alias}{EXTENSION}: the mod `{alias}` {reason}"
     )))
+}
+
+/// The JSON that a mod gets of `config`, the contents of its file, which are TOML. An empty one is an
+/// empty object, as is that of a project that has no file for the mod.
+pub fn config_to_json(config: &str) -> Result<Value, String> {
+    let table: toml::Table = config.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    value(toml::Value::Table(table))
+}
+
+/// `toml` in JSON: dates and times are strings.
+fn value(toml: toml::Value) -> Result<Value, String> {
+    Ok(match toml {
+        toml::Value::String(text) => text.into(),
+        toml::Value::Integer(number) => number.into(),
+        toml::Value::Float(number) => serde_json::Number::from_f64(number)
+            .ok_or_else(|| {
+                format!("`{number}` cannot be given to mods, as JSON has no such number")
+            })?
+            .into(),
+        toml::Value::Boolean(is) => is.into(),
+        toml::Value::Datetime(time) => time.to_string().into(),
+        toml::Value::Array(items) => {
+            Value::Array(items.into_iter().map(value).collect::<Result<_, _>>()?)
+        }
+        toml::Value::Table(table) => Value::Object(
+            table
+                .into_iter()
+                .map(|(key, item)| Ok((key, value(item)?)))
+                .collect::<Result<_, String>>()?,
+        ),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn toml_becomes_json() {
+        let toml = "a = 1\nb = 1.5\nc = [true, 'x']\nd = 2026-12-31\n[e.f]\ng = 'h'\n";
+        let expected = json!({
+            "a": 1, "b": 1.5, "c": [true, "x"], "d": "2026-12-31", "e": { "f": { "g": "h" } }
+        });
+        assert_eq!(config_to_json(toml).unwrap(), expected);
+        assert_eq!(config_to_json("").unwrap(), json!({}));
+        for number in ["nan", "inf", "-inf"] {
+            let error = config_to_json(&format!("a = [{number}]")).unwrap_err();
+            assert!(error.contains("no such number"), "{error}");
+        }
+        config_to_json("a = ").unwrap_err();
+    }
 }

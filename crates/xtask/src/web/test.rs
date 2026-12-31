@@ -32,6 +32,9 @@ pub struct Cached {
     pub mods: u32,
 }
 
+/// The `text` in the config that the demo gives its mod.
+pub const DEMO_TEXT: &str = "Hello from a config";
+
 const PREPARED: &str = "(async () => {
     const { cached, seconds, assets } = window.prepared;
     const texts = assets.map(async ([path, file]) => [path, await file.text()]);
@@ -116,17 +119,19 @@ async fn demo_works(browser: &Browser, site: &Site, screenshot: Option<&Path>) -
 
 /// Opens the demo, and checks that its mod runs, draws and has its assets.
 pub async fn runs<'a>(browser: &'a Browser, url: &str) -> Result<(Page<'a>, Prepared)> {
-    runs_with(browser, url, &demo_note()?).await
+    runs_with(browser, url, &demo_note()?, DEMO_TEXT).await
 }
 
-/// As [`runs`], with another text in the demo's `note.txt`.
+/// As [`runs`], with another text in the demo's `note.txt`, and `text` in the config of its mod.
 pub async fn runs_with<'a>(
     browser: &'a Browser,
     url: &str,
     note: &str,
+    text: &str,
 ) -> Result<(Page<'a>, Prepared)> {
     let page = browser.open(url).await?;
-    page.wait_for_log("Hello from spinner!").await?;
+    let hello = format!("Hello from spinner! It shows: {text}");
+    page.wait_for_log(&hello).await?;
     // The mod turns its text, so the picture has to keep changing.
     let mut before = page.screenshot(500).await?;
     let mut changes = 0;

@@ -264,12 +264,13 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # The runtime's minimal-mode test loads this mod. Components are not committed
-      # (.gitignore has *.wasm), so it is built from source here, as it would be locally.
-      - name: Build the test mod
+      # The runtime's minimal-mode tests load these mods. Components are not committed
+      # (.gitignore has *.wasm), so they are built from source here, as they would be locally.
+      - name: Build the test mods
         run: |
           rustup target add wasm32-wasip2
           cargo --locked xtask build-mod examples/mods/minimal_mod
+          cargo --locked xtask build-mod examples/projects/hello_web/mods/spinner
 
       - name: Test
         run: cargo test --workspace --locked

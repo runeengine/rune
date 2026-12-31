@@ -10,7 +10,7 @@ import type * as Compiler from "compiler";
 import type { Build } from "./pkg/build.js";
 import type { Request, Response } from "./messages.js";
 import type { Prepared } from "./prepared.js";
-import initRpak, { open, type Project } from "./rpak.js";
+import initRpak, { open, type Config, type Project } from "./rpak.js";
 
 /** In every browser that has OPFS, but not in TypeScript's types. */
 declare global {
@@ -21,16 +21,19 @@ declare global {
 
 /** What is kept of an rpak besides its files. */
 interface Info {
-  /** What the files were checked for: the build, or `development`. */
+  /** What the files were checked for: the build, after `DEVELOPMENT` if they were for that. */
   checked: string;
   name: string;
   title: string;
-  mods: { name: string; hash: string }[];
+  mods: { name: string; hash: string; config?: Config }[];
   assets: string[];
 }
 
 /** What `pkg/build.js` says. The page passes it on, so that both use the same build. */
 let build: Build;
+
+/** What `checked` starts with in development. */
+const DEVELOPMENT = "development";
 
 /** Written last: a directory without it was left half written. */
 const DONE = ".prepared.json";
@@ -50,7 +53,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
 async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
   const version = development ? undefined : build.rune;
   // What the files were checked for.
-  const checked = development ? "development" : build.id;
+  const checked = development ? `${DEVELOPMENT} ${build.id}` : build.id;
   const archive = new Uint8Array(await rpak.arrayBuffer());
   const id = hex(await crypto.subtle.digest("SHA-256", archive));
   const root = await (
@@ -68,11 +71,12 @@ async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
     if (info?.checked !== checked) {
       project = await openRpak(archive, version);
       info = await unpack(rpaks, id, project, checked);
-      if (development) await removeOthers(rpaks, id, info);
+      if (development) await removeOthers(rpaks, id, info.name);
     }
 
     const mods: Prepared["mods"] = [];
-    for (const { name, hash } of info.mods) {
+    const configs: Prepared["configs"] = [];
+    for (const { name, hash, config } of info.mods) {
       let file = await readFile(compiled, [hash]);
       if (file) {
         cached.mods += 1;
@@ -83,6 +87,7 @@ async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
         file = await keptFile(compiled, [hash]);
       }
       mods.push([name, file]);
+      if (config) configs.push([name, config.mod, config.json]);
     }
 
     const dir = await rpaks.getDirectoryHandle(id);
@@ -90,7 +95,7 @@ async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
     for (const path of info.assets) {
       assets.push([path, await keptFile(dir, ["assets", ...path.split("/")])]);
     }
-    return { title: info.title, assets, mods, cached };
+    return { title: info.title, assets, mods, configs, cached };
   });
 }
 
@@ -99,17 +104,17 @@ async function openRpak(archive: Uint8Array, version: string | undefined): Promi
   return open(archive, version);
 }
 
-/** Removes what else is kept of the project in development `info` is of: it was changed since. */
+/** Removes what else is kept of the project `name` in development: it was changed since. */
 async function removeOthers(
   rpaks: FileSystemDirectoryHandle,
   id: string,
-  { name, checked }: Info,
+  name: string,
 ): Promise<void> {
   const others: string[] = [];
   for await (const other of rpaks.keys()) if (other !== id) others.push(other);
   for (const other of others) {
     const info = await readInfo(rpaks, other);
-    if (info?.name === name && info.checked === checked) {
+    if (info?.name === name && info.checked.startsWith(DEVELOPMENT)) {
       await rpaks.removeEntry(other, { recursive: true });
     }
   }
@@ -128,7 +133,7 @@ async function unpack(
     checked,
     name: project.name,
     title: project.title,
-    mods: project.mods.map(({ name, hash }) => ({ name, hash })),
+    mods: project.mods.map(({ name, hash, config }) => ({ name, hash, config })),
     assets: project.files
       .filter(({ path }) => path.startsWith("assets/"))
       .map(({ path }) => path.slice("assets/".length)),

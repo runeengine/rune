@@ -60,3 +60,62 @@ version = { from = "Cargo.toml" }
 
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
 `[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.
+
+## Taking a config
+
+What a project may choose, such as a text or a speed, does not have to be in the code. Describe it in
+a [JSON Schema](https://json-schema.org), here `config.schema.json`, and name that in `rmod.toml`:
+
+```toml
+[config]
+schema = "config.schema.json"
+```
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "speed": { "type": "number", "description": "Radians every frame", "default": 0.02 }
+  },
+  "additionalProperties": false
+}
+```
+
+The project then [writes the values](running-a-project.md#configs-of-mods), which are checked by the
+schema. The mod gets them as JSON, in a component of its own that is named after `name` in
+`rmod.toml`. A system asks for it as for any other, and gets it as a `query`, which `wit/world.wit` has to
+say too:
+
+```rust
+const CONFIG: &str = "rune:config/my_mod";
+
+#[derive(serde::Deserialize)]
+#[serde(default)]
+struct Config {
+    speed: f64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { speed: 0.02 }
+    }
+}
+
+// In `setup`:
+spin.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
+
+// In the system, whose parameter `config` is that query:
+if let Some(found) = config.iter() {
+    let config: Config = serde_json::from_slice(&found.component(0).get()).unwrap();
+}
+```
+
+- Values that the project leaves out are missing, even those with a `default` in the schema. That is
+  only for people to read, so the mod has to have the same.
+- `setup` cannot read the config, only systems can.
+- A system that asks for a large config in every frame reads all of it each time. Read such a one once, in
+  `ModStartup`.
+
+[`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
+like that.

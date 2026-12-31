@@ -43,6 +43,21 @@ requirement, such as `physics = "@alice/physics@1.2"`, to get it from a registry
 registry are in a scope, here `@alice`. What comes before the `=` is an alias, the project's own
 name for the mod.
 
+## Configs of mods
+
+Some mods can be configured. The values go in `config/<alias>.toml`, where the alias is what
+`rune.toml` calls the mod:
+
+```toml
+# config/physics.toml
+gravity = 9.8
+```
+
+Which values there are is in the mod's JSON Schema, which `[config]` in its `rmod.toml` names.
+`rune run` and `rune pack` check the file by it before anything starts, and say what is wrong. Without a
+file, the mod uses its own values, unless it requires one. Everyone who has the packed project can
+read these files, so put no secrets there.
+
 ## `rune.lock`
 
 `rune run` writes the exact version of every mod from a registry to `rune.lock`. Commit it with
