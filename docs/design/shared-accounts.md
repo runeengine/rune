@@ -1,9 +1,9 @@
 # One set of accounts for the official services
 
-Status: decided; the [split of `AccountStore`](#accountstore-is-split) is implemented. The official rmod and rpak registries, and services added later,
-share accounts, logins and scopes by asking an accounts server, which alone has them in its database.
-What is left to do is in [Order of work](#order-of-work). Someone who hosts a registry can still run
-it as one server with one database.
+Status: decided; steps 1 to 3 of the [order of work](#order-of-work) are done. The official rmod
+and rpak registries, and services added later, share accounts, logins and scopes by asking an
+accounts server, which alone has them in its database. Someone who hosts a registry can still run it
+as one server with one database.
 
 This replaces the decision to have both registries use one database, which is now under
 [Instead of it](#instead-of-it).
@@ -72,8 +72,8 @@ one database. Apart, the accounts database could be restored to an older state, 
 since. Someone else could then make `@alice` again and publish new versions of the mods in it.
 
 So a scope gets an internal id when it is made. A registry records it with the first version of a
-package, and refuses to publish or yank when the scope of that name has another id. Adding it once
-packages are published would mean filling it in for all of them.
+package, and refuses to publish or yank when the scope of that name has another id. It is there from
+before anything is published, as adding it later would mean filling it in for all packages.
 
 ## Tokens belong to each registry
 
@@ -166,12 +166,24 @@ Registries wait for it a short time only, so that a server that hangs is like on
 | Listing and revoking tokens | Work, for those signed in |
 | Publishing, yanking, signing in, managing scopes | Refused with 503 |
 
-Now, the pages and details of a mod would fail instead. `StoreError` needs a case for "unavailable",
-and the publisher in the API's details of a mod has to become optional.
+Registries do so already: a store answers `StoreError::Unavailable`, which the client of the accounts
+server is to give, and the publisher is optional in the API's details of a mod.
 
 This is about the accounts server and its database only. While all databases are in one SurrealDB
 instance, an outage of that instance stops everything. They can be given an instance each later, by
 moving the data and changing the settings.
+
+## Crates
+
+| Crate | What it has |
+|---|---|
+| `accounts_api` | The paths of the accounts server's API, and what is sent, as `rmod_api` has for the rmod registry |
+| `accounts_server` | The server: signing in, logins and scopes |
+| `accounts_server_worker` | The server on Cloudflare Workers, as `rmod_registry_worker` is |
+| `registry_core` | `AccountStore` and its database, as before, and the client: an `AccountDirectory` that asks the accounts server |
+
+`AccountStore` stays in `registry_core` because a registry hosted by itself uses it too. Once a service
+that is not a registry needs accounts, what is about them moves to a crate of its own.
 
 ## Names
 
@@ -218,7 +230,7 @@ Each is a pull request:
 
 1. This document.
 2. Split `AccountStore`, with few, larger questions. Nothing works differently. Done.
-3. Give scopes an internal id, and have the registry work without the accounts it asks for.
+3. Give scopes an internal id, and have the registry work without the accounts it asks for. Done.
 4. The accounts server: its API, the client for registries, and signing in with a code. Reserved names
    move here.
 5. Manage scopes there, with `scribe scope`.

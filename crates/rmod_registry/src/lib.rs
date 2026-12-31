@@ -12,5 +12,7 @@ pub mod surreal;
 pub mod web;
 
 pub use api::{ApiError, Registry, router};
-pub use store::{MemoryPackageStore, PackageStore, PublishError, SearchPage, VersionRecord};
+pub use store::{
+    MemoryPackageStore, PackageStore, PublishError, SearchPage, VersionRecord, YankError,
+};
 pub use surreal::SurrealPackageStore;

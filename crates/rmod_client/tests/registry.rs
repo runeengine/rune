@@ -99,7 +99,10 @@ fn publish_then_fetch() {
     assert_eq!(client.me().unwrap().login, "alice");
 
     let details = client.details("@alice/physics").unwrap().unwrap();
-    assert_eq!(details.versions[0].published_by.login, "alice");
+    assert_eq!(
+        details.versions[0].published_by.as_ref().unwrap().login,
+        "alice"
+    );
 
     // Errors carry the registry's code.
     let err = client.publish(&archive).unwrap_err();

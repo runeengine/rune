@@ -2,7 +2,7 @@
 //! which [`AccountStore`](registry_core::AccountStore) keeps.
 
 use jiff::Timestamp;
-use registry_core::{StoreError, UserId};
+use registry_core::{ScopeId, StoreError, UserId};
 use rmod::{Checksum, ContentHash, Manifest};
 use semver::Version;
 use std::cmp::Ordering;
@@ -47,6 +47,8 @@ pub enum PublishError {
     NameTaken {
         existing: String,
     },
+    /// The mod is of an earlier scope with the same name.
+    OtherScope,
     Store(StoreError),
 }
 
@@ -57,6 +59,7 @@ impl fmt::Display for PublishError {
             Self::NameTaken { existing } => {
                 write!(f, "the name is too close to the existing mod `{existing}`")
             }
+            Self::OtherScope => f.write_str(OTHER_SCOPE),
             Self::Store(error) => error.fmt(f),
         }
     }
@@ -69,6 +72,36 @@ impl From<StoreError> for PublishError {
         Self::Store(error)
     }
 }
+
+/// Why a version could not be yanked or unyanked.
+#[derive(Debug)]
+pub enum YankError {
+    /// The mod or the version does not exist.
+    NoVersion,
+    /// The mod is of an earlier scope with the same name.
+    OtherScope,
+    Store(StoreError),
+}
+
+impl fmt::Display for YankError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoVersion => f.write_str("there is no such version"),
+            Self::OtherScope => f.write_str(OTHER_SCOPE),
+            Self::Store(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for YankError {}
+
+impl From<StoreError> for YankError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+const OTHER_SCOPE: &str = "the mod is of an earlier scope with the same name";
 
 /// One page of the mods found by [`PackageStore::search`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -98,12 +131,16 @@ pub trait PackageStore: Send + Sync {
         }
     }
 
-    /// Records a new version, creating the mod if it does not exist yet. `config_schema` is that of
-    /// its archive, if it has one.
+    /// Records a new version published in `scope`, creating the mod if it does not exist yet.
+    /// `config_schema` is that of its archive, if it has one.
+    ///
+    /// The mod stays with the scope of its first version. Its name alone does not tell: whoever
+    /// keeps the scopes may have lost one, and someone else have made it again.
     fn publish(
         &self,
         record: VersionRecord,
         config_schema: Option<String>,
+        scope: &ScopeId,
     ) -> impl Future<Output = Result<(), PublishError>> + Send;
 
     /// The config schema of `name` at `version`, if it takes a config. Apart from the record, as it can be large
@@ -124,13 +161,14 @@ pub trait PackageStore: Send + Sync {
         limit: u64,
     ) -> impl Future<Output = Result<SearchPage, StoreError>> + Send;
 
-    /// Sets whether `name` at `version` is yanked. Returns whether that version exists.
+    /// Sets whether `name` at `version` is yanked, for the members of `scope`.
     fn set_yanked(
         &self,
         name: &str,
         version: &Version,
         yanked: bool,
-    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
+        scope: &ScopeId,
+    ) -> impl Future<Output = Result<(), YankError>> + Send;
 }
 
 /// The name that mod names are compared by when deciding whether one is taken: `-` and `_`
@@ -153,6 +191,7 @@ pub struct MemoryPackageStore {
 #[derive(Debug)]
 struct MemoryMod {
     name: String,
+    scope: ScopeId,
     versions: Vec<VersionRecord>,
     config_schemas: Vec<(Version, String)>,
 }
@@ -183,6 +222,7 @@ impl PackageStore for MemoryPackageStore {
         &self,
         record: VersionRecord,
         config_schema: Option<String>,
+        scope: &ScopeId,
     ) -> Result<(), PublishError> {
         let config_schema = config_schema.map(|schema| (record.version().clone(), schema));
         let mut mods = self.mods();
@@ -194,6 +234,7 @@ impl PackageStore for MemoryPackageStore {
             Some(existing) if existing.name != record.name() => Err(PublishError::NameTaken {
                 existing: existing.name.clone(),
             }),
+            Some(existing) if existing.scope != *scope => Err(PublishError::OtherScope),
             Some(existing) => {
                 if existing
                     .versions
@@ -209,6 +250,7 @@ impl PackageStore for MemoryPackageStore {
             None => {
                 mods.push(MemoryMod {
                     name: record.name().to_owned(),
+                    scope: scope.clone(),
                     versions: vec![record],
                     config_schemas: config_schema.into_iter().collect(),
                 });
@@ -252,20 +294,17 @@ impl PackageStore for MemoryPackageStore {
         name: &str,
         version: &Version,
         yanked: bool,
-    ) -> Result<bool, StoreError> {
+        scope: &ScopeId,
+    ) -> Result<(), YankError> {
         let mut mods = self.mods();
-        let record = mods
-            .iter_mut()
-            .filter(|m| m.name == name)
-            .flat_map(|m| m.versions.iter_mut())
-            .find(|v| v.version() == version);
-        Ok(match record {
-            Some(record) => {
-                record.yanked = yanked;
-                true
-            }
-            None => false,
-        })
+        let found = mods.iter_mut().find(|m| m.name == name);
+        let found = found.ok_or(YankError::NoVersion)?;
+        if found.scope != *scope {
+            return Err(YankError::OtherScope);
+        }
+        let record = found.versions.iter_mut().find(|v| v.version() == version);
+        record.ok_or(YankError::NoVersion)?.yanked = yanked;
+        Ok(())
     }
 }
 
@@ -290,15 +329,16 @@ pub(crate) mod tests {
 
     /// Checks the behavior every [`PackageStore`] must have.
     pub async fn exercise(store: &impl PackageStore) {
+        let scope = ScopeId("alice's scope".into());
         assert!(store.versions("ui").await.unwrap().is_empty());
 
         let schema = Some("{}".to_owned());
         store
-            .publish(record("ui", "1.1.0", "alice"), schema.clone())
+            .publish(record("ui", "1.1.0", "alice"), schema.clone(), &scope)
             .await
             .unwrap();
         store
-            .publish(record("ui", "1.0.0", "alice"), None)
+            .publish(record("ui", "1.0.0", "alice"), None, &scope)
             .await
             .unwrap();
         for (version, expected) in [("1.1.0", schema), ("1.0.0", None), ("3.0.0", None)] {
@@ -319,21 +359,21 @@ pub(crate) mod tests {
         );
 
         let err = store
-            .publish(record("ui", "1.0.0", "alice"), None)
+            .publish(record("ui", "1.0.0", "alice"), None, &scope)
             .await
             .unwrap_err();
         assert!(matches!(err, PublishError::VersionExists), "{err}");
         let err = store
-            .publish(record("ui", "1.0.0+build", "alice"), None)
+            .publish(record("ui", "1.0.0+build", "alice"), None, &scope)
             .await
             .unwrap_err();
         assert!(matches!(err, PublishError::VersionExists), "{err}");
         store
-            .publish(record("my_ui", "1.0.0", "alice"), None)
+            .publish(record("my_ui", "1.0.0", "alice"), None, &scope)
             .await
             .unwrap();
         let err = store
-            .publish(record("my-ui", "2.0.0", "bob"), None)
+            .publish(record("my-ui", "2.0.0", "bob"), None, &scope)
             .await
             .unwrap_err();
         assert!(
@@ -372,17 +412,30 @@ pub(crate) mod tests {
         assert_eq!(store.search("nothing", 0, 10).await.unwrap(), page(&[], 0));
 
         let v1 = Version::new(1, 0, 0);
-        assert!(store.set_yanked("ui", &v1, true).await.unwrap());
+        let v9 = Version::new(9, 0, 0);
+        store.set_yanked("ui", &v1, true, &scope).await.unwrap();
         assert!(store.versions("ui").await.unwrap()[0].yanked);
-        assert!(store.set_yanked("ui", &v1, false).await.unwrap());
+        store.set_yanked("ui", &v1, false, &scope).await.unwrap();
         assert!(!store.versions("ui").await.unwrap()[0].yanked);
+        for (name, version) in [("ui", &v9), ("other", &v1)] {
+            let yanked = store.set_yanked(name, version, true, &scope).await;
+            assert!(matches!(yanked, Err(YankError::NoVersion)), "{yanked:?}");
+        }
+
+        // A mod stays with the scope that published it first.
+        let other = ScopeId("another of the same name".into());
+        let published = store
+            .publish(record("ui", "2.0.0", "bob"), None, &other)
+            .await;
         assert!(
-            !store
-                .set_yanked("ui", &Version::new(9, 0, 0), true)
-                .await
-                .unwrap()
+            matches!(published, Err(PublishError::OtherScope)),
+            "{published:?}"
         );
-        assert!(!store.set_yanked("other", &v1, true).await.unwrap());
+        let yanked = store.set_yanked("ui", &v1, true, &other).await;
+        assert!(matches!(yanked, Err(YankError::OtherScope)), "{yanked:?}");
+        let versions = store.versions("ui").await.unwrap();
+        assert_eq!(versions.len(), 2);
+        assert!(!versions[0].yanked);
     }
 
     #[tokio::test]

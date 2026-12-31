@@ -37,20 +37,25 @@ DEFINE TABLE claimed_name SCHEMAFULL;
 DEFINE FIELD name ON claimed_name TYPE string;
 DEFINE INDEX claimed_name_name ON claimed_name FIELDS name UNIQUE;
 
--- Scopes that packages are named in, without their `@`. `admins` are among `members`.
+-- Scopes that packages are named in, without their `@`. `admins` are among `members`. Packages are
+-- recorded with the `uid`, as a scope of the same name may be another one.
 DEFINE TABLE package_scope SCHEMAFULL;
+DEFINE FIELD uid ON package_scope TYPE string;
 DEFINE FIELD name ON package_scope TYPE string;
 DEFINE FIELD members ON package_scope TYPE array<string>;
 DEFINE FIELD admins ON package_scope TYPE array<string>;
 DEFINE FIELD created_at ON package_scope TYPE datetime;
+DEFINE INDEX package_scope_uid ON package_scope FIELDS uid UNIQUE;
 DEFINE INDEX package_scope_name ON package_scope FIELDS name UNIQUE;
 
--- Browser sessions, stored as the SHA-256 of their cookie. `provider` and `provider_session`
+-- Browser sessions, stored as the SHA-256 of their cookie. `login` is the user's, to show it
+-- without asking whoever keeps the accounts. `provider` and `provider_session`
 -- are the identity provider's own session, if it has one that signing out ends too: the
 -- provider's name in the registry's URLs, and its identifier of the session.
 DEFINE TABLE web_session SCHEMAFULL;
 DEFINE FIELD hash ON web_session TYPE string;
 DEFINE FIELD user ON web_session TYPE string;
+DEFINE FIELD login ON web_session TYPE string;
 DEFINE FIELD created_at ON web_session TYPE datetime;
 DEFINE FIELD expires_at ON web_session TYPE datetime;
 DEFINE FIELD provider ON web_session TYPE option<string>;

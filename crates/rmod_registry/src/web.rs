@@ -18,7 +18,7 @@ use axum::routing::get;
 use jiff::Timestamp;
 use maud::{Html, display, html};
 use registry_core::web::{WebResult, page, signed_in_login};
-use registry_core::{AccountDirectory, SiteStore, StoreError};
+use registry_core::{AccountDirectory, SiteStore, StoreError, if_available};
 use rmod::{Inside, OutlineItem};
 use rmod_api::paths;
 use semver::Version;
@@ -106,12 +106,12 @@ async fn search<A, S, P, B>(
     headers: HeaderMap,
 ) -> WebResult
 where
-    A: AccountDirectory + 'static,
+    A: Send + Sync + 'static,
     S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
-    let login = signed_in_login(&registry.accounts, &registry.site, &headers).await?;
+    let login = signed_in_login(&registry.site, &headers).await?;
     let query = params.q.trim().to_lowercase();
     let page_number = params.page.unwrap_or(1).max(1);
     let found = find(&registry.packages, &query, page_number).await?;
@@ -253,7 +253,7 @@ where
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
-    let login = signed_in_login(&registry.accounts, &registry.site, &headers).await?;
+    let login = signed_in_login(&registry.site, &headers).await?;
     let missing = |message: Html| Ok(not_found(&registry.web, login.as_deref(), message));
     // Names are checked before any lookup, like the API does.
     let mut versions = if rmod::is_valid_name(&name) {
@@ -286,11 +286,12 @@ where
     let (scope_name, alias) = rmod::split_scope(&name);
     let scope_name = scope_name.unwrap_or_default();
     let publisher = &shown.published_by;
-    let (scope, logins) = tokio::try_join!(
+    let (scope, logins) = tokio::join!(
         registry.accounts.scope(scope_name),
         registry.accounts.logins(std::slice::from_ref(publisher)),
-    )?;
-    let members = scope.map(|scope| scope.members).unwrap_or_default();
+    );
+    // The rest of the page needs no accounts.
+    let (scope, logins) = (if_available(scope)?, if_available(logins)?);
 
     let module = &shown.manifest.module;
     let shown_version = shown.version();
@@ -320,7 +321,10 @@ where
 
         h2 { "About this version" }
         table {
-            tr { th { "Published" } td { (date(shown.published_at)) " by " (public_login(logins.get(publisher))) } }
+            tr { th { "Published" } td {
+                (date(shown.published_at))
+                @if let Some(logins) = &logins { " by " (public_login(logins.get(publisher))) }
+            } }
             tr {
                 th { "Works with" }
                 td {
@@ -373,11 +377,15 @@ where
         }
 
         h2 { "Published by the members of " code { "@" (scope_name) } }
-        p {
-            @for (i, member) in members.iter().enumerate() {
-                @if i > 0 { ", " }
-                (public_login(member.login.as_ref()))
+        @if let Some(scope) = &scope {
+            p {
+                @for (i, member) in scope.iter().flat_map(|scope| &scope.members).enumerate() {
+                    @if i > 0 { ", " }
+                    (public_login(member.login.as_ref()))
+                }
             }
+        } @else {
+            p.muted { "Who they are cannot be shown right now." }
         }
         p { a href=(form_query(SEARCH_PATH, &[("q", &format!("@{scope_name}/"))])) { "Other mods in this scope" } }
     };

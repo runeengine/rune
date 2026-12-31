@@ -159,6 +159,7 @@ impl SiteStore for SurrealSiteStore {
         let row = SessionRow {
             hash: session.hash.to_string(),
             user: session.user.0,
+            login: session.login,
             created_at: to_datetime(session.created_at),
             expires_at: to_datetime(session.expires_at),
             provider,
@@ -181,7 +182,7 @@ impl SiteStore for SurrealSiteStore {
         let row: Option<SessionRow> = self
             .db
             .query(
-                "SELECT hash, user, created_at, expires_at, provider, provider_session
+                "SELECT hash, user, login, created_at, expires_at, provider, provider_session
                  FROM web_session WHERE hash = $hash AND expires_at > $now",
             )
             .bind(("hash", hash.to_string()))
@@ -273,6 +274,7 @@ impl SiteStore for SurrealSiteStore {
 struct SessionRow {
     hash: String,
     user: String,
+    login: String,
     created_at: Datetime,
     expires_at: Datetime,
     provider: Option<String>,
@@ -289,6 +291,7 @@ impl TryFrom<SessionRow> for Session {
                 .parse()
                 .map_err(|e: String| StoreError::Backend(e.into()))?,
             user: UserId(row.user),
+            login: row.login,
             created_at: from_datetime(&row.created_at),
             expires_at: from_datetime(&row.expires_at),
             provider_session: row

@@ -26,7 +26,7 @@ pub mod web;
 
 pub use accounts::{AccountDirectory, AccountStore, Identity, MemoryAccountStore, User, UserId};
 pub use auth::{Grant, Permission, RegistryKind, TokenHash, TokenSecret, random_secret};
-pub use scopes::{ReservedNames, Scope, ScopeAccess, ScopeMember, ScopeRole};
+pub use scopes::{ReservedNames, Scope, ScopeAccess, ScopeId, ScopeMember, ScopeRole};
 pub use site::{
     ApiToken, MemorySiteStore, NewToken, ProviderSession, Session, SiteStore, Ticket, TokenId,
     authenticate, issue_token,
@@ -42,6 +42,8 @@ use std::fmt;
 pub enum StoreError {
     /// The change conflicts with what is stored, such as a login or name already taken.
     Conflict(String),
+    /// What was asked cannot be reached for now, such as another server that keeps the accounts.
+    Unavailable(Box<dyn std::error::Error + Send + Sync>),
     /// The backend failed, such as a lost database connection.
     Backend(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -50,6 +52,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Conflict(message) => f.write_str(message),
+            Self::Unavailable(source) => write!(f, "store cannot be reached: {source}"),
             Self::Backend(source) => write!(f, "store failed: {source}"),
         }
     }
@@ -58,8 +61,20 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Backend(source) => Some(source.as_ref()),
+            Self::Unavailable(source) | Self::Backend(source) => Some(source.as_ref()),
             Self::Conflict(_) => None,
         }
+    }
+}
+
+/// `result`, with `None` in place of [`StoreError::Unavailable`]: for what can do without it.
+pub fn if_available<T>(result: Result<T, StoreError>) -> Result<Option<T>, StoreError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error @ StoreError::Unavailable(_)) => {
+            tracing::warn!("doing without: {error}");
+            Ok(None)
+        }
+        Err(error) => Err(error),
     }
 }

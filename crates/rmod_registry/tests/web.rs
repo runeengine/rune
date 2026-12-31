@@ -8,7 +8,8 @@ use jiff::Timestamp;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
 use registry_core::web::WebConfig;
 use registry_core::{
-    AccountStore, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore, UserId,
+    AccountDirectory, AccountStore, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore,
+    UserId,
 };
 use rmod::{Checksum, ContentHash};
 use rmod_registry::{MemoryPackageStore, PackageStore, Registry, VersionRecord, router};
@@ -62,21 +63,20 @@ async fn publish_with_schema(
         "[mod]\nname = \"{name}\"\nversion = \"{version}\"\n\
          description = \"The {name} <mod>\"\nentry = \"mod.wasm\"\n{extra}"
     );
+    let scope = registry.accounts.scope("alice").await.unwrap().unwrap().id;
+    let record = VersionRecord {
+        manifest: manifest_toml.parse().unwrap(),
+        manifest_toml,
+        checksum: Checksum::of(version.as_bytes()),
+        content_hash: ContentHash::of_files([("rmod.toml", version.as_bytes())]),
+        size: 2048,
+        yanked: false,
+        published_at: Timestamp::from_second(1_800_000_000).unwrap(),
+        published_by: UserId(alice.id.0),
+    };
     registry
         .packages
-        .publish(
-            VersionRecord {
-                manifest: manifest_toml.parse().unwrap(),
-                manifest_toml,
-                checksum: Checksum::of(version.as_bytes()),
-                content_hash: ContentHash::of_files([("rmod.toml", version.as_bytes())]),
-                size: 2048,
-                yanked: false,
-                published_at: Timestamp::from_second(1_800_000_000).unwrap(),
-                published_by: UserId(alice.id.0),
-            },
-            config_schema.map(str::to_owned),
-        )
+        .publish(record, config_schema.map(str::to_owned), &scope)
         .await
         .unwrap();
 }
@@ -153,9 +153,10 @@ async fn shows_a_mod() {
     )
     .await;
     publish(&registry, "@alice/physics", "1.1.0", "").await;
+    let scope = registry.accounts.scope("alice").await.unwrap().unwrap().id;
     registry
         .packages
-        .set_yanked("@alice/physics", &Version::new(1, 1, 0), true)
+        .set_yanked("@alice/physics", &Version::new(1, 1, 0), true, &scope)
         .await
         .unwrap();
 
