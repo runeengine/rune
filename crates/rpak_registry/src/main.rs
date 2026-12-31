@@ -7,13 +7,13 @@
 //! Every option can also be set by environment variable (`RPAK_REGISTRY_*`).
 
 use clap::{Args, Parser, Subcommand};
-use registry_core::ReservedNames;
 use registry_core::signin::WorkOsProvider;
 use registry_core::surreal::{
     COMPONENT, MIGRATIONS, SurrealAccountStore, SurrealSiteStore, connect, migrate,
 };
-use registry_core::web::WebConfig;
-use rpak_registry::{Registry, router};
+use registry_core::web::{AccountsServer, WebConfig};
+use registry_core::{AccountsClient, HttpTransport, ReservedNames};
+use rpak_registry::{Registry, router, router_with_accounts_server};
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -38,8 +38,43 @@ enum Command {
         #[arg(long, env = "RPAK_REGISTRY_LISTEN", default_value = "127.0.0.1:8081")]
         listen: SocketAddr,
         #[command(flatten)]
+        accounts: AccountsServerArgs,
+        #[command(flatten)]
         signin: SignInArgs,
     },
+}
+
+/// The accounts server that keeps the registry's accounts and scopes, if it does not do so itself.
+#[derive(Debug, Args)]
+struct AccountsServerArgs {
+    /// Address of the accounts server, such as `https://accounts.example.com`. People sign in there,
+    /// and so do not need the providers here
+    #[arg(
+        long,
+        env = "RPAK_REGISTRY_ACCOUNTS_SERVER",
+        value_name = "URL",
+        requires = "accounts_server_key",
+        conflicts_with_all = ["workos_client_id"]
+    )]
+    accounts_server: Option<String>,
+    /// Key that the accounts server knows this registry by. Pass it through the environment rather
+    /// than as an option
+    #[arg(
+        long,
+        env = "RPAK_REGISTRY_ACCOUNTS_SERVER_KEY",
+        value_name = "KEY",
+        hide_env_values = true,
+        requires = "accounts_server"
+    )]
+    accounts_server_key: Option<String>,
+    /// Name that the accounts server knows this registry by
+    #[arg(
+        long,
+        env = "RPAK_REGISTRY_ACCOUNTS_SERVER_SITE",
+        value_name = "NAME",
+        default_value = "rpak"
+    )]
+    accounts_server_site: String,
 }
 
 /// How people sign in from a browser. Pass secrets through the environment rather than as
@@ -195,7 +230,12 @@ fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
 }
 
 async fn run(cli: Cli) -> Result<(), BoxError> {
-    let Command::Serve { db, listen, signin } = cli.command;
+    let Command::Serve {
+        db,
+        listen,
+        accounts,
+        signin,
+    } = cli.command;
     // Before anything slow, so that a signal received while starting is not lost.
     let shutdown = shutdown_signal()?;
     let web = signin.web_config(listen);
@@ -207,18 +247,32 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
         "serving the rpak registry on http://{}",
         listener.local_addr()?
     );
-    if web.providers.is_empty() {
-        tracing::warn!("no identity provider: nobody can sign in");
+    let site = SurrealSiteStore::new(db.clone());
+    let reserved_names = ReservedNames::default();
+    let app = if let (Some(url), Some(key)) =
+        (accounts.accounts_server, accounts.accounts_server_key)
+    {
+        tracing::info!("the accounts are kept by {url}, where people sign in");
+        router_with_accounts_server(Arc::new(Registry {
+            accounts: AccountsClient::new(HttpTransport::new(&url), key),
+            site,
+            web: web.with_accounts_server(AccountsServer::new(url, accounts.accounts_server_site)),
+            reserved_names,
+        }))
     } else {
-        tracing::info!("signing in at {}/login", web.public_url);
-    }
-    let registry = Registry {
-        accounts: SurrealAccountStore::new(db.clone()),
-        site: SurrealSiteStore::new(db),
-        web,
-        reserved_names: ReservedNames::default(),
+        if web.providers.is_empty() {
+            tracing::warn!("no identity provider: nobody can sign in");
+        } else {
+            tracing::info!("signing in at {}/login", web.public_url);
+        }
+        router(Arc::new(Registry {
+            accounts: SurrealAccountStore::new(db),
+            site,
+            web,
+            reserved_names,
+        }))
     };
-    axum::serve(listener, router(Arc::new(registry)))
+    axum::serve(listener, app)
         .with_graceful_shutdown(async {
             shutdown.await;
             tracing::info!("stopping once the requests in progress are answered");

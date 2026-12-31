@@ -663,7 +663,7 @@ registries move at different speeds:
 | Runtime (the Rune version) | `runeengine`, `bevy_rune`, `runeengine_runtime` | Pinned by projects; changes slowly, per [Compatibility between releases](#compatibility-between-releases) |
 | Front | `runeengine_cli` | Auto-updated; released often |
 | rpak app | `runeengine_rpak_app` | Updated on players' machines, at the pace of the app |
-| Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
+| Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_accounts_server`, `runeengine_accounts_api`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
 | Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
 
 - Crates within a release share its version and move in lockstep.
@@ -872,15 +872,16 @@ procedure of its own: see [Publishing crates for the first time](releasing.md#pu
 
 The runtime, apps and servers say `publish = false` in their own manifest:
 `runeengine_runtime` (`rune-rt`), `runeengine_rpak_app`, `runeengine_rmod_registry`,
-`runeengine_rpak_registry` and `runeengine_scribe_cli`; and `runeengine_registry_core`, the
-library both registries share. Published, they could be installed with `cargo install`,
+`runeengine_rpak_registry`, `runeengine_accounts_server` and `runeengine_scribe_cli`; and
+`runeengine_registry_core` and `runeengine_accounts_api`, the libraries these servers share.
+Published, they could be installed with `cargo install`,
 and a `rune-rt` installed so is outside what the front manages and cannot be chosen by a
 project; registries are run from their own builds by self-hosters. `rmod_registry` has a
 library too, but only for `runeengine_rmod_registry_worker`, which runs it on Cloudflare
 Workers and is not published either, and for tests to start one; it is not meant to be built
-on by others. `registry_core` is built on by the registries alone, so published it
-would be a crate of the registries' release that nothing else on crates.io uses, with an
-API to keep under semver for no one. They still belong to a release, whose version they
+on by others. `registry_core` and `accounts_api` are built on by the servers alone, so
+published they would be crates of the registries' release that nothing else on crates.io uses,
+with an API to keep under semver for no one. They still belong to a release, whose version they
 take (the runtime's is the Rune version), so the
 [lockstep check](#keeping-releases-in-lockstep) covers them too.
 

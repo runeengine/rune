@@ -4,7 +4,8 @@ Shared building blocks for the [rpak](https://github.com/runeengine/rune/tree/ma
 servers.
 
 Each registry is self-contained, with its own database and storage, so that it can be hosted
-on its own. This crate holds what every registry needs, so that each server only adds what is
+on its own. Several can share the accounts and scopes of an
+[accounts server](https://github.com/runeengine/rune/tree/main/crates/accounts_server), which is built on this crate too. This crate holds what every registry needs, so that each server only adds what is
 specific to its package format.
 
 - **Accounts** (`accounts`): registries do not manage passwords. People sign in with an
@@ -22,7 +23,12 @@ specific to its package format.
   `WorkOsProvider` (WorkOS AuthKit), `GitHubProvider`
   (a GitHub OAuth app) and `OidcProvider` (any OpenID Connect provider, from its issuer URL).
 - **Pages** (`web`, feature `web`): an axum router for signing in, choosing a login the first
-  time, and creating and revoking API tokens. A registry implements `WebState` and merges it.
+  time, and creating and revoking API tokens. A registry implements `WebState`, `SignInPages` and
+  `TokenPages`, and merges it.
+- **Asking an accounts server** (`accounts_client`, feature `web`): `AccountsClient` is an
+  `AccountDirectory` that asks one, through an `AccountsTransport`: `HttpTransport` for its address.
+  A registry using it implements `SignInAtServer` instead of `SignInPages`, so that it has no way to
+  make accounts.
 - **API tokens** (`auth`): random tokens, shown once and stored only as their SHA-256. They start with
   the name of the registry they are for, `rmod_` or `rpak_`, and any other refuses them. A token's
   `Grant` has the registry, and limits it to some permissions (publish new packages, publish
@@ -70,6 +76,10 @@ made on the server (`token create`) need no provider at all.
 | `GET /account` | the account and its tokens |
 | `POST /account/tokens`, `/account/tokens/{id}/revoke` | creating (shown once) and revoking tokens |
 | `POST /logout` | signing out, then `/` |
+
+With an accounts server, `GET /login` goes there, and it sends the browser back to
+`/auth/accounts/callback` with a code. `/account` and `/logout` are the same, but signing out also
+ends the session at the accounts server.
 
 - Providers send the browser back to `<public URL>/auth/<provider>/callback`; register that
   URL with the provider.

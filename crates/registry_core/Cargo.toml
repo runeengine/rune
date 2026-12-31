@@ -16,6 +16,7 @@ release = "registries"
 name = "registry_core"
 
 [dependencies]
+accounts_api = { workspace = true, optional = true }
 axum = { workspace = true, optional = true, features = ["form", "query"] }
 base64 = { workspace = true, optional = true }
 getrandom.workspace = true
@@ -66,8 +67,8 @@ surrealdb-http = ["surrealdb", "dep:reqwest", "dep:serde_json", "dep:surrealdb-r
 signin = ["dep:base64", "dep:reqwest", "dep:serde_json", "dep:url"]
 # Signing in with WorkOS AuthKit.
 workos = ["signin", "reqwest/json"]
-# The sign-in and account pages, as an axum router.
-web = ["signin", "dep:axum", "dep:maud", "dep:tracing"]
+# The sign-in and account pages, as an axum router, and the client of an accounts server.
+web = ["signin", "dep:accounts_api", "dep:axum", "dep:maud", "dep:tracing"]
 
 [lints]
 workspace = true

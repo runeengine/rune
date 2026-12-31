@@ -32,9 +32,21 @@ there. People then sign in at `/login` and manage their account at `/account`; s
 [`registry_core`](https://github.com/runeengine/rune/tree/main/crates/registry_core) for the
 pages and how registries recognize the same person.
 
+Instead of keeping its own accounts, the registry can use those of an
+[accounts server](https://github.com/runeengine/rune/tree/main/crates/accounts_server), where people then
+sign in:
+
+| Option | Environment variable | |
+|---|---|---|
+| `--accounts-server` | `RPAK_REGISTRY_ACCOUNTS_SERVER` | Its address, such as `https://accounts.example.com` |
+| `--accounts-server-key` | `RPAK_REGISTRY_ACCOUNTS_SERVER_KEY` | The key it knows the registry by. Pass it through the environment |
+| `--accounts-server-site` | `RPAK_REGISTRY_ACCOUNTS_SERVER_SITE` | The name it knows the registry by, `rpak` by default |
+
+`--public-url` has to be the address that the accounts server has for the registry.
+
 ## Status
 
-- Implemented: signing in with WorkOS, and managing the account and its API tokens in the
+- Implemented: signing in with WorkOS or at an accounts server, and managing the account and its API tokens in the
   browser.
 - Not yet: publishing, searching and downloading rpaks, so API tokens have no use yet; signing
   in with GitHub or another OpenID Connect provider; making tokens on the server.

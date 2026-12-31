@@ -1,6 +1,6 @@
 # One set of accounts for the official services
 
-Status: decided; steps 1 to 3 of the [order of work](#order-of-work) are done. The official rmod
+Status: decided; steps 1 to 4 of the [order of work](#order-of-work) are done. The official rmod
 and rpak registries, and services added later, share accounts, logins and scopes by asking an
 accounts server, which alone has them in its database. Someone who hosts a registry can still run it
 as one server with one database.
@@ -52,7 +52,7 @@ people who have the same login, and published mods cannot be renamed.
 
 ### `AccountStore` is split
 
-Implemented, but for asking the accounts server. `AccountStore` had accounts, scopes, tokens and
+Implemented. `AccountStore` had accounts, scopes, tokens and
 sessions in one trait. Asking another server for all of it would send every token and session there,
 and let each registry sign in as anyone. It is now three:
 
@@ -132,6 +132,8 @@ Sites have different hosts and share no cookie. The accounts server hands each o
    to server, and starts its own session.
 
 - Signing in to a second site asks nothing, while the session at the accounts server lasts.
+- The site gets a secret with the login, which it sends the browser back with to sign out. Nobody
+  else has it, so that no other site can sign someone out with a link.
 - The site keeps the login in its session, only to show it. Pages of signed-in people need no request
   for it.
 - Signing out ends the session of the site, that of the accounts server and that of WorkOS. Other
@@ -166,8 +168,8 @@ Registries wait for it a short time only, so that a server that hangs is like on
 | Listing and revoking tokens | Work, for those signed in |
 | Publishing, yanking, signing in, managing scopes | Refused with 503 |
 
-Registries do so already: a store answers `StoreError::Unavailable`, which the client of the accounts
-server is to give, and the publisher is optional in the API's details of a mod.
+Registries do so already: the client of the accounts server answers `StoreError::Unavailable` after
+5 seconds, and the publisher is optional in the API's details of a mod.
 
 This is about the accounts server and its database only. While all databases are in one SurrealDB
 instance, an outage of that instance stops everything. They can be given an instance each later, by
@@ -198,9 +200,9 @@ The accounts server is at `accounts.runeengine.org`.
 - The namespace is set with `RMOD_REGISTRY_DB_NAMESPACE` and its like. The default stays `registry`;
   `rune` is only in the configuration of the official servers. The accounts server gets such a setting
   too.
-- Reserved names now have `rune`, `runeengine` and other names of this project by default. The default
-  keeps only general ones, such as `admin` and `official`, and the official accounts server is given
-  the rest. Without that setting anyone could take `@rune`, so checking it is part of deploying.
+- Reserved names had `rune`, `runeengine` and other names of this project by default. The default now
+  has only general ones, such as `admin` and `official`, and the official servers are given the
+  rest. Without that setting anyone could take `@rune`, so checking it is part of deploying.
 - Reserved names move to the accounts server, and there is one list for all services.
 
 ## Hosting a registry
@@ -232,7 +234,7 @@ Each is a pull request:
 2. Split `AccountStore`, with few, larger questions. Nothing works differently. Done.
 3. Give scopes an internal id, and have the registry work without the accounts it asks for. Done.
 4. The accounts server: its API, the client for registries, and signing in with a code. Reserved names
-   move here.
+   move here. Done, but for its Worker and the binding, which are step 6.
 5. Manage scopes there, with `scribe scope`.
 6. Its Worker, the move of rmod.io, and instructions for both.
 7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it.
