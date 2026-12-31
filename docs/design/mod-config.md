@@ -1,13 +1,9 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented are steps 1 to 7 of [the steps](#steps): mods have schemas, the
-configs of projects are checked by them, and mods get them, can use the assets they name, and configure the mods
-they depend on. Decided are that a mod takes
-one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
-only, that a mod passes values on to the mods it depends on without the project seeing those, and
-that only one may write each item of a config. The rest is a proposal. What is implemented,
-and has to be followed today, is in the specifications of [rmods](../../spec/rmod.md) and
-[rpaks](../../spec/rpak.md). This is why it is so, and what is to come.
+Status: draft design. Implemented, but for what [the steps](#steps) say is left, and for
+[placing and connecting](#later-placing-and-connecting), which are only sketched. What has to be followed is
+in the specifications of [rmods](../../spec/rmod.md) and [rpaks](../../spec/rpak.md) alone. This is why it is
+so, and what is to come.
 
 What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, [how a
 config gets to a mod](#passing-them-to-the-mod) and [how it uses an asset](#using-it) have been run.
@@ -31,7 +27,7 @@ in its code, so changing either took Rust and a build. What was missing:
 | 3 | A mod cannot use an asset the project chose | [Assets](#assets) |
 | 4 | Mods cannot be placed in a scene or connected without code | [Later](#later-placing-and-connecting) |
 
-This proposes 1 to 3. 4 is only sketched, so that 1 to 3 do not get in its way.
+This is about 1 to 3. 4 is only sketched, so that 1 to 3 do not get in its way.
 
 ## In short
 
@@ -101,7 +97,9 @@ be allowed later:
 - **Keywords that a runtime has reserved are refused until they mean something.** Otherwise mods
   published before could have one with a mistake in it. The format of rmods knows no runtime, so `rmod`
   is given them: by the tools of Rune, that they start with `x-rune-`, and that
-  [`x-rune-asset`](#assets) is the only one there is. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
+  [`x-rune-asset`](#assets) is the only one there is. Those of other runtimes, `x-<name>-...`, are left alone, as
+  `[runtime.<name>]` is. What starts with `x-rmod-` is of the format itself, which has
+  [one so far](#items-that-only-the-project-decides).
 
 ### Written from code
 
@@ -141,7 +139,7 @@ An rmod held exactly `rmod.toml` and the entry before, and this adds the schema:
   already.
 - In an rpak it is in `mods/<alias>/`, as in the mod's directory, so a project can still be checked
   offline.
-- The registry shows a mod's config on its page without running it. It keeps the schema next to the
+- The registry shows what a mod's config can have on its page, without running the mod. It keeps the schema next to the
   manifest, so as not to unpack an archive for each page.
 
 ### Versions of a mod
@@ -157,7 +155,7 @@ The schema is part of a mod's interface. By semantic versioning:
   [write that item](#one-writer-for-each-item) already. No longer passing one is not.
 
 Whether one schema allows all that another did cannot be decided in general, so no tool can promise
-it. `scribe publish` could warn of the simple cases.
+it. `scribe publish` could warn of the simple cases, but does not yet.
 
 ## The config files
 
@@ -203,7 +201,7 @@ it depends on:
 schema = "config.schema.json"          # has `path_limit` and `smooth`
 
 [dependencies]
-ui = "@bob/ui@1.0"                     # nothing to pass: as today
+ui = "@bob/ui@1.0"                     # nothing to pass
 
 [dependencies.pathfinding]
 package = "@bob/pathfinding"
@@ -377,8 +375,8 @@ error: config/pathfinding.toml: `max_paths` is already written by `@alice/enemie
 - **Equal values are no exception.** They may be equal by chance, and an update of either mod would
   then break a project that worked.
 - **It can be told from the manifests alone**, whatever the values are, since an item in `bind` counts
-  as written even if nobody gave it a value. So it shows as soon as the mods are known: when one is
-  added, and on the registry.
+  as written even if nobody gave it a value. So `scribe install` says so as soon as the mods are known. A
+  registry could too, before one is added, but does not yet.
 - **It can be relaxed later, not tightened.** To allow equal values one day breaks nothing.
 - **Tables are not items, what is in them is.** Two mods can each write a value in the same table. A
   list is one item. What `bind` names is written whole, with all below it, since what will be in it is
@@ -516,14 +514,14 @@ What becomes of dates, and of numbers that JSON does not have, is in the
 
 | Where | What it checks |
 |---|---|
-| `scribe publish`, the registry | The schema itself: that it is valid, and has no `$ref` to elsewhere |
+| `scribe publish`, the registry | The schema itself, by [all that is specified](../../spec/rmod.md#config-schemas) |
 | The same, for `bind` | That it is [written as it should be](#mods-that-mods-depend-on), and that the mod's own schema has what it names, as far as can be told |
 | `scribe publish` | That the [two schemas of a `bind`](#when-the-two-schemas-differ) fit, in simple cases |
-| Whatever changes the mods of a project | That no [item has two writers](#one-writer-for-each-item) among them |
+| `scribe install`, `rune run` and `rune pack` | That no [item has two writers](#one-writer-for-each-item) among them |
 | `scribe publish`, `scribe install`, `rune run` and `rune pack` | That mods leave to the project [what only that decides](#items-that-only-the-project-decides). When publishing, only for direct dependencies |
 | `rune run` | That again, and the project's configs, before a runtime starts |
 | `rune pack` | The same, and that the assets are in the package |
-| An editor | Each value, as it is typed |
+| A text editor | The project's own values, [as they are typed](#writing-one) |
 
 A file for an alias that is not in `[mods]`, or for a mod that takes no config, is an error too:
 most likely its name is mistyped. So is anything else in `config/`, such as `spinner.yaml`, but for what
@@ -549,13 +547,13 @@ their `pattern`s take need limits, as unpacking archives has.
 - **A start**: `rune config new <alias>` writes a mod's file with every value of its schema, its description
   and default as comments. It leaves all of them out, as a default that is written down no longer changes with
   the mod.
-- **A form**: an editor for people who do not write text makes a field for each value of the common
+- **A form**, which is not there yet: an editor for people who do not write text makes a field for each value of the common
   kinds, and shows the rest as text. JSON Schema can say more than any form can show, so authors who
   want a good form have to keep to the simple parts.
 
 ### Editing `rmod.toml`
 
-`rmod.toml` is to get a JSON Schema of its own, and a language server. The schema can say that an item
+This is not there yet. `rmod.toml` is to get a JSON Schema of its own, and a language server. The schema can say that an item
 in `bind` is `true` or a string, but not that the string differs from its key, nor that the mod's
 config has such an item. So **scribe does the checking, and the language server uses the same code**.
 It can also show what a `true` stands for, and offer to put `true` for a name that is the same.
@@ -685,7 +683,7 @@ component(SPRITE, json!({ "image": { "Path": config.background } }))
   dependencies that are tables. This is good: they would run it without its config.
 - **rpaks with `config/` are refused by them too**, as any file they do not expect.
 - **Runtimes from before this refuse the new list of mods.** Until 1.0 the contract may change in this
-  way. The front should write the new fields only for mods with a schema, so that other projects
+  way. The front writes the new fields only for mods with a schema, so that other projects
   still run.
 - **It should be settled before a public registry opens.** Published versions are never replaced, and
   the schema is in the content hash, so one in an old form stays for good.
@@ -749,6 +747,7 @@ Each is of use without the next.
 8. **For people** (done): [completion and a file to start from](#writing-one),
    [schemas from Rust structs](#written-from-code), and the config on the registry's pages. Not yet: a form, and
    [help with `rmod.toml`](#editing-rmodtoml).
+9. **Items for the project alone** (done): [`x-rmod-project-only`](#items-that-only-the-project-decides).
 
 Placing and connecting get a design of their own after that.
 

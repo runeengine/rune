@@ -14,7 +14,7 @@ into each project (like Cargo's registry cache rather than `node_modules`):
 
 ```text
 ~/.rune/                          # or $RUNE_HOME
-├── mods/<name>/<version>/<id>/   # rmod.toml, its entry component and .rune-store.toml;
+├── mods/<name>/<version>/<id>/   # rmod.toml, the files it names and .rune-store.toml;
 │                                 # never modified in place
 ├── toolchains/                   # Rune runtimes, managed by `rune toolchain`
 └── credentials.toml              # API tokens saved by `scribe login`, by registry URL
@@ -39,11 +39,13 @@ touches the network, so the runtime can use it.
 `install` makes sure the store holds every mod `rune.toml` declares by version, and
 [all that mods depend on](#what-mods-depend-on), then writes
 `rune.lock` (see [`rpak_manifest`](https://github.com/runeengine/rune/tree/main/crates/rpak_manifest)), which pins each one by version, source
-and content hash. For each mod:
+and content hash.
 
 Only versions that work with the project are picked: those whose `compat.rune` contains
 every Rune version the project's own allows (a project without one allows every
 version, so only mods without `compat.rune` fit it). Mods without `compat.rune` always fit.
+
+For each mod:
 
 1. If `rune.lock` pins a version that still matches `rune.toml` and works with the project,
    exactly that mod is used. One that no longer works, after the project's `rune` changed,
@@ -79,6 +81,12 @@ which mods. Those that nothing needs any more are left out of `rune.lock`.
 
 A mod given by `path` is the one that others depend on by its name, whatever its version.
 A mod whose archive has other dependencies than the registry's index says is refused.
+
+The command `scribe install` then checks that the mods can be used together, whatever the project configures. It
+fails if two [write the same item](https://github.com/runeengine/rune/blob/main/spec/rpak.md#what-mods-write-in-configs) of
+a config, or one writes what
+[only the project decides](https://github.com/runeengine/rune/blob/main/spec/rmod.md#items-that-only-the-project-decides).
+`rune.lock` is written before that.
 
 Commit `rune.lock` with the project, so that every machine gets the same mods. To move to a
 newer version, change the requirement in `rune.toml` (or remove the mod from `rune.lock`).
@@ -152,7 +160,7 @@ its admin. Its members publish and yank its mods, and its admins also add and re
 
 ## Status
 
-- Implemented: the mod store, keeping mods apart by source and checksum, offline
+- Implemented: the mod store, keeping mods apart by content hash, offline
   resolution, downloading missing mods from a registry (`install --registry`, or
   `RUNE_REGISTRY`), `rune.lock`, and every command above.
 - Not yet: `update` (moving locked mods to newer versions), `--locked` (failing instead of

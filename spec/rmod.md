@@ -76,7 +76,7 @@ See [runtimes](#runtimes).
 
 ### `[config]`
 
-Says that the mod takes a config from the project it is in. `schema`, which is required, is the
+Says that the mod takes a config, which the project it is in and mods that depend on it write. `schema`, which is required, is the
 [path](#paths) of its [JSON Schema](#config-schemas).
 
 ### `[dependencies]`
@@ -89,7 +89,6 @@ will do:
 |---|---|
 | `alias = "@scope/name@<requirement>"` | `@scope/name` |
 | `name = "<requirement>"` | The one whose own name is `name`, without a scope |
-
 | `alias = { package = "<name>", version = "<requirement>" }` | The one of that name, or `alias` without `package` |
 
 The requirement must not be left out. The same mod must not be named twice.
@@ -98,7 +97,7 @@ A project that has this mod has those too, [without naming them](rpak.md#what-mo
 
 #### What a mod writes in their configs
 
-As a table, a dependency may have two more. They are for the [config](rpak.md#configs) of that mod, which must
+As a table, a dependency may have two more keys. They are for the [config](rpak.md#configs) of that mod, which must
 take one.
 
 **`config`** has values that this mod decides, written as in a config file.
@@ -248,7 +247,7 @@ have a `$ref` next to it.
 What checks a config by its schema must check this too, and so should what publishes a mod, for its direct
 dependencies, and what picks the mods of a project.
 
-All other keywords that start with `x-rmod-` are reserved, and must be refused. No runtime can be called `rmod`.
+All other keywords that start with `x-rmod-` are reserved, and must be refused.
 
 To add the keyword to an item is a breaking change of a mod.
 

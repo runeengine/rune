@@ -17,7 +17,7 @@ It has [these tables](../../spec/rmod.md#the-manifest), told apart by who reads 
 | `[mod]` | What the mod is | Everything |
 | `[compat]` | The runtimes, and versions of them, it works with | Everything |
 | `[config]` | The [schema of its config](mod-config.md) | Everything |
-| `[dependencies]` | The mods it uses | Everything |
+| `[dependencies]` | The mods it uses, and what it writes in [their configs](mod-config.md#mods-that-mods-depend-on) | Everything |
 | `[runtime.<name>]` | Settings for one runtime | That runtime |
 
 ## `[compat]`
@@ -43,9 +43,21 @@ written out: `"0.3"` is `"^0.3"` there.
 
 The name is the one in `[compat]`. Why there is such a table is told for [rpaks](rpak-format.md#runtimename).
 
+## Keywords in schemas of configs
+
+A schema can have keywords that JSON Schema does not know, told apart by what they start with:
+
+| | Of | Known by |
+|---|---|---|
+| `x-rmod-` | The format, such as [`x-rmod-project-only`](mod-config.md#items-that-only-the-project-decides) | Everything that checks schemas |
+| `x-<name>-` | One runtime, such as `x-rune-asset` of Rune | That runtime, whose tools [give them](rpak-format.md#what-the-crates-know-of-runtimes) to `rmod` |
+
+What means the same for every runtime is of the format. What does not, such as which files are images, is of a
+runtime.
+
 ## What this does not make neutral
 
 - **The entry**: a component imports the host API of the runtimes it is for. `[compat]` says which these
   are, and nothing checks that yet.
-- **Names a registry reserves by default**: `rune` and others of the project that makes it. They are
-  a setting of each registry, not part of the format.
+- **The registry**: it checks schemas by the keywords of Rune. The names it always reserves are only those of
+  the formats, such as `rmod`, and [others are a setting](registries.md#reserved-names).
