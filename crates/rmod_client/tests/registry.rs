@@ -1,8 +1,8 @@
 //! The client against a real registry server, over HTTP on a local port.
 
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore,
-    RegistryKind, issue_token,
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore, TokenKind,
+    issue_token,
 };
 use rmod::{Checksum, Package};
 use rmod_api::{ErrorCode, Role, SearchQuery};
@@ -11,9 +11,9 @@ use rmod_registry::{MemoryPackageStore, Registry, router};
 use semver::Version;
 use std::sync::Arc;
 
-/// Starts a registry with in-memory stores on its own thread. Returns its URL and a token
-/// of `alice` with every permission. There is also an account `bob`.
-fn start_registry() -> (String, String) {
+/// Starts a registry with in-memory stores on its own thread. Returns its URL and, of `alice`, a
+/// token for the registry and one to manage scopes. There is also an account `bob`.
+fn start_registry() -> (String, [String; 2]) {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -34,19 +34,18 @@ fn start_registry() -> (String, String) {
             };
             let user = sign_in("alice").await.unwrap();
             sign_in("bob").await.unwrap();
-            let (_, secret) = issue_token(
-                &registry.site,
-                &user.id,
-                "test".into(),
-                Grant::full(RegistryKind::Rmod),
-                now,
-                None,
-            )
-            .await
-            .unwrap();
+            let token = async |kind| {
+                let grant = Grant::full(kind);
+                let issued = issue_token(&registry.site, &user.id, "test".into(), grant, now, None);
+                issued.await.unwrap().1.as_str().to_owned()
+            };
+            let tokens = [
+                token(TokenKind::Rmod).await,
+                token(TokenKind::Account).await,
+            ];
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
-            sender.send((url, secret.as_str().to_owned())).unwrap();
+            sender.send((url, tokens)).unwrap();
             axum::serve(listener, router(Arc::new(registry)))
                 .await
                 .unwrap();
@@ -65,8 +64,10 @@ fn archive(name: &str, version: &str) -> Vec<u8> {
 
 #[test]
 fn publish_then_fetch() {
-    let (url, token) = start_registry();
+    let (url, [token, account_token]) = start_registry();
     let client = Client::new(format!("{url}/")).with_token(token);
+    assert_eq!(client.accounts_url().unwrap(), url);
+    let scopes = Client::new(&url).with_token(account_token);
 
     assert_eq!(client.index("@alice/physics").unwrap(), None);
     assert_eq!(client.details("@alice/physics").unwrap(), None);
@@ -74,7 +75,9 @@ fn publish_then_fetch() {
     let archive = archive("@alice/physics", "1.2.0");
     let err = client.publish(&archive).unwrap_err();
     assert_eq!(err.code(), Some(ErrorCode::NotFound), "{err}");
-    client.create_scope("alice").unwrap();
+    let err = client.create_scope("alice").unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::Unauthorized), "{err}");
+    scopes.create_scope("alice").unwrap();
     let published = client.publish(&archive).unwrap();
     assert_eq!(published.checksum, Checksum::of(&archive));
 
@@ -115,9 +118,10 @@ fn publish_then_fetch() {
 
 #[test]
 fn search() {
-    let (url, token) = start_registry();
-    let client = Client::new(url).with_token(token);
-    client.create_scope("alice").unwrap();
+    let (url, [token, account_token]) = start_registry();
+    let client = Client::new(&url).with_token(token);
+    let scopes = Client::new(url).with_token(account_token);
+    scopes.create_scope("alice").unwrap();
     client.publish(&archive("@alice/my_ui", "1.0.0")).unwrap();
     client.publish(&archive("@alice/physics", "1.2.0")).unwrap();
 
@@ -143,7 +147,7 @@ fn search() {
 
 #[test]
 fn scopes() {
-    let (url, token) = start_registry();
+    let (url, [_, token]) = start_registry();
     let client = Client::new(url).with_token(token);
     assert_eq!(client.scope("acme").unwrap(), None);
     client.create_scope("acme").unwrap();
@@ -198,6 +202,44 @@ fn changes_need_a_token() {
     }
     let err = anonymous.scope("@alice").unwrap_err();
     assert!(matches!(err, Error::InvalidScope(_)), "{err}");
+}
+
+/// Answers every request with `status` and `body`, for `requests` requests.
+fn answering(status: u16, body: &'static str, requests: usize) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for _ in 0..requests {
+            let mut stream = listener.accept().unwrap().0;
+            let _ = stream.read(&mut [0; 4096]);
+            let length = body.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Status\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            );
+        }
+    });
+    url
+}
+
+#[test]
+fn accounts_servers() {
+    let accounts_url = |status, body| {
+        let url = answering(status, body, 1);
+        (Client::new(&url).accounts_url(), url)
+    };
+    // One from before registries said so keeps its own.
+    let (found, url) = accounts_url(404, "");
+    assert_eq!(found.unwrap(), url);
+    let (found, url) = accounts_url(200, "{}");
+    assert_eq!(found.unwrap(), url);
+    let (found, _) = accounts_url(200, r#"{"accounts_server":"https://accounts.test/"}"#);
+    assert_eq!(found.unwrap(), "https://accounts.test");
+    let (found, _) = accounts_url(200, r#"{"accounts_server":"ftp://accounts.test"}"#);
+    assert!(matches!(found, Err(Error::InvalidResponse { .. })));
+    let (found, _) = accounts_url(503, "");
+    assert!(matches!(found, Err(Error::Api { status: 503, .. })));
 }
 
 #[test]

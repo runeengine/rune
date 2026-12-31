@@ -46,7 +46,7 @@ sign in:
 
 ## Status
 
-- Implemented: signing in with WorkOS or at an accounts server, and managing the account and its API tokens in the
-  browser.
+- Implemented: signing in with WorkOS or at an accounts server, and managing the account, its API
+  tokens and scopes in the browser.
 - Not yet: publishing, searching and downloading rpaks, so API tokens have no use yet; signing
   in with GitHub or another OpenID Connect provider; making tokens on the server.

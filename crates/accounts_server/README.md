@@ -7,12 +7,13 @@ accounts unless told of an accounts server. Why it is this way is in the
 [design](https://github.com/runeengine/rune/blob/main/docs/design/shared-accounts.md).
 
 - People sign in here with an identity provider, and choose a login the first time.
+- They manage scopes here, in the browser or with `scribe scope`.
 - Sites send them here to sign in, and get a one-time code for who they are.
 - Registries ask it for logins, scopes and who may publish in them, with the API in
   [`accounts_api`](https://github.com/runeengine/rune/tree/main/crates/accounts_api). They cannot
   change anything.
 
-The pages to sign in, the identity providers and the database come from
+The pages to sign in and to manage scopes, the identity providers and the database come from
 [`registry_core`](https://github.com/runeengine/rune/tree/main/crates/registry_core).
 
 ## Running
@@ -75,12 +76,19 @@ sign-out URI. Nothing of the sites is registered there.
 - Signing out needs a secret that the site got with the code, so that no other site can do it. Other
   sites stay signed in.
 
+## Managing scopes
+
+At `/scopes` in the browser, or with `scribe scope`, which needs a token made at `/account`. These
+tokens start with `account_` and can do nothing else, and the tokens of registries cannot manage
+scopes: a change to one counts in every registry. The API is that of the scopes in
+[`rmod_api`](https://github.com/runeengine/rune/tree/main/crates/rmod_api). `scribe` is only told of the
+registry, which says where this server is.
+
 ## Testing
 
 `tests/sites.rs` has a browser go between this server and two registries, in one process.
 
 ## Status
 
-- Implemented: signing in to sites, and the API for registries.
-- Not yet: managing scopes, which can so far only be made in registries that keep their own; a build
-  for Cloudflare Workers.
+- Implemented: signing in to sites, the API for registries, and managing scopes.
+- Not yet: a build for Cloudflare Workers.

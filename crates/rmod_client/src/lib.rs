@@ -17,8 +17,8 @@
 
 use rmod::Checksum;
 use rmod_api::{
-    ErrorBody, ErrorCode, Members, ModDetails, ModIndex, NewMembers, Published, Role, ScopeDetails,
-    SearchQuery, SearchResults, Success, User, paths,
+    ErrorBody, ErrorCode, Members, ModDetails, ModIndex, NewMembers, Published, RegistryInfo, Role,
+    ScopeDetails, SearchQuery, SearchResults, Success, User, paths,
 };
 use semver::Version;
 use serde::Serialize;
@@ -143,15 +143,44 @@ impl Client {
         self.put_empty(&paths::unyank(name, version))
     }
 
+    /// What to know of the registry.
+    pub fn info(&self) -> Result<RegistryInfo, Error> {
+        match self.get_json(&paths::info()) {
+            // A registry from before there was anything to know.
+            Err(Error::Api { status: 404, .. }) => Ok(RegistryInfo::default()),
+            result => result,
+        }
+    }
+
+    /// Address of the server that keeps the accounts and scopes of the registry, which may be the
+    /// registry itself. Scopes are changed with a client for it, and a token made there.
+    pub fn accounts_url(&self) -> Result<String, Error> {
+        let Some(server) = self.info()?.accounts_server else {
+            return Ok(self.base_url.clone());
+        };
+        // A token is to be sent there: no less safely than to the registry.
+        let safe = server.starts_with("https://")
+            || (server.starts_with("http://") && self.base_url.starts_with("http://"));
+        if safe && !server.contains(|c: char| c.is_control() || c.is_whitespace()) {
+            Ok(server.trim_end_matches('/').to_owned())
+        } else {
+            Err(Error::InvalidResponse {
+                url: self.url(&paths::info()),
+                message: format!("{server:?} is not the address of an accounts server"),
+            })
+        }
+    }
+
     /// Creates the scope `scope`, without its `@`, with the token's account as its admin. Needs a
-    /// token.
+    /// token to manage scopes, at the [server that keeps them](Self::accounts_url).
     pub fn create_scope(&self, scope: &str) -> Result<(), Error> {
         check_scope(scope)?;
         self.put_empty(&paths::scope(scope))
     }
 
     /// Adds the accounts with `logins` to `scope`, without its `@`. Those who are in it already
-    /// become admins if that is the `role`, and keep theirs otherwise. Needs a token.
+    /// become admins if that is the `role`, and keep theirs otherwise. Needs a token like
+    /// [`create_scope`](Self::create_scope).
     pub fn add_members(&self, scope: &str, logins: &[&str], role: Role) -> Result<(), Error> {
         check_scope(scope)?;
         let url = self.url(&paths::scope_members(scope));
@@ -163,7 +192,8 @@ impl Client {
     }
 
     /// Removes the accounts with `logins` from `scope`, without its `@`, ignoring those who are
-    /// not in it. The registry refuses to remove the last admin. Needs a token.
+    /// not in it. The last admin is not removed. Needs a token like
+    /// [`create_scope`](Self::create_scope).
     pub fn remove_members(&self, scope: &str, logins: &[&str]) -> Result<(), Error> {
         check_scope(scope)?;
         let url = self.url(&paths::scope_members(scope));

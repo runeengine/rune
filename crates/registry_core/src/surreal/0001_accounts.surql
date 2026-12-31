@@ -20,8 +20,8 @@ DEFINE FIELD uid ON api_token TYPE string;
 DEFINE FIELD user ON api_token TYPE string;
 DEFINE FIELD name ON api_token TYPE string;
 DEFINE FIELD hash ON api_token TYPE string;
--- The one it is for, `rmod` or `rpak`: registries may share this database.
-DEFINE FIELD registry ON api_token TYPE string;
+-- What it is for: `account`, `rmod` or `rpak`.
+DEFINE FIELD kind ON api_token TYPE string;
 DEFINE FIELD permissions ON api_token TYPE array<string>;
 DEFINE FIELD packages ON api_token TYPE option<array<string>>;
 DEFINE FIELD created_at ON api_token TYPE datetime;
@@ -47,6 +47,7 @@ DEFINE FIELD admins ON package_scope TYPE array<string>;
 DEFINE FIELD created_at ON package_scope TYPE datetime;
 DEFINE INDEX package_scope_uid ON package_scope FIELDS uid UNIQUE;
 DEFINE INDEX package_scope_name ON package_scope FIELDS name UNIQUE;
+DEFINE INDEX package_scope_members ON package_scope FIELDS members;
 
 -- Browser sessions, stored as the SHA-256 of their cookie. `login` is the user's, to show it
 -- without asking whoever keeps the accounts. `provider` and `provider_session`

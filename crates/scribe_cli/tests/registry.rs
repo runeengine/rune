@@ -1,50 +1,111 @@
 //! The commands that talk to a registry, against a real server on a local port.
 
+use accounts_server::{AccountsServer, Sites};
+use axum::Router;
+use jiff::Timestamp;
+use registry_core::web::{AccountsServer as AtServer, WebConfig};
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore,
-    RegistryKind, issue_token,
+    AccountStore, AccountsClient, Grant, HttpTransport, Identity, MemoryAccountStore,
+    MemoryBlobStore, MemorySiteStore, ReservedNames, TokenKind, UserId, issue_token,
 };
-use rmod_registry::{MemoryPackageStore, Registry, router};
+use rmod_registry::{MemoryPackageStore, Registry, router, router_with_accounts_server};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-/// Starts a registry with in-memory stores and the accounts `alice` and `bob` on its own
-/// thread. Returns its URL and a token with every permission for each.
-fn start_registry() -> (String, [String; 2]) {
+/// The tokens of a person: one for the registry, and one to manage scopes.
+struct Tokens {
+    registry: String,
+    scopes: String,
+}
+
+/// Starts a server on its own thread. `serve` is told its address, and gives its routes and what
+/// to return from here besides that address.
+fn start<T: Send + 'static>(
+    serve: impl AsyncFnOnce(&str) -> (Router, T) + Send + 'static,
+) -> (String, T) {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async move {
-            let registry = Registry::new(
-                MemoryAccountStore::new(),
-                MemorySiteStore::new(),
-                MemoryPackageStore::new(),
-                MemoryBlobStore::new(),
-            );
-            let accounts = &registry.accounts;
-            let now = jiff::Timestamp::now();
-            let token = async |login: &str| {
-                let identity = Identity {
-                    provider: "test".into(),
-                    subject: login.into(),
-                };
-                let user = accounts.sign_in(identity, login.into(), now).await.unwrap();
-                let grant = Grant::full(RegistryKind::Rmod);
-                let issued = issue_token(&registry.site, &user.id, "test".into(), grant, now, None);
-                issued.await.unwrap().1.as_str().to_owned()
-            };
-            let tokens = [token("alice").await, token("bob").await];
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
-            sender.send((url, tokens)).unwrap();
-            axum::serve(listener, router(Arc::new(registry)))
-                .await
-                .unwrap();
+            let (app, more) = serve(&url).await;
+            sender.send((url, more)).unwrap();
+            axum::serve(listener, app).await.unwrap();
         });
     });
     receiver.recv().unwrap()
+}
+
+async fn sign_up(accounts: &MemoryAccountStore, login: &str) -> UserId {
+    let identity = Identity {
+        provider: "test".into(),
+        subject: login.into(),
+    };
+    let user = accounts.sign_in(identity, login.into(), Timestamp::now());
+    user.await.unwrap().id
+}
+
+async fn token(site: &MemorySiteStore, user: &UserId, kind: TokenKind) -> String {
+    let now = Timestamp::now();
+    let issued = issue_token(site, user, "test".into(), Grant::full(kind), now, None);
+    issued.await.unwrap().1.as_str().to_owned()
+}
+
+/// Starts a registry with in-memory stores that keeps its own accounts, `alice` and `bob`. Returns
+/// its URL and the tokens of each.
+fn start_registry() -> (String, [Tokens; 2]) {
+    start(async |_| {
+        let registry = Registry::new(
+            MemoryAccountStore::new(),
+            MemorySiteStore::new(),
+            MemoryPackageStore::new(),
+            MemoryBlobStore::new(),
+        );
+        let tokens = async |login: &str| {
+            let user = sign_up(&registry.accounts, login).await;
+            Tokens {
+                registry: token(&registry.site, &user, TokenKind::Rmod).await,
+                scopes: token(&registry.site, &user, TokenKind::Account).await,
+            }
+        };
+        let tokens = [tokens("alice").await, tokens("bob").await];
+        (router(Arc::new(registry)), tokens)
+    })
+}
+
+/// Starts an accounts server with the account `alice`, and a registry that leaves its accounts to
+/// it. Returns the URLs of the registry and of the accounts server, and the tokens of `alice`.
+fn start_with_accounts_server() -> (String, String, Tokens) {
+    const KEY: &str = "the-key-of-the-mods-which-is-long";
+    let (accounts_url, (alice, scopes)) = start(async |url: &str| {
+        let server = AccountsServer {
+            accounts: MemoryAccountStore::new(),
+            site: MemorySiteStore::new(),
+            web: WebConfig::new(url, "accounts"),
+            reserved_names: ReservedNames::default(),
+            sites: Sites::parse("mods=http://localhost", &format!("mods={KEY}")).unwrap(),
+        };
+        let alice = sign_up(&server.accounts, "alice").await;
+        let scopes = token(&server.site, &alice, TokenKind::Account).await;
+        (accounts_server::router(Arc::new(server)), (alice, scopes))
+    });
+    let at = accounts_url.clone();
+    let (url, registry) = start(async move |url: &str| {
+        let mut registry = Registry::new(
+            AccountsClient::new(HttpTransport::new(&at), KEY),
+            MemorySiteStore::new(),
+            MemoryPackageStore::new(),
+            MemoryBlobStore::new(),
+        );
+        registry.web =
+            WebConfig::new(url, "mods").with_accounts_server(AtServer::new(at.clone(), "mods"));
+        let token = token(&registry.site, &alice, TokenKind::Rmod).await;
+        (router_with_accounts_server(Arc::new(registry)), token)
+    });
+    (url, accounts_url, Tokens { registry, scopes })
 }
 
 /// Someone running `scribe`, with a Rune home of their own.
@@ -88,9 +149,12 @@ impl Person<'_> {
         stderr
     }
 
-    fn login(&self, token: &str) {
-        let (success, _, stderr) = self.run(&["login"], token);
-        assert!(success, "{stderr}");
+    /// Saves both of `tokens`.
+    fn login(&self, tokens: &Tokens) {
+        for token in [&tokens.registry, &tokens.scopes] {
+            let (success, _, stderr) = self.run(&["login"], token);
+            assert!(success, "{stderr}");
+        }
     }
 }
 
@@ -106,7 +170,7 @@ fn write_mod(dir: &Path, name: &str, version: &str) {
 
 #[test]
 fn publish_yank_scopes_and_search() {
-    let (url, [alice_token, bob_token]) = start_registry();
+    let (url, [alice_tokens, bob_tokens]) = start_registry();
     let tmp = tempfile::tempdir().unwrap();
     let [alice_home, bob_home, dir] = ["alice", "bob", "ui"].map(|name| tmp.path().join(name));
     let ui = dir.to_str().unwrap();
@@ -145,8 +209,8 @@ fn publish_yank_scopes_and_search() {
     assert!(stderr.contains("has no scope named `@acme`"), "{stderr}");
     assert!(!stderr.contains("scribe login"), "{stderr}");
 
-    alice.login(&alice_token);
-    bob.login(&bob_token);
+    alice.login(&alice_tokens);
+    bob.login(&bob_tokens);
 
     // Mods are published in a scope, which has to be made first.
     write_mod(&dir, "ui", "1.0.0");
@@ -209,6 +273,55 @@ fn publish_yank_scopes_and_search() {
     assert!(stderr.contains("of 1 mods"), "{stderr}");
 }
 
+#[test]
+fn scopes_are_managed_at_the_accounts_server() {
+    let (url, accounts, tokens) = start_with_accounts_server();
+    let tmp = tempfile::tempdir().unwrap();
+    let [home, dir] = ["home", "ui"].map(|name| tmp.path().join(name));
+    let ui = dir.to_str().unwrap();
+    let alice = Person {
+        home: &home,
+        registry: &url,
+    };
+    write_mod(&dir, "@acme/ui", "1.0.0");
+
+    // Only the registry is configured, which says where its scopes are managed.
+    let (success, stdout, stderr) = alice.run(&["login"], &tokens.registry);
+    assert!(success, "{stderr}");
+    assert!(stderr.contains(&format!("{accounts}/account")), "{stderr}");
+    assert!(
+        stdout.contains(&format!("Logged in to {url} as alice;")),
+        "{stdout}"
+    );
+    let stderr = alice.fail(&["scope", "create", "@acme"]);
+    for expected in [
+        format!("created at {accounts}/account"),
+        format!("scribe login --registry {url}"),
+    ] {
+        assert!(stderr.contains(&expected), "{stderr}");
+    }
+    let (success, stdout, stderr) = alice.run(&["login"], &tokens.scopes);
+    assert!(success, "{stderr}");
+    let expected = format!("Logged in to {accounts} as alice to manage scopes;");
+    assert!(stdout.contains(&expected), "{stdout}");
+
+    alice.succeed(&["scope", "create", "@acme"]);
+    alice.succeed(&["publish", ui]);
+    let listed = alice.succeed(&["scope", "list", "@acme"]);
+    assert_eq!(listed, "alice (admin)\n");
+
+    // Both tokens are forgotten, and then there are none.
+    let stdout = alice.succeed(&["logout"]);
+    assert!(
+        stdout.contains(&url) && stdout.contains(&accounts),
+        "{stdout}"
+    );
+    alice.fail(&["publish", ui]);
+    alice.fail(&["scope", "create", "@other"]);
+    let stdout = alice.succeed(&["logout"]);
+    assert!(stdout.contains("No token saved"), "{stdout}");
+}
+
 /// Writes a mod that takes a config with `properties`, and with `more` in its `rmod.toml`.
 fn write_configured(dir: &Path, name: &str, properties: &str, more: &str) {
     write_mod(dir, name, "1.0.0");
@@ -224,14 +337,14 @@ fn write_configured(dir: &Path, name: &str, properties: &str, more: &str) {
 
 #[test]
 fn what_a_mod_passes_on_is_checked() {
-    let (url, [token, _]) = start_registry();
+    let (url, [tokens, _]) = start_registry();
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let alice = Person {
         home: &home,
         registry: &url,
     };
-    alice.login(&token);
+    alice.login(&tokens);
     alice.succeed(&["scope", "create", "alice"]);
     let paths = tmp.path().join("paths");
     let max = r#"{ "max": { "type": "integer", "maximum": 500 }, "on": { "type": "boolean" },

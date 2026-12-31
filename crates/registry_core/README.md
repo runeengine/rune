@@ -23,16 +23,18 @@ specific to its package format.
   `WorkOsProvider` (WorkOS AuthKit), `GitHubProvider`
   (a GitHub OAuth app) and `OidcProvider` (any OpenID Connect provider, from its issuer URL).
 - **Pages** (`web`, feature `web`): an axum router for signing in, choosing a login the first
-  time, and creating and revoking API tokens. A registry implements `WebState`, `SignInPages` and
+  time, creating and revoking API tokens, and managing scopes, which also has the API for scopes. The
+  requests and answers are those of [`rmod_api`](https://github.com/runeengine/rune/tree/main/crates/rmod_api),
+  and what other parts of a server's API need for them is in `api`. A registry implements `WebState`, `SignInPages` and
   `TokenPages`, and merges it.
 - **Asking an accounts server** (`accounts_client`, feature `web`): `AccountsClient` is an
   `AccountDirectory` that asks one, through an `AccountsTransport`: `HttpTransport` for its address.
   A registry using it implements `SignInAtServer` instead of `SignInPages`, so that it has no way to
-  make accounts.
+  make accounts or change scopes.
 - **API tokens** (`auth`): random tokens, shown once and stored only as their SHA-256. They start with
-  the name of the registry they are for, `rmod_` or `rpak_`, and any other refuses them. A token's
-  `Grant` has the registry, and limits it to some permissions (publish new packages, publish
-  updates, yank, manage scopes) and optionally to some packages.
+  what they are for: `rmod_` or `rpak_` for a registry, `account_` to manage scopes where they are
+  kept. Anything else refuses them. A token's `Grant` has this `TokenKind`, and limits it to some of
+  the kind's permissions and optionally to some packages.
 - **Archive storage** (`storage`): `BlobStore` keeps archives by key outside the database.
   `FsBlobStore` uses a directory, enough for a small self-hosted registry.
 
@@ -76,10 +78,13 @@ made on the server (`token create`) need no provider at all.
 | `GET /account` | the account and its tokens |
 | `POST /account/tokens`, `/account/tokens/{id}/revoke` | creating (shown once) and revoking tokens |
 | `POST /logout` | signing out, then `/` |
+| `GET`, `POST /scopes` | the account's scopes, and creating one |
+| `GET /scopes/{scope}` | the scope and its members |
+| `POST /scopes/{scope}/members`, `/scopes/{scope}/members/remove` | adding a member or making them an admin, and removing one |
 
 With an accounts server, `GET /login` goes there, and it sends the browser back to
 `/auth/accounts/callback` with a code. `/account` and `/logout` are the same, but signing out also
-ends the session at the accounts server.
+ends the session at the accounts server. `/scopes` is only there.
 
 - Providers send the browser back to `<public URL>/auth/<provider>/callback`; register that
   URL with the provider.

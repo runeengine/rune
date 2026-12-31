@@ -4,13 +4,14 @@ Request and response types of the
 [accounts server](https://github.com/runeengine/rune/tree/main/crates/accounts_server), shared by it and its client in
 [`registry_core`](https://github.com/runeengine/rune/tree/main/crates/registry_core), so that both agree on the wire format.
 
-What sites ask, from server to server:
+What sites ask, from server to server. People manage scopes at the same server with other requests,
+those about scopes in [`rmod_api`](https://github.com/runeengine/rune/tree/main/crates/rmod_api):
 
 | Method | Path | Body / response |
 |---|---|---|
-| `POST` | `/api/v1/logins` | `LoginsQuery` → `Logins` |
-| `GET` | `/api/v1/scopes/{name}` | → `ScopeAnswer` |
-| `GET` | `/api/v1/scopes/{name}/access?user=` | → `AccessAnswer` |
+| `POST` | `/api/v1/directory/logins` | `LoginsQuery` → `Logins` |
+| `GET` | `/api/v1/directory/scopes/{name}` | → `ScopeAnswer` |
+| `GET` | `/api/v1/directory/scopes/{name}/access?user=` | → `AccessAnswer` |
 | `POST` | `/api/v1/sign-ins` | `CodeExchange` → `SignInAnswer` |
 
 Where they send browsers:

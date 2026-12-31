@@ -18,12 +18,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+// Apart from `/api/v1/scopes`, which people manage scopes with (see `rmod_api`).
+
 /// Asks for the logins of accounts.
-pub const LOGINS: &str = "/api/v1/logins";
+pub const LOGINS: &str = "/api/v1/directory/logins";
 /// Route of a scope, by name.
-pub const SCOPE_ROUTE: &str = "/api/v1/scopes/{name}";
+pub const SCOPE_ROUTE: &str = "/api/v1/directory/scopes/{name}";
 /// Route of what an account may do in a scope.
-pub const SCOPE_ACCESS_ROUTE: &str = "/api/v1/scopes/{name}/access";
+pub const SCOPE_ACCESS_ROUTE: &str = "/api/v1/directory/scopes/{name}/access";
 /// Exchanges a code for who signed in.
 pub const SIGN_INS: &str = "/api/v1/sign-ins";
 
@@ -192,8 +194,11 @@ mod tests {
 
     #[test]
     fn wire_format() {
-        assert_eq!(scope("alice"), "/api/v1/scopes/alice");
-        assert_eq!(scope_access("alice"), "/api/v1/scopes/alice/access");
+        assert_eq!(scope("alice"), "/api/v1/directory/scopes/alice");
+        assert_eq!(
+            scope_access("alice"),
+            "/api/v1/directory/scopes/alice/access"
+        );
         let answer = ScopeAnswer {
             scope: Some(Scope {
                 id: "s1".into(),

@@ -13,8 +13,8 @@ use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInEr
 use registry_core::web::{AccountsServer as AtServer, SESSION_COOKIE, WebConfig};
 use registry_core::{
     AccountDirectory, AccountStore, AccountsClient, Grant, Identity, MemoryAccountStore,
-    MemoryBlobStore, MemorySiteStore, RegistryKind, ReservedNames, ScopeRole, SiteStore,
-    StoreError, TokenHash, TokenSecret, UserId, issue_token,
+    MemoryBlobStore, MemorySiteStore, ReservedNames, ScopeRole, SiteStore, StoreError, TokenHash,
+    TokenKind, TokenSecret, UserId, issue_token,
 };
 use rmod::Package;
 use rmod_api::paths;
@@ -325,6 +325,79 @@ async fn one_account_signs_in_to_every_site() {
     // Scopes are not managed with its tokens.
     assert!(page.html.contains("publish_new"), "{}", page.html);
     assert!(!page.html.contains("manage_scopes"), "{}", page.html);
+    let scopes = r#"<a href="https://accounts.test/scopes">"#;
+    assert!(page.html.contains(scopes), "{}", page.html);
+}
+
+#[tokio::test]
+async fn scopes_are_managed_at_the_accounts_server() {
+    let world = World::new();
+    let alice = world.sign_up("alice").await;
+    let mut browser = world.browser();
+    browser.get("https://accounts.test/login").await;
+
+    // In the browser.
+    let page = browser.get("https://accounts.test/scopes").await;
+    let (_, csrf) = page.html.split_once(r#"name="csrf" value=""#).unwrap();
+    let csrf = csrf.split_once('"').unwrap().0;
+    let form = format!("csrf={csrf}&name=team");
+    let page = browser.post("https://accounts.test/scopes", form).await;
+    assert_eq!(page.url, "https://accounts.test/scopes/team");
+    assert_eq!(page.status, StatusCode::OK, "{}", page.html);
+
+    // With a token made there, which is all that its tokens are for.
+    let page = browser.get("https://accounts.test/account").await;
+    assert!(!page.html.contains("publish_new"), "{}", page.html);
+    let form = format!("csrf={csrf}&kind=account&name=laptop&manage_scopes=on");
+    let page = browser.post("https://accounts.test/account/tokens", form);
+    let html = page.await.html;
+    let start = html.find("account_").unwrap();
+    let account = TokenSecret::parse(html[start..].split_once('<').unwrap().0).unwrap();
+    let now = Timestamp::now();
+    let grant = Grant::full(TokenKind::Rmod);
+    let issued = issue_token(&world.mods.site, &alice, "t".into(), grant, now, None).await;
+    let mods: TokenSecret = issued.unwrap().1;
+
+    let send = async |method: Method, host: &str, path: &str, key: &str| {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = world.hosts[host].clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    };
+    let me = paths::me();
+    for (host, token, status) in [
+        ("accounts.test", &account, StatusCode::OK),
+        ("mods.test", &mods, StatusCode::OK),
+        ("accounts.test", &mods, StatusCode::UNAUTHORIZED),
+        ("mods.test", &account, StatusCode::UNAUTHORIZED),
+    ] {
+        let (found, body) = send(Method::GET, host, &me, token.as_str()).await;
+        assert_eq!(found, status, "{host}: {body}");
+        let named = body.contains(r#""login":"alice""#);
+        assert_eq!(named, status == StatusCode::OK, "{host}: {body}");
+    }
+    let acme = paths::scope("acme");
+    // The key of a site does not manage them either.
+    for key in [mods.as_str(), MODS_KEY] {
+        let (status, body) = send(Method::PUT, "accounts.test", &acme, key).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
+    let (status, body) = send(Method::PUT, "accounts.test", &acme, account.as_str()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The registries have it, and say where to change it.
+    for host in ["accounts.test", "mods.test", "more.test"] {
+        let (status, body) = send(Method::GET, host, &acme, "").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains(r#""login":"alice""#), "{body}");
+    }
+    let (_, body) = send(Method::GET, "mods.test", &paths::info(), "").await;
+    assert_eq!(body, r#"{"accounts_server":"https://accounts.test"}"#);
 }
 
 #[tokio::test]
@@ -498,7 +571,7 @@ async fn mods_are_published_by_the_accounts_of_the_server() {
     let now = Timestamp::now();
     let accounts = &world.server.accounts;
     accounts.create_scope("alice", &alice, now).await.unwrap();
-    let grant = Grant::full(RegistryKind::Rmod);
+    let grant = Grant::full(TokenKind::Rmod);
     let issued = issue_token(&world.mods.site, &alice, "t".into(), grant, now, None).await;
     let token: TokenSecret = issued.unwrap().1;
 
@@ -527,7 +600,7 @@ async fn mods_are_published_by_the_accounts_of_the_server() {
     let (_, body) = send(Method::GET, &details, Vec::new()).await;
     assert!(body.contains(r#""login":"alice""#), "{body}");
 
-    // Scopes are not changed here, even by a token that says it may.
+    // Scopes are not changed here.
     for (method, path) in [
         (Method::PUT, paths::scope("new")),
         (Method::PUT, paths::scope_members("alice")),

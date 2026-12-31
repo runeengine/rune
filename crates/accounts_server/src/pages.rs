@@ -1,13 +1,12 @@
-//! The pages that sites send browsers to, and the account page.
+//! The home page, and the pages that sites send browsers to.
 //!
 //! | Route | |
 //! |---|---|
 //! | `GET /` | the home page |
-//! | `GET /account` | the account |
 //! | `GET /authorize` | signs in to a site: sends the browser back to it with a code |
 //! | `GET /sign-out` | signs out of a site, and of this server |
 //!
-//! Signing in with a provider and choosing a login are in [`registry_core::web`].
+//! Signing in with a provider, the account page and scopes are in [`registry_core::web`].
 
 use crate::AccountsServer;
 use accounts_api::{Authorize, SignOut};
@@ -19,8 +18,8 @@ use axum::routing::get;
 use jiff::{SignedDuration, Timestamp};
 use maud::html;
 use registry_core::web::{
-    SESSION_COOKIE, SignedInUser, WebConfig, WebError, WebResult, cookie, current_user, page,
-    require_user, set_cookie, sign_out_url, signed_in_login,
+    SESSION_COOKIE, WebConfig, WebError, WebResult, cookie, current_user, page, require_user,
+    set_cookie, sign_out_url, signed_in_login,
 };
 use registry_core::{AccountStore, SiteStore, Ticket, TokenHash, random_secret};
 use serde::{Deserialize, Serialize};
@@ -64,7 +63,6 @@ pub(crate) fn router<A: AccountStore + 'static, S: SiteStore + 'static>(
 ) -> Router {
     Router::new()
         .route("/", get(home::<A, S>))
-        .route("/account", get(account::<A, S>))
         .route(accounts_api::AUTHORIZE, get(authorize::<A, S>))
         .route(accounts_api::SIGN_OUT, get(sign_out::<A, S>))
         .with_state(server)
@@ -93,31 +91,6 @@ async fn home<A, S: SiteStore>(
         @if login.is_none() { p { a.button href="/login" { "Sign in" } } }
     };
     Ok(page(&server.web, login.as_deref(), "", content).into_response())
-}
-
-async fn account<A: AccountStore + 'static, S: SiteStore + 'static>(
-    State(server): Shared<A, S>,
-    headers: HeaderMap,
-) -> WebResult {
-    let SignedInUser { login, csrf, .. } =
-        match require_user(&*server, &headers, "/account").await? {
-            Ok(user) => user,
-            Err(redirect) => return Ok(redirect),
-        };
-    let content = html! {
-        h1 { (login) }
-        p { "Signed in to the " (server.web.site_name) " as " strong { (login) } "." }
-        form method="post" action="/logout" {
-            input type="hidden" name="csrf" value=(csrf);
-            button type="submit" { "Sign out" }
-        }
-        h2 { "Where you can use it" }
-        ul {
-            @for site in server.sites.iter() { li { a href=(site.url) { (site.url) } } }
-        }
-        p.muted { "Signing out here does not sign you out there." }
-    };
-    Ok(page(&server.web, Some(&login), &login, content).into_response())
 }
 
 /// Whether `s` can be a PKCE challenge made with `S256`: 32 bytes in base64url without padding.
