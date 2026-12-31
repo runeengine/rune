@@ -15,7 +15,7 @@ name = "scribe"
 
 [dependencies]
 clap = { workspace = true, optional = true, features = ["env"] }
-rmod.workspace = true
+rmod = { workspace = true, features = ["config"] }
 rmod_api.workspace = true
 rmod_client.workspace = true
 rune_manifest.workspace = true

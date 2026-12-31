@@ -151,7 +151,13 @@ impl Package {
         }
         let mods = mod_files
             .into_iter()
-            .map(|(alias, files)| read_mod(&alias, files).map(|module| (alias, module)))
+            .map(|(alias, files)| match rmod::Package::from_files(files) {
+                Ok(module) => Ok((alias, module)),
+                Err(source) => Err(Error::Mod {
+                    name: alias,
+                    source,
+                }),
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Self::new(manifest_toml, lock_toml, mods, assets)
     }
@@ -189,11 +195,9 @@ impl Package {
             files.insert(LOCK_NAME.to_owned(), lock.as_bytes());
         }
         for (name, module) in &self.mods {
-            files.insert(
-                format!("{MODS_DIR}/{name}/{}", rmod::MANIFEST_FILE_NAME),
-                module.manifest_toml().as_bytes(),
-            );
-            files.insert(Self::entry_path(name, module), module.entry());
+            for (path, data) in module.files() {
+                files.insert(format!("{MODS_DIR}/{name}/{path}"), data);
+            }
         }
         for (path, data) in &self.assets {
             files.insert(format!("{ASSETS_DIR}/{path}"), data);
@@ -324,34 +328,6 @@ fn check_mods(
         }
     }
     Ok(())
-}
-
-/// The mod in the directory `name` of an archive, from its `files`.
-fn read_mod(name: &str, mut files: BTreeMap<String, Vec<u8>>) -> Result<rmod::Package, Error> {
-    let missing = |path: &str| Error::InvalidArchive(format!("mod `{name}` has no `{path}`"));
-    let manifest_name = rmod::MANIFEST_FILE_NAME;
-    let toml = files
-        .remove(manifest_name)
-        .ok_or_else(|| missing(manifest_name))?;
-    let toml = utf8(&format!("{MODS_DIR}/{name}/{manifest_name}"), toml)?;
-    let mod_error = |source| Error::Mod {
-        name: name.to_owned(),
-        source,
-    };
-    let manifest: rmod::Manifest = toml
-        .parse()
-        .map_err(|e| mod_error(rmod::Error::Manifest(e)))?;
-    let entry_path =
-        archive_path(&manifest.module.entry).expect("rmod.toml checks that its entry is inside");
-    let entry = files
-        .remove(&entry_path)
-        .ok_or_else(|| missing(&entry_path))?;
-    if let Some(path) = files.keys().next() {
-        return Err(Error::InvalidArchive(format!(
-            "unexpected file `{MODS_DIR}/{name}/{path}`"
-        )));
-    }
-    rmod::Package::new(toml, entry).map_err(mod_error)
 }
 
 fn utf8(path: &str, data: Vec<u8>) -> Result<String, Error> {

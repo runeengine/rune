@@ -118,6 +118,15 @@ fn publish_yank_scopes_and_search() {
     };
     write_mod(&dir, "@acme/ui", "1.0.0");
 
+    // A schema the registry would refuse is found before anything is sent.
+    let manifest = std::fs::read_to_string(dir.join("rmod.toml")).unwrap();
+    let with_config = format!("{manifest}\n[config]\nschema = \"config.schema.json\"\n");
+    std::fs::write(dir.join("rmod.toml"), with_config).unwrap();
+    std::fs::write(dir.join("config.schema.json"), "{}").unwrap();
+    let stderr = alice.fail(&["publish", ui]);
+    assert!(stderr.contains("invalid config schema"), "{stderr}");
+    std::fs::write(dir.join("rmod.toml"), manifest).unwrap();
+
     // Changes need a token, and say how to save one; reading does not.
     for args in [
         &["publish", ui][..],

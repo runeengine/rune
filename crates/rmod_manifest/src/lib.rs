@@ -18,6 +18,9 @@
 //!
 //! [runtime.rune]                           # optional: settings that only Rune reads
 //!
+//! [config]                                 # optional: the mod takes a config
+//! schema = "config.schema.json"            # JSON Schema of it, relative to rmod.toml
+//!
 //! [dependencies]                           # optional
 //! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 //! ```
@@ -61,6 +64,8 @@ pub struct Manifest {
     pub compat: Compat,
     #[serde(default)]
     pub runtime: RuntimeTables,
+    /// What the mod takes from the project, if it takes a config.
+    pub config: Option<ConfigInfo>,
     /// Mods this mod depends on, by their own names, not the aliases the manifest gives them.
     #[serde(default, deserialize_with = "read_dependencies")]
     pub dependencies: BTreeMap<String, VersionReq>,
@@ -75,6 +80,14 @@ pub struct ModInfo {
     pub description: Option<String>,
     /// Wasm component to load, relative to the directory containing `rmod.toml`.
     pub entry: PathBuf,
+}
+
+/// The `[config]` table, of a mod that takes a config.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigInfo {
+    /// JSON Schema of the config, relative to the directory containing `rmod.toml`.
+    pub schema: PathBuf,
 }
 
 /// Reads `[dependencies]`, whose keys are the aliases this mod gives the mods it depends on. The
@@ -141,32 +154,52 @@ impl Manifest {
                  after a scope if it has one (`@scope/name`)"
             )));
         }
-        // The entry must stay inside the mod directory.
         let entry = &self.module.entry;
-        let inside = entry.components().count() > 0
-            && entry
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)));
-        if !inside {
-            return Err(Error::Invalid(format!(
-                "entry `{}` must be a relative path inside the mod directory",
-                entry.display()
-            )));
-        }
-        // Paths are listed one per line in a package's content hash.
-        if entry.to_string_lossy().chars().any(char::is_control) {
-            return Err(Error::Invalid(format!(
-                "entry `{}` must not contain control characters",
-                entry.display()
-            )));
-        }
-        if entry == Path::new(MANIFEST_FILE_NAME) {
-            return Err(Error::Invalid(format!(
-                "entry must not be `{MANIFEST_FILE_NAME}` itself"
-            )));
+        check_file("entry", entry)?;
+        if let Some(ConfigInfo { schema }) = &self.config {
+            check_file("config schema", schema)?;
+            // One file, or a file that would have to be a directory too. Without case, since some
+            // file systems do not tell names apart by it.
+            let [a, b] =
+                [entry, schema].map(|path| PathBuf::from(path.as_os_str().to_ascii_lowercase()));
+            if a.starts_with(&b) || b.starts_with(&a) {
+                return Err(Error::Invalid(format!(
+                    "entry `{}` and config schema `{}` cannot both be files",
+                    entry.display(),
+                    schema.display()
+                )));
+            }
         }
         Ok(())
     }
+}
+
+/// Checks `path`, which the manifest names as the mod's `what`: a file of the mod besides
+/// `rmod.toml`.
+fn check_file(what: &str, path: &Path) -> Result<(), Error> {
+    // It must stay inside the mod directory.
+    let inside = path.components().count() > 0
+        && path.components().all(|c| matches!(c, Component::Normal(_)));
+    if !inside {
+        return Err(Error::Invalid(format!(
+            "{what} `{}` must be a relative path inside the mod directory",
+            path.display()
+        )));
+    }
+    // Paths are listed one per line in a package's content hash.
+    if path.to_string_lossy().chars().any(char::is_control) {
+        return Err(Error::Invalid(format!(
+            "{what} `{}` must not contain control characters",
+            path.display()
+        )));
+    }
+    let first = path.components().next().expect("it has components");
+    if first.as_os_str().eq_ignore_ascii_case(MANIFEST_FILE_NAME) {
+        return Err(Error::Invalid(format!(
+            "{what} must not be `{MANIFEST_FILE_NAME}` itself"
+        )));
+    }
+    Ok(())
 }
 
 /// Parses a manifest that has its version itself, as those of packages do.
@@ -332,6 +365,35 @@ mod tests {
             let toml = MINIMAL.replace("\"minimal_mod.wasm\"", &format!("{entry:?}"));
             let err = toml.parse::<Manifest>().unwrap_err();
             assert!(matches!(err, Error::Invalid(_)), "{entry:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_mod_can_take_a_config() {
+        let parse =
+            |schema: &str| format!("{MINIMAL}\n[config]\nschema = {schema:?}").parse::<Manifest>();
+        assert_eq!(MINIMAL.parse::<Manifest>().unwrap().config, None);
+        let config = parse("schemas/config.json").unwrap().config.unwrap();
+        assert_eq!(config.schema, Path::new("schemas/config.json"));
+
+        for (schema, expected) in [
+            ("../config.json", "inside the mod directory"),
+            ("/config.json", "inside the mod directory"),
+            ("", "inside the mod directory"),
+            ("a\nb.json", "control characters"),
+            ("rmod.toml", "itself"),
+            ("Rmod.toml", "itself"),
+            ("minimal_mod.wasm", "cannot both be files"),
+            ("Minimal_Mod.wasm", "cannot both be files"),
+            ("minimal_mod.wasm/config.json", "cannot both be files"),
+        ] {
+            let error = parse(schema).unwrap_err().to_string();
+            assert!(error.contains(expected), "{schema:?}: {error}");
+        }
+
+        for config in ["", "schema = \"a.json\"\nfile = \"b\""] {
+            let toml = format!("{MINIMAL}\n[config]\n{config}");
+            assert!(toml.parse::<Manifest>().is_err(), "{config}");
         }
     }
 

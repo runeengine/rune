@@ -22,7 +22,7 @@ server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/r
 - The index lists every version of a mod with its dependencies, supported Rune versions,
   archive checksum, content hash and yanked flag: what scribe needs to resolve. The archive
   checksum checks a download before it is unpacked; the content hash (of `rmod.toml` and the
-  entry) identifies the mod and is what lockfiles record. It is outside `/api/v1` so
+  files it names) identifies the mod and is what lockfiles record. It is outside `/api/v1` so
   that it can also be served as static files.
 - Publishing sends only the archive: the registry reads the name, version and dependencies
   from the `rmod.toml` inside it. Versions are never replaced, only yanked.

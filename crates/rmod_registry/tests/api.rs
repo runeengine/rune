@@ -637,3 +637,40 @@ async fn tokens_for_some_mods_do_not_manage_scopes() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn schemas_of_configs_are_checked() {
+    let registry = TestRegistry::new();
+    let alice = registry.token("alice", Grant::full()).await;
+    registry.scope("alice", "alice").await;
+    let archive = |schema: &str| {
+        let manifest = "[mod]\nname = \"@alice/ui\"\nversion = \"1.0.0\"\nentry = \"ui.wasm\"\n\n\
+                        [config]\nschema = \"config.schema.json\"\n";
+        let files = [
+            ("rmod.toml", manifest),
+            ("ui.wasm", "component"),
+            ("config.schema.json", schema),
+        ];
+        let files = files.map(|(path, data)| (path.to_owned(), data.as_bytes().to_vec()));
+        Package::from_files(files.into()).unwrap().to_archive()
+    };
+
+    let schema = r#"{
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": { "a": { "$ref": "REF" } },
+        "$defs": { "a": { "type": "string" } }
+    }"#;
+    let remote = schema.replace("REF", "https://example.com/a.json");
+    let (status, body) = registry.publish(&alice, archive(&remote)).await;
+    assert_eq!(
+        (status, error_code(&body)),
+        (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
+    );
+    let body = String::from_utf8_lossy(&body);
+    assert!(body.contains("invalid config schema"), "{body}");
+
+    let local = schema.replace("REF", "#/$defs/a");
+    let (status, body) = registry.publish(&alice, archive(&local)).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+}

@@ -21,6 +21,7 @@ rpak.toml                      the project's `rune.toml`, as its author wrote it
 rpak.lock                      its `rune.lock`, if it has one
 mods/<alias>/rmod.toml         every mod the manifest declares, wherever it came from
 mods/<alias>/<entry>
+mods/<alias>/<schema>          that of its config, if the mod takes one
 assets/...                     the project's assets
 ```
 
