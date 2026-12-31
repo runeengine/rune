@@ -17,6 +17,7 @@
 - `ResolvedMod::alias`, what the project calls the mod.
 - The commands `scope create`, `scope list`, `scope add` and `scope remove`, as
   `cli::ScopeCommand`, and `Error::NoScope`.
+- Mods that take a config: their schema is stored, and `publish` checks it.
 
 ### Changed
 

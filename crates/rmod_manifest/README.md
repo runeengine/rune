@@ -22,6 +22,9 @@ some-runtime = "0.3"                     # and the versions of each that will do
 
 [runtime.some-runtime]                   # optional: settings that only that runtime reads
 
+[config]                                 # optional: the mod takes a config
+schema = "config.schema.json"            # JSON Schema of it, relative to rmod.toml
+
 [dependencies]                           # optional
 physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 ```
@@ -32,6 +35,9 @@ physics = "@alice/physics@1.2"           # a mod of a registry, and the versions
   letters, digits and `-`, as logins of registries do.
 - The keys of `[dependencies]` are aliases, which only this file uses: `Manifest::dependencies` has
   the mods by their own names. `physics = "1.2"` is the mod whose own name is `physics`.
+- `[config]` says that the mod takes a config, and names its
+  [schema](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas). Projects cannot give a
+  mod its config yet.
 
 In a mod directory, the version can be taken from the manifest of another package manager, so that
 it is written once:

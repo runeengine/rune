@@ -378,3 +378,40 @@ fn an_unpacked_package_packs_the_same_with_what_was_taken_back() {
     assert_eq!(again, package);
     assert!(excluded.is_empty());
 }
+
+#[test]
+fn mods_have_the_schemas_of_their_configs() {
+    let toml = "[mod]\nname = \"ui\"\nversion = \"0.1.0\"\nentry = \"ui.wasm\"\n\n\
+                [config]\nschema = \"config.schema.json\"\n";
+    let files = [
+        ("rmod.toml", toml),
+        ("ui.wasm", "component"),
+        ("config.schema.json", "{}"),
+    ];
+    let ui = rmod::Package::from_files(
+        files
+            .map(|(path, data)| (path.to_owned(), data.as_bytes().to_vec()))
+            .into(),
+    )
+    .unwrap();
+    let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\n\
+                   [mods]\nui = { path = \"ui\" }\n";
+    let mods = [("ui".to_owned(), ui)];
+    let package = Package::new(project.to_owned(), None, mods, BTreeMap::new()).unwrap();
+    assert_eq!(package.files()["mods/ui/config.schema.json"], b"{}");
+    let read = Package::from_archive(&package.to_archive(), Limits::default()).unwrap();
+    assert_eq!(read, package);
+
+    let without: Vec<_> = package
+        .files()
+        .into_iter()
+        .filter(|(path, _)| !path.ends_with(".json"))
+        .collect();
+    let without: Vec<_> = without
+        .iter()
+        .map(|(path, data)| (path.as_str(), tar::EntryType::Regular, *data))
+        .collect();
+    let error = Package::from_archive(&raw_archive(&without), Limits::default()).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("missing config schema"), "{error}");
+}

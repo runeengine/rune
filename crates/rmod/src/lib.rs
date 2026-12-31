@@ -28,6 +28,8 @@
 //! ```
 
 mod checksum;
+#[cfg(feature = "config")]
+mod config_schema;
 mod content_hash;
 mod package;
 
@@ -35,9 +37,9 @@ pub use checksum::{Checksum, ParseChecksumError};
 pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
-    Compat, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo, NotForRuntime,
-    RuntimeTables, ScopedRequirement, inherit_version, invalid_alias, is_valid_bare_name,
-    is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
+    Compat, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo,
+    NotForRuntime, RuntimeTables, ScopedRequirement, inherit_version, invalid_alias,
+    is_valid_bare_name, is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
 };
 
 use std::fmt;
@@ -55,7 +57,11 @@ pub enum Error {
     Manifest(ManifestError),
     /// A mod directory does not contain the entry its `rmod.toml` names.
     MissingEntry { path: PathBuf },
-    /// An archive is malformed or holds files other than `rmod.toml` and its entry.
+    /// A mod directory does not contain the config schema its `rmod.toml` names.
+    MissingConfigSchema { path: PathBuf },
+    /// The schema of a mod's config, at `path` in the mod directory, is not one Rune accepts.
+    InvalidConfigSchema { path: PathBuf, reason: String },
+    /// An archive is malformed, or holds other files than `rmod.toml` and those it names.
     InvalidArchive(String),
     /// An archive expands to more than the allowed size.
     TooLarge { limit: u64 },
@@ -67,6 +73,12 @@ impl fmt::Display for Error {
             Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Self::Manifest(source) => source.fmt(f),
             Self::MissingEntry { path } => write!(f, "mod entry {} does not exist", path.display()),
+            Self::MissingConfigSchema { path } => {
+                write!(f, "config schema {} does not exist", path.display())
+            }
+            Self::InvalidConfigSchema { path, reason } => {
+                write!(f, "invalid config schema `{}`: {reason}", path.display())
+            }
             Self::InvalidArchive(message) => write!(f, "invalid rmod archive: {message}"),
             Self::TooLarge { limit } => {
                 write!(f, "rmod archive expands to more than {limit} bytes")

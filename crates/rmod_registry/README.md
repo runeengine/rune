@@ -140,6 +140,8 @@ cargo test -p runeengine_rmod_registry --features embedded
   `manage_scopes`. A scope always keeps at least one.
 - The name, version and dependencies are read from the `rmod.toml` in the archive.
   Dependencies must already be published in this registry.
+- The [schema](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas) of a mod's config, if it takes one,
+  is checked, and nothing it refers to is fetched.
 - Versions are never replaced, even with other build metadata; they can only be yanked.
   Yanked versions stay in the index and can still be downloaded, so lockfiles keep working.
 - Names that differ only in `-` and `_` cannot both exist in a scope.

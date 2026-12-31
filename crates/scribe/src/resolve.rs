@@ -255,6 +255,12 @@ fn resolve_dir(
     if !entry.is_file() {
         return Err(format!("entry {} does not exist", entry.display()));
     }
+    if let Some(config) = &mod_manifest.config {
+        let schema = dir.join(&config.schema);
+        if !schema.is_file() {
+            return Err(format!("config schema {} does not exist", schema.display()));
+        }
+    }
 
     let module = ResolvedMod {
         alias: alias.to_owned(),

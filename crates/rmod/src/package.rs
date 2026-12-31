@@ -4,6 +4,7 @@ use crate::{ContentHash, Error, MANIFEST_FILE_NAME, Manifest, inherit_version};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::{Component, Path};
 
@@ -25,10 +26,11 @@ impl Default for Limits {
     }
 }
 
-/// A mod held in memory: its `rmod.toml` and the entry component it names.
+/// A mod held in memory: its `rmod.toml`, the entry component it names, and the schema of its
+/// config if it takes one.
 ///
-/// An rmod archive is a gzip-compressed tar holding exactly these two files, at the paths
-/// they have in a mod directory. Archives are built deterministically (sorted entries, no
+/// An rmod archive is a gzip-compressed tar holding exactly these files, at the paths they have
+/// in a mod directory. Archives are built deterministically (sorted entries, no
 /// timestamps or owners), so packing the same mod twice with the same build of this crate
 /// gives the same bytes. Another compressor may give other bytes for the same files, which
 /// is why a mod is identified by its [`ContentHash`] rather than by its archive.
@@ -37,20 +39,60 @@ pub struct Package {
     manifest: Manifest,
     manifest_toml: String,
     entry: Vec<u8>,
+    /// There if the manifest names one.
+    config_schema: Option<String>,
 }
 
 impl Package {
-    /// Builds a package from the contents of `rmod.toml` and of the entry component.
+    /// Builds the package of a mod that takes no config, from the contents of `rmod.toml` and of
+    /// the entry component. For others there is [`from_files`](Self::from_files).
     pub fn new(manifest_toml: String, entry: Vec<u8>) -> Result<Self, Error> {
-        let manifest = manifest_toml.parse().map_err(Error::Manifest)?;
+        let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
+        if let Some(path) = schema_archive_path(&manifest) {
+            return Err(Error::InvalidArchive(format!(
+                "missing config schema `{path}`"
+            )));
+        }
         Ok(Self {
             manifest,
             manifest_toml,
             entry,
+            config_schema: None,
         })
     }
 
-    /// Reads the mod directory `dir`: its `rmod.toml` and the entry component it names.
+    /// Builds a package from its files, by their paths inside the mod directory (components
+    /// joined with `/`), checking that they are exactly a valid `rmod.toml` and those it names.
+    pub fn from_files(mut files: BTreeMap<String, Vec<u8>>) -> Result<Self, Error> {
+        let manifest_toml = files
+            .remove(MANIFEST_FILE_NAME)
+            .ok_or_else(|| Error::InvalidArchive(format!("missing `{MANIFEST_FILE_NAME}`")))
+            .and_then(|data| utf8(MANIFEST_FILE_NAME, data))?;
+        let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
+        let entry_path = entry_archive_path(&manifest);
+        let entry = files
+            .remove(&entry_path)
+            .ok_or_else(|| Error::InvalidArchive(format!("missing entry `{entry_path}`")))?;
+        let config_schema = schema_archive_path(&manifest)
+            .map(|path| {
+                files
+                    .remove(&path)
+                    .ok_or_else(|| Error::InvalidArchive(format!("missing config schema `{path}`")))
+                    .and_then(|data| utf8(&path, data))
+            })
+            .transpose()?;
+        if let Some(path) = files.keys().next() {
+            return Err(Error::InvalidArchive(format!("unexpected file `{path}`")));
+        }
+        Ok(Self {
+            manifest,
+            manifest_toml,
+            entry,
+            config_schema,
+        })
+    }
+
+    /// Reads the mod directory `dir`: its `rmod.toml` and the files it names.
     /// Other files in the directory are not part of the package, so a version that `rmod.toml`
     /// takes from one of them is written into the package's.
     pub fn from_mod_dir(dir: impl AsRef<Path>) -> Result<Self, Error> {
@@ -76,15 +118,29 @@ impl Package {
                 });
             }
         };
+        let config_schema = match &manifest.config {
+            None => None,
+            Some(config) => {
+                let path = dir.join(&config.schema);
+                match std::fs::read_to_string(&path) {
+                    Ok(schema) => Some(schema),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        return Err(Error::MissingConfigSchema { path });
+                    }
+                    Err(source) => return Err(Error::Io { path, source }),
+                }
+            }
+        };
         Ok(Self {
             manifest,
             manifest_toml,
             entry,
+            config_schema,
         })
     }
 
     /// Reads an rmod archive, checking that it holds exactly a valid `rmod.toml` and the
-    /// entry it names, as regular files, within `limits`.
+    /// files it names, as regular files, within `limits`.
     pub fn from_archive(archive: &[u8], limits: Limits) -> Result<Self, Error> {
         let exceeded = Cell::new(false);
         let reader = LimitedReader {
@@ -102,7 +158,7 @@ impl Package {
             }
         };
 
-        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut files = BTreeMap::new();
         let mut tar = tar::Archive::new(reader);
         for entry in tar.entries().map_err(invalid)? {
             let mut entry = entry.map_err(invalid)?;
@@ -119,35 +175,15 @@ impl Package {
                     path.display()
                 ))
             })?;
-            if files.iter().any(|(p, _)| *p == path) {
+            if files.contains_key(&path) {
                 return Err(Error::InvalidArchive(format!("duplicate file `{path}`")));
             }
             let mut data = Vec::new();
             entry.read_to_end(&mut data).map_err(invalid)?;
-            files.push((path, data));
+            files.insert(path, data);
         }
 
-        let mut take = |path: &str| {
-            let index = files.iter().position(|(p, _)| p == path)?;
-            Some(files.swap_remove(index).1)
-        };
-        let manifest_toml = take(MANIFEST_FILE_NAME)
-            .ok_or_else(|| Error::InvalidArchive(format!("missing `{MANIFEST_FILE_NAME}`")))?;
-        let manifest_toml = String::from_utf8(manifest_toml)
-            .map_err(|_| Error::InvalidArchive(format!("`{MANIFEST_FILE_NAME}` is not UTF-8")))?;
-        let package_manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
-        let entry_path = archive_path(&package_manifest.module.entry)
-            .expect("the manifest checks that its entry is inside the mod directory");
-        let entry = take(&entry_path)
-            .ok_or_else(|| Error::InvalidArchive(format!("missing entry `{entry_path}`")))?;
-        if let Some((path, _)) = files.first() {
-            return Err(Error::InvalidArchive(format!("unexpected file `{path}`")));
-        }
-        Ok(Self {
-            manifest: package_manifest,
-            manifest_toml,
-            entry,
-        })
+        Self::from_files(files)
     }
 
     /// Builds the package's archive.
@@ -158,12 +194,7 @@ impl Package {
             .operating_system(255)
             .write(Vec::new(), Compression::default());
         let mut tar = tar::Builder::new(gzip);
-        let mut files = [
-            (MANIFEST_FILE_NAME.to_owned(), self.manifest_toml.as_bytes()),
-            (self.entry_archive_path(), self.entry.as_slice()),
-        ];
-        files.sort();
-        for (path, data) in files {
+        for (path, data) in self.files() {
             let mut header = tar::Header::new_ustar();
             header.set_entry_type(tar::EntryType::Regular);
             header.set_size(data.len() as u64);
@@ -190,10 +221,7 @@ impl Package {
             std::fs::create_dir_all(parent).map_err(io_error(parent))?;
         }
         std::fs::create_dir(dir).map_err(io_error(dir))?;
-        for (file, data) in [
-            (Path::new(MANIFEST_FILE_NAME), self.manifest_toml.as_bytes()),
-            (self.manifest.module.entry.as_path(), self.entry.as_slice()),
-        ] {
+        for (file, data) in self.files() {
             let path = dir.join(file);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(io_error(parent))?;
@@ -203,12 +231,25 @@ impl Package {
         Ok(())
     }
 
-    /// The hash of `rmod.toml` and the entry, which identifies the mod.
+    /// Every file of the package, by its path inside the mod directory (components joined with
+    /// `/`), sorted.
+    pub fn files(&self) -> BTreeMap<String, &[u8]> {
+        let mut files = BTreeMap::from([
+            (MANIFEST_FILE_NAME.to_owned(), self.manifest_toml.as_bytes()),
+            (entry_archive_path(&self.manifest), self.entry.as_slice()),
+        ]);
+        if let (Some(path), Some(schema)) =
+            (schema_archive_path(&self.manifest), &self.config_schema)
+        {
+            files.insert(path, schema.as_bytes());
+        }
+        files
+    }
+
+    /// The hash of the package's [files](Self::files), which identifies the mod.
     pub fn content_hash(&self) -> ContentHash {
-        ContentHash::of_files([
-            (MANIFEST_FILE_NAME, self.manifest_toml.as_bytes()),
-            (self.entry_archive_path().as_str(), self.entry.as_slice()),
-        ])
+        let files = self.files();
+        ContentHash::of_files(files.iter().map(|(path, data)| (path.as_str(), *data)))
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -225,10 +266,40 @@ impl Package {
         &self.entry
     }
 
-    fn entry_archive_path(&self) -> String {
-        archive_path(&self.manifest.module.entry)
-            .expect("the manifest checks that its entry is inside the mod directory")
+    /// The JSON Schema of the mod's config, if it takes one, as its author wrote it. Reading a
+    /// package does not check it: see `check_config_schema`, with the feature `config`.
+    pub fn config_schema(&self) -> Option<&str> {
+        self.config_schema.as_deref()
     }
+
+    /// Checks that the schema of the mod's config, if it takes one, is one that
+    /// [Rune accepts](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas).
+    /// What publishes a mod does this, so that no version with another is ever published.
+    #[cfg(feature = "config")]
+    pub fn check_config_schema(&self) -> Result<(), Error> {
+        let (Some(schema), Some(config)) = (&self.config_schema, &self.manifest.config) else {
+            return Ok(());
+        };
+        crate::config_schema::check(schema).map_err(|reason| Error::InvalidConfigSchema {
+            path: config.schema.clone(),
+            reason,
+        })
+    }
+}
+
+fn entry_archive_path(manifest: &Manifest) -> String {
+    archive_path(&manifest.module.entry)
+        .expect("the manifest checks that its entry is inside the mod directory")
+}
+
+fn schema_archive_path(manifest: &Manifest) -> Option<String> {
+    let config = manifest.config.as_ref()?;
+    let path = archive_path(&config.schema);
+    Some(path.expect("the manifest checks that its schema is inside the mod directory"))
+}
+
+fn utf8(path: &str, data: Vec<u8>) -> Result<String, Error> {
+    String::from_utf8(data).map_err(|_| Error::InvalidArchive(format!("`{path}` is not UTF-8")))
 }
 
 /// `path` as stored in an archive (components joined with `/`), if it is a relative path

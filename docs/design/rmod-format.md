@@ -23,6 +23,9 @@ other-runtime = ">=1.2, <3"
 
 [runtime.some-runtime]                   # optional: settings only that runtime reads
 
+[config]                                 # optional: the mod takes a config
+schema = "config.schema.json"            # its JSON Schema, relative to this file
+
 [dependencies]                           # optional
 math = "@alice/math@0.3"
 ```
@@ -31,6 +34,7 @@ math = "@alice/math@0.3"
 |---|---|---|
 | `[mod]` | What the mod is | Everything |
 | `[compat]` | The runtimes, and versions of them, it works with | Everything |
+| `[config]` | The [schema of its config](mod-config.md) | Everything |
 | `[dependencies]` | The mods it uses | Everything |
 | `[runtime.<name>]` | Settings for one runtime | That runtime |
 

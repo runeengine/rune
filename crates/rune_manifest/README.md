@@ -66,7 +66,7 @@ content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517
 
 `name` is the mod's own name, not its alias.
 
-`content_hash` is the mod's [content hash](https://github.com/runeengine/rune/tree/main/crates/rmod): the SHA-256 of its `rmod.toml` and entry,
+`content_hash` is the mod's [content hash](https://github.com/runeengine/rune/tree/main/crates/rmod): the SHA-256 of its `rmod.toml` and the files that names,
 independent of the archive they were downloaded in, so a mod is the same whichever registry or
 archive format it came from, and a mod bundled unpacked in an rpak can be checked against it.
 The same lockfile format is used for rpaks.

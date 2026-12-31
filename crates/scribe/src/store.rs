@@ -33,7 +33,7 @@ pub struct ModStore {
 pub struct StoredMod {
     pub name: String,
     pub version: Version,
-    /// Content hash of `rmod.toml` and the entry.
+    /// Content hash of `rmod.toml` and the files it names.
     pub content_hash: ContentHash,
     pub source: Source,
     /// The mod directory.
@@ -257,7 +257,7 @@ impl ModStore {
 
     /// Copies the mod directory `src` into the store as a [`Source::Local`] mod.
     ///
-    /// Only `rmod.toml` and the entry component are copied. An already stored copy is an
+    /// Only `rmod.toml` and the files it names are copied. An already stored copy is an
     /// error unless `overwrite` is set.
     pub fn add(&self, src: impl AsRef<Path>, overwrite: bool) -> Result<StoredMod, Error> {
         let package = read_mod_dir(src)?;
@@ -277,9 +277,9 @@ impl ModStore {
         let content_hash = package.content_hash();
         let name = package.manifest().module.name.clone();
         let version = package.manifest().module.version.clone();
-        if package.manifest().module.entry == Path::new(INFO_FILE_NAME) {
+        if package.files().contains_key(INFO_FILE_NAME) {
             return Err(Error::Package(rmod::Error::InvalidArchive(format!(
-                "the entry must not be named `{INFO_FILE_NAME}`"
+                "no file of a mod can be named `{INFO_FILE_NAME}`"
             ))));
         }
         let dest = self.mod_dir(&name, &version, &content_hash);
@@ -345,7 +345,7 @@ impl ModStore {
     }
 }
 
-/// The mod in the directory `dir`: its `rmod.toml` and the entry it names.
+/// The mod in the directory `dir`: its `rmod.toml` and the files it names.
 pub(crate) fn read_mod_dir(dir: impl AsRef<Path>) -> Result<rmod::Package, Error> {
     rmod::Package::from_mod_dir(dir).map_err(|e| match e {
         rmod::Error::Manifest(e) => Error::ModManifest(e),

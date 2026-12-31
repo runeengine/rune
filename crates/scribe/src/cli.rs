@@ -432,6 +432,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
         ScribeCommand::Publish { dir, registry } => {
             let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
             let package = crate::store::read_mod_dir(dir)?;
+            package.check_config_schema().map_err(Error::Package)?;
             let published = signed_in_client(registry)?
                 .publish(&package.to_archive())
                 .map_err(Error::Registry)?;
