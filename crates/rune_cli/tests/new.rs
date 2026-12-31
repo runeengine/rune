@@ -68,7 +68,7 @@ fn it_works_with_the_newest_installed_runtime() {
     let manifest = rune_manifest::read_manifest(dir.path().join("game")).unwrap();
     assert_eq!(
         rune_manifest::project_versions(&manifest).unwrap(),
-        Some("0.3.10".parse().unwrap())
+        Some(&"0.3.10".parse().unwrap())
     );
 }
 
@@ -193,7 +193,7 @@ fn a_template_is_copied_and_renamed() {
     assert_eq!(manifest.project.version.to_string(), "0.2.0");
     assert_eq!(
         rune_manifest::project_versions(&manifest).unwrap(),
-        Some("0.1".parse().unwrap())
+        Some(&"0.1".parse().unwrap())
     );
     assert!(read("games/my_game/rune.toml").contains("# its name"));
     assert!(!dir.path().join("games/my_game/.git").exists());

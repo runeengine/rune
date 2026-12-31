@@ -96,11 +96,13 @@ Each key is the name of a runtime, and its value the versions that will do.
 - **Any one of them is enough**: the project works with each runtime listed, at those versions. It
   does not need them all. Conditions that must all hold, such as an operating system or a GPU, do
   not belong here, and would get a table of their own.
+- **Every value is a version requirement**, as in `[mods]` and whatever the runtime is. A manifest with
+  one that is not is refused (see [Versions](rmod-format.md#versions)).
 - **Other runtimes are ignored**: Rune looks at `rune` alone. Of the others, it only checks that the
-  names are [written right](#names-of-runtimes) and the values are strings.
+  names are [written right](#names-of-runtimes) and the values are requirements.
 - **Listing others but not `rune` means not for Rune**, and Rune refuses to run it. Without
   `[compat]`, or with an empty one, any version of any runtime will do.
-- **Mods follow the same rules** in `rmod.toml`. An rpak runs on a runtime only if the project and
+- **Mods follow the same rules** in [`rmod.toml`](rmod-format.md#compat). An rpak runs on a runtime only if the project and
   every mod in it work with that runtime.
 - **A build is not a runtime**: Rune in a browser is the same release as the native one, so both are
   `rune`.
@@ -159,12 +161,9 @@ once, in `rune_manifest`:
 
 | | Given to | For Rune |
 |---|---|---|
-| The name in `[compat]` | `Compat::versions_of`, `Manifest::versions_of` | `rune` |
+| The name in `[compat]` | `Compat::versions` | `rune` |
 | What its keywords start with in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_config_schema` | `x-rune-` |
 | The manifest and lockfile in a project directory | `ProjectFiles` | `rune.toml`, `rune.lock` |
-
-So these crates read the versions of a runtime only when asked for that runtime. That `compat.rune` is a
-version requirement is checked by the tools and registries of Rune.
 
 `rune_manifest` builds on these crates, and none of them on it. It also finds the two files in a project
 directory, and re-exports the types of `rpak_manifest`, so that Rune's tools need only the one.

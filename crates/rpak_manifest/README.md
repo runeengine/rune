@@ -35,8 +35,8 @@ my_mod = { path = "../my_mod" }          # local mod directory
 - `name` says which project it is, and has the characters of a mod's name. Only publishing needs a
   scope, and only a registry checks it. `title` can have any characters.
 - `[compat]` has the runtimes the project works with. Any one of them is enough, and a runtime only
-  reads its own: a project with others but not `rune` is not for Rune. `Manifest::versions_of` reads
-  the versions of the runtime it is given.
+  reads its own: a project with others but not `rune` is not for Rune. Every value has to be a
+  version requirement, though, whatever the runtime.
 - Unknown fields are ignored, but `check_top_level` refuses unknown tables at the top level, which
   rpaks cannot have.
 
@@ -80,6 +80,6 @@ The same lockfile format is used for rpaks.
 use rpak_manifest::{Lockfile, Manifest};
 
 let manifest = Manifest::from_path("path/to/project/engine.toml")?;
-let versions = manifest.versions_of("engine")?;
+let versions = manifest.compat.versions("engine")?;
 let lock: Option<Lockfile> = Lockfile::from_path("path/to/project/engine.lock")?;
 ```

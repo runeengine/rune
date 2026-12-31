@@ -29,7 +29,7 @@ mod lock;
 
 pub use lock::{LockError, LockedMod, Lockfile, Source};
 
-use rmod::{Compat, CompatError, RuntimeTables, ScopedRequirement};
+use rmod::{Compat, NotForRuntime, RuntimeTables, ScopedRequirement};
 use semver::{Version, VersionReq};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Visitor};
@@ -189,12 +189,6 @@ impl Manifest {
         contents.parse()
     }
 
-    /// The versions of the runtime `name` the project works with, `None` for any. Fails with
-    /// [`Error::Compat`] if it is only for other runtimes. See [`Compat::versions_of`].
-    pub fn versions_of(&self, name: &str) -> Result<Option<VersionReq>, Error> {
-        self.compat.versions_of(name).map_err(Error::Compat)
-    }
-
     fn validate(&self) -> Result<(), Error> {
         let name = &self.project.name;
         if !rmod::is_valid_name(name) {
@@ -265,9 +259,8 @@ pub enum Error {
     Parse(toml::de::Error),
     /// The manifest parsed but its contents are inconsistent.
     Invalid(String),
-    /// The project is for other runtimes than the one asked for, or does not say well for which
-    /// versions of it.
-    Compat(CompatError),
+    /// The project is for other runtimes than the one asked for.
+    NotForRuntime(NotForRuntime),
 }
 
 impl fmt::Display for Error {
@@ -276,7 +269,7 @@ impl fmt::Display for Error {
             Self::Io { path, source } => write!(f, "failed to read {}: {source}", path.display()),
             Self::Parse(source) => write!(f, "failed to parse manifest: {source}"),
             Self::Invalid(message) => write!(f, "invalid manifest: {message}"),
-            Self::Compat(source) => write!(f, "the project {source}"),
+            Self::NotForRuntime(source) => write!(f, "the project {source}"),
         }
     }
 }
@@ -286,7 +279,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::Parse(source) => Some(source),
-            Self::Invalid(_) | Self::Compat(_) => None,
+            Self::Invalid(_) | Self::NotForRuntime(_) => None,
         }
     }
 }
@@ -393,22 +386,25 @@ mod tests {
                 .parse::<Manifest>()
                 .unwrap()
         };
-        assert_eq!(parse("").versions_of("engine").unwrap(), None);
+        assert_eq!(parse("").compat.versions("engine"), Ok(None));
         // Where it was before `[compat]`: not read.
         assert_eq!(
-            parse("engine = \"0.3\"").versions_of("engine").unwrap(),
-            None
+            parse("engine = \"0.3\"").compat.versions("engine"),
+            Ok(None)
         );
         let both = parse("[compat]\nengine = \"0.3\"\nother = \"1\"\n[runtime.other]\na = 1\n");
         assert_eq!(
-            both.versions_of("engine").unwrap(),
-            Some(VersionReq::parse("0.3").unwrap())
+            both.compat.versions("engine"),
+            Ok(Some(&VersionReq::parse("0.3").unwrap()))
         );
         assert_eq!(
-            parse("[compat]\nother = \"1\"")
-                .versions_of("engine")
-                .unwrap_err()
-                .to_string(),
+            Error::NotForRuntime(
+                parse("[compat]\nother = \"1\"")
+                    .compat
+                    .versions("engine")
+                    .unwrap_err()
+            )
+            .to_string(),
             "the project works with `other`, not with `engine`"
         );
     }

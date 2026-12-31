@@ -10,7 +10,7 @@ pub use rpak_manifest::{
     ProjectFiles, Source, check_top_level, invalid_name,
 };
 
-use rmod::{Compat, CompatError};
+use rmod::{Compat, NotForRuntime};
 use semver::VersionReq;
 use std::path::Path;
 
@@ -33,12 +33,10 @@ pub const RUNTIME_NAME: &str = "rune";
 /// means anything yet, so all are refused.
 pub const RESERVED_KEYWORDS: &[&str] = &["x-rune-"];
 
-/// Reads `rune.toml` in the project directory `dir`. Fails with [`Error::Compat`] if what it says of
-/// Rune in `[compat]` is not versions, but not if it is only for other runtimes.
+/// Reads `rune.toml` in the project directory `dir`. Whether the project is for Rune is not checked: see
+/// [`project_versions`].
 pub fn read_manifest(dir: impl AsRef<Path>) -> Result<Manifest, Error> {
-    let manifest = Manifest::from_path(dir.as_ref().join(MANIFEST_FILE_NAME))?;
-    check_compat(&manifest.compat).map_err(Error::Compat)?;
-    Ok(manifest)
+    Manifest::from_path(dir.as_ref().join(MANIFEST_FILE_NAME))
 }
 
 /// Reads `rune.lock` in the project directory `dir`. A project without one has `None`.
@@ -52,23 +50,15 @@ pub fn write_lockfile(dir: impl AsRef<Path>, lockfile: &Lockfile) -> Result<(), 
 }
 
 /// The Rune versions a project works with (its `compat.rune`), which `rune run` picks a toolchain
-/// by: `None` for any. Fails with [`Error::Compat`] if it is only for other runtimes.
-pub fn project_versions(manifest: &Manifest) -> Result<Option<VersionReq>, Error> {
-    manifest.versions_of(RUNTIME_NAME)
+/// by: `None` for any. Fails with [`Error::NotForRuntime`] if it is only for other runtimes.
+pub fn project_versions(manifest: &Manifest) -> Result<Option<&VersionReq>, Error> {
+    rune_versions(&manifest.compat).map_err(Error::NotForRuntime)
 }
 
-/// The Rune versions a mod with `compat` works with: `None` for any. Fails if it is only for other
-/// runtimes.
-pub fn mod_versions(compat: &Compat) -> Result<Option<VersionReq>, CompatError> {
-    compat.versions_of(RUNTIME_NAME)
-}
-
-/// Checks that `compat`, of a project or mod, says of Rune, if anything, which versions will do.
-pub fn check_compat(compat: &Compat) -> Result<(), CompatError> {
-    match compat.versions_of(RUNTIME_NAME) {
-        Ok(_) | Err(CompatError::OtherRuntimes { .. }) => Ok(()),
-        Err(e) => Err(e),
-    }
+/// The Rune versions that what has `compat`, a mod or a project, works with: `None` for any. Fails if
+/// it is only for other runtimes.
+pub fn rune_versions(compat: &Compat) -> Result<Option<&VersionReq>, NotForRuntime> {
+    compat.versions(RUNTIME_NAME)
 }
 
 #[cfg(test)]
@@ -87,26 +77,23 @@ mod tests {
     }
 
     #[test]
-    fn what_is_said_of_rune_has_to_be_versions() {
-        let dir = tempfile::tempdir().unwrap();
+    fn a_project_is_for_rune_if_it_does_not_say_otherwise() {
         let read = |compat: &str| {
-            let manifest =
-                format!("[project]\nname = \"a\"\nversion = \"0.1.0\"\n[compat]\n{compat}");
-            std::fs::write(dir.path().join("rune.toml"), manifest).unwrap();
-            read_manifest(dir.path())
+            format!("[project]\nname = \"a\"\nversion = \"0.1.0\"\n[compat]\n{compat}")
+                .parse::<Manifest>()
+                .unwrap()
         };
-        let manifest = read("rune = \"0.3\"\nother = \"stone age\"").unwrap();
+        assert_eq!(project_versions(&read("")).unwrap(), None);
         assert_eq!(
-            project_versions(&manifest).unwrap(),
-            Some(VersionReq::parse("0.3").unwrap())
+            project_versions(&read("rune = \"0.3\"\nother = \"1\"")).unwrap(),
+            Some(&VersionReq::parse("0.3").unwrap())
         );
-        let other = read("other = \"stone age\"").unwrap();
         assert_eq!(
-            project_versions(&other).unwrap_err().to_string(),
+            project_versions(&read("other = \"1\""))
+                .unwrap_err()
+                .to_string(),
             "the project works with `other`, not with `rune`"
         );
-        let error = read("rune = \"new\"").unwrap_err().to_string();
-        assert!(error.contains("`rune` \"new\", which is not"), "{error}");
     }
 
     #[test]

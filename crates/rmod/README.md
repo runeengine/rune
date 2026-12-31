@@ -2,8 +2,8 @@
 
 The rmod package format.
 
-An rmod is a packaged mod for a runtime, such as Rune. It is published to the rmod registry and
-declared as a dependency in a project's manifest (`rune.toml` for Rune), where [scribe](https://github.com/runeengine/rune/tree/main/crates/scribe) resolves it.
+An rmod is a packaged mod: a WebAssembly component and its manifest. It is published to the rmod
+registry and declared as a dependency in a project's manifest, where [scribe](https://github.com/runeengine/rune/tree/main/crates/scribe) resolves it.
 
 This crate owns the package format: building and unpacking archives. The mod manifest
 (`rmod.toml`, with the mod's own dependencies and the runtimes it works with) is defined in
