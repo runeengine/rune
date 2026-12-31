@@ -83,8 +83,9 @@ impl Toolchains {
     }
 }
 
-/// Writes `data` to a temporary file next to `path`, then renames it into place.
-pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+/// Writes `data` to a temporary file next to `path`, in a directory that is there, then renames it
+/// into place, so that nobody sees half of it.
+pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(format!(".{}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);

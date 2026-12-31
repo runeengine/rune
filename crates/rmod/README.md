@@ -46,5 +46,5 @@ package.unpack("store/physics/1.2.0")?;
 
 - Implemented: reading packages from mod directories and archives, writing both, archive
   checksums and content hashes.
-- Implemented: checking the schemas of configs, and configs by them. Nothing gives a mod its config yet.
+- Implemented: checking the schemas of configs, and configs by them.
 - Not yet: packaging other files (such as assets).

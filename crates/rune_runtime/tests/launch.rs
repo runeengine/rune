@@ -86,9 +86,11 @@ fn fails_on_a_mod_whose_entry_is_missing() {
     ModList {
         mods: vec![LaunchMod {
             id: "a".into(),
+            name: None,
             version: "1.0.0".parse().unwrap(),
             dir: mod_dir,
             entry: "a.wasm".into(),
+            config: None,
         }],
     }
     .write(&mods)

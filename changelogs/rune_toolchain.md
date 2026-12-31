@@ -5,6 +5,15 @@
 
 ## Unreleased
 
+### Added
+
+- `write_atomic`, which writes a file whole or not at all.
+
+### Changed
+
+- Breaking: `LaunchMod` has new fields, `name` and `config`, for a mod that takes a config. Lists with
+  such a mod cannot be read by earlier versions.
+
 ## 0.1.1 - 2026-12-26
 
 ### Changed

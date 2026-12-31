@@ -183,6 +183,7 @@ mod tests {
                 name: "ui".to_owned(),
                 dir: "mods/ui".into(),
                 entry: "ui.wasm".into(),
+                config: None,
             }],
             ..Default::default()
         }

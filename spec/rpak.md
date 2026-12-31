@@ -146,7 +146,9 @@ What is checked by the schema is this JSON:
 | Float | Number. `nan` and `inf` must be refused |
 | Date, time | String, as written in TOML |
 
-Values that are missing must not be filled in from `default` in the schema.
+The mod gets the same JSON, also when there is no file for it. How it gets it is up to the runtime.
+
+Values that are missing must not be filled in from `default` in the schema: the mod has to know them.
 
 Whatever makes an archive should check configs by the schemas, and whatever gives them to mods must do so
 before. One that only reads an archive need not.

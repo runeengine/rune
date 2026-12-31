@@ -47,6 +47,8 @@ fn resolve_mods(project_dir: &Path) -> Result<Vec<ModSource>, scribe::Error> {
                 .to_path_buf(),
             name: module.alias,
             dir: module.dir,
+            // `rune` reads and checks configs: here, mods get none.
+            config: None,
         })
         .collect())
 }

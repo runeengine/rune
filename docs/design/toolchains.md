@@ -332,7 +332,15 @@ store.
   version = "1.2.0"
   dir = "/home/me/.rune/mods/physics/1.2.0-..."   # absolute
   entry = "physics.wasm"                          # the component, relative to `dir`
+
+  # Only for a mod that takes a config:
+  name = "@alice/physics"                         # the mod's own name
+  config = "/home/me/.rune/cache/runs/.../config/physics.json"   # absolute
   ```
+
+  The front reads, checks and converts the [configs](mod-config.md#passing-them-to-the-mod), and
+  the runtime gives each mod its JSON as it is. The last two fields came after the first runtimes,
+  which refuse a list with them.
 
   Mods are loaded in the order listed. The front writes it to a fixed path per project,
   `~/.rune/cache/runs/<hash of the project's absolute path>/mods.toml`, overwritten on every

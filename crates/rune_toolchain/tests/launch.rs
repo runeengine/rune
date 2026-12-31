@@ -172,15 +172,32 @@ fn mod_lists_round_trip_and_are_checked() {
     let dir = std::env::temp_dir().join("mods").join("physics");
     let module = |id: &str, dir: PathBuf, entry: &str| LaunchMod {
         id: id.into(),
+        name: None,
         version: "1.2.0".parse().unwrap(),
         dir,
         entry: entry.into(),
+        config: None,
     };
+    let configured = |id: &str, name: &str, config: PathBuf| LaunchMod {
+        name: Some(name.into()),
+        config: Some(config),
+        ..module(id, dir.clone(), "physics.wasm")
+    };
+    let config = dir.join("physics.json");
     let list = ModList {
-        mods: vec![module("physics", dir.clone(), "physics.wasm")],
+        mods: vec![
+            module("ui", dir.clone(), "ui.wasm"),
+            configured("physics", "@alice/physics", config.clone()),
+        ],
     };
     let path = std::path::Path::new("mods.toml");
     assert_eq!(ModList::from_toml(&list.to_toml(), path).unwrap(), list);
+
+    // Older runtimes know neither, and refuse what they do not know.
+    let plain = ModList {
+        mods: vec![module("ui", dir.clone(), "ui.wasm")],
+    };
+    assert!(!plain.to_toml().contains("name") && !plain.to_toml().contains("config"));
 
     for bad in [
         vec![module("Physics", dir.clone(), "physics.wasm")],
@@ -190,6 +207,19 @@ fn mod_lists_round_trip_and_are_checked() {
             module("physics", dir.clone(), "physics.wasm"),
             module("physics", dir.clone(), "physics.wasm"),
         ],
+        vec![configured("physics", "physics", "physics.json".into())],
+        vec![
+            configured("a", "physics", config.clone()),
+            configured("b", "physics", config.clone()),
+        ],
+        vec![LaunchMod {
+            name: None,
+            ..configured("physics", "physics", config.clone())
+        }],
+        vec![LaunchMod {
+            config: None,
+            ..configured("physics", "physics", config.clone())
+        }],
     ] {
         let text = ModList { mods: bad }.to_toml();
         assert!(ModList::from_toml(&text, path).is_err(), "{text}");

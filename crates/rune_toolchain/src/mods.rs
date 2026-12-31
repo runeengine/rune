@@ -7,7 +7,14 @@
 //! version = "1.2.0"
 //! dir = "/home/me/.rune/mods/physics/1.2.0-..."   # absolute
 //! entry = "physics.wasm"                          # the component to load, relative to `dir`
+//!
+//! # Only for a mod that takes a config:
+//! name = "@alice/physics"                         # the mod's own name
+//! config = "/home/me/.rune/cache/runs/.../config/physics.json"   # absolute
 //! ```
+//!
+//! Older runtimes, which do not know the last two, refuse a list with them. So other mods are listed
+//! without, and projects with none that takes a config still run there. The runtime gives the JSON in the file to the mod as it is, and does not check it.
 //!
 //! Mods are loaded in the order listed. The runtime reads nothing else to find them: not
 //! `rune.toml`, `rune.lock`, registries or the mod store.
@@ -24,11 +31,17 @@ use std::path::{Component, Path, PathBuf};
 pub struct LaunchMod {
     /// The mod's name, as declared in `rune.toml` (see [`is_valid_mod_id`]).
     pub id: String,
+    /// The mod's own name, which it knows its config by. There if `config` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub version: Version,
     /// Absolute path of the mod directory.
     pub dir: PathBuf,
     /// Wasm component to load, relative to `dir` and inside it.
     pub entry: PathBuf,
+    /// Absolute path of the mod's config, in JSON. There if the mod takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<PathBuf>,
 }
 
 /// The mods of a project, in the order they are loaded.
@@ -89,8 +102,8 @@ impl ModList {
         write_atomic(path, self.to_toml().as_bytes()).map_err(io)
     }
 
-    /// Checks what the runtime relies on: valid, distinct ids, absolute directories and
-    /// entries inside them.
+    /// Checks what the runtime relies on: valid, distinct ids, absolute directories, entries
+    /// inside them, and absolute configs, each with the name of a mod of its own.
     pub fn validate(&self) -> Result<(), String> {
         for (i, module) in self.mods.iter().enumerate() {
             if !is_valid_mod_id(&module.id) {
@@ -117,6 +130,27 @@ impl ModList {
                     module.id,
                     module.entry.display()
                 ));
+            }
+            match (&module.name, &module.config) {
+                (None, None) => {}
+                (Some(name), Some(config)) => {
+                    if self.mods[..i].iter().any(|m| m.name.as_ref() == Some(name)) {
+                        return Err(format!("there are two configs for `{name}`"));
+                    }
+                    if !config.is_absolute() {
+                        return Err(format!(
+                            "the config of mod `{}`, {}, is not absolute",
+                            module.id,
+                            config.display()
+                        ));
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "mod `{}` has only one of `name` and `config`",
+                        module.id
+                    ));
+                }
             }
         }
         Ok(())

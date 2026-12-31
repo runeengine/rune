@@ -303,7 +303,7 @@ fn an_rpak_for_other_runtimes_is_not_run() {
 }
 
 #[test]
-fn configs_in_an_rpak_are_checked_before_it_runs() {
+fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
     let setup = Setup::new();
     let run = |config: &str| {
         let schema = r#"{
@@ -311,7 +311,7 @@ fn configs_in_an_rpak_are_checked_before_it_runs() {
             "type": "object",
             "properties": { "speed": { "type": "number" } }
         }"#;
-        let manifest = "[mod]\nname = \"ui\"\nversion = \"0.1.0\"\nentry = \"mod.wasm\"\n\
+        let manifest = "[mod]\nname = \"@alice/ui\"\nversion = \"0.1.0\"\nentry = \"mod.wasm\"\n\
                         [config]\nschema = \"config.schema.json\"\n";
         let files = [
             ("rmod.toml", manifest),
@@ -332,6 +332,14 @@ fn configs_in_an_rpak_are_checked_before_it_runs() {
     };
     let output = run("speed = 2\n");
     assert!(output.status.success(), "{}", stderr(&output));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("name = \"@alice/ui\""), "{stdout}");
+    let config = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("config = \"")?.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("no config in {stdout}"));
+    let json = fs::read_to_string(config).unwrap();
+    assert_eq!(json, r#"{"speed":2}"#);
 
     let output = run("speed = \"fast\"\n");
     assert!(!output.status.success());

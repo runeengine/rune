@@ -3,7 +3,7 @@ mod mods;
 mod reader;
 
 pub use builder::RunePluginBuilder;
-pub use mods::ModSource;
+pub use mods::{ModConfig, ModSource};
 pub use reader::DirReader;
 
 use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
@@ -159,6 +159,50 @@ mod tests {
         assert!(transform.data::<ReflectDeserialize>().is_some());
     }
 
+    #[test]
+    fn configs_are_components_that_mods_find_by_name() {
+        use bevy::ecs::query::QueryBuilder;
+        use bevy::ecs::world::FilteredEntityRef;
+        use wasvy::runtime::component::{ComponentRef, get_component};
+        use wasvy::runtime::serialize::CodecResource;
+
+        let module = |name: &str, config| ModSource {
+            name: name.to_owned(),
+            dir: std::env::temp_dir().join(name),
+            entry: "mod.wasm".into(),
+            config,
+        };
+        let json = r#"{ "speed": 2 }"#;
+        let config = ModConfig {
+            name: "@alice/ui".to_owned(),
+            json: json.to_owned(),
+        };
+        let mods = vec![module("plain", None), module("ui", Some(config))];
+        let mut app = App::new();
+        app.add_plugins(RunePlugin::builder().minimal(true).mods(mods).build());
+        app.finish();
+        app.cleanup();
+        app.update();
+
+        // As wasvy finds and reads them for a mod.
+        let world = app.world_mut();
+        let mut found = |name: &str| -> Vec<String> {
+            let config = ComponentRef::new(&format!("rune:config/{name}"), world).unwrap();
+            let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
+                .ref_id(config.component_id())
+                .build();
+            let types = world.resource::<AppTypeRegistry>();
+            let codec = world.resource::<CodecResource>();
+            let get = |entity| get_component(&entity, &config, types, codec).unwrap();
+            query
+                .iter(world)
+                .map(|entity| String::from_utf8(get(entity)).unwrap())
+                .collect()
+        };
+        assert_eq!(found("@alice/ui"), [json]);
+        assert!(found("ui").is_empty() && found("plain").is_empty());
+    }
+
     /// Reads `<dir>/<path>` as text that says both, and remembers what it was asked for.
     struct Named(PathBuf, Arc<Mutex<Vec<PathBuf>>>);
 
@@ -200,6 +244,7 @@ mod tests {
                 name: "ui".to_owned(),
                 dir: "mods/ui".into(),
                 entry: "ui.wasm".into(),
+                config: None,
             }])
             .dir_reader(move |dir| Box::new(Named(dir.to_owned(), Arc::clone(&log))))
             .build();

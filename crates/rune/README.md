@@ -17,10 +17,12 @@ Rune::new().with_options(options).run()?;
 
 Relative project paths are resolved against the current directory. `RunOptions` also selects
 headless (`minimal`) and debug modes, holds the project's own arguments (`args`, the
-`ProjectArgs` resource), and its mods (`mods`, `ModSource`s, loaded in order).
+`ProjectArgs` resource), and its mods (`mods`, `ModSource`s, loaded in order), each with its
+config (`ModConfig`), if it takes one.
 
 The library resolves no mods and reads only that `rune.toml` exists: whoever runs a project
-resolves its mods first, as the `rune` front does (with scribe) before starting `rune-rt`.
+resolves its mods first, and reads and checks their configs, as the `rune` front does (with scribe)
+before starting `rune-rt`.
 
 The Bevy setup itself lives in [`bevy_rune`](https://github.com/runeengine/rune/tree/main/crates/bevy_rune); this crate turns run options into
 that plugin and starts the app.

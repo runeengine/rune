@@ -4,7 +4,7 @@
 #![cfg(target_family = "wasm")]
 
 use js_sys::{Array, Object, Reflect, Uint8Array};
-use rpak::{Limits, Package};
+use rpak::{Limits, Package, config_path, config_to_json};
 use rune_manifest::rune_versions;
 use semver::{Version, VersionReq};
 use wasm_bindgen::prelude::*;
@@ -20,9 +20,15 @@ export interface Project {
   files: { path: string; data: Uint8Array }[];
   /**
    * In the order they are loaded. `name` is what the project calls the mod. `component` is still
-   * to be compiled, and not in `files`.
+   * to be compiled, and not in `files`. `config` is there if the mod takes one.
    */
-  mods: { name: string; hash: string; component: Uint8Array }[];
+  mods: { name: string; hash: string; component: Uint8Array; config?: Config }[];
+}
+
+/** What a mod is configured with: its own name, which it knows the config by, and JSON. */
+export interface Config {
+  mod: string;
+  json: string;
 }
 "#;
 
@@ -59,11 +65,23 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
         let compat = rune_versions(&module.manifest().compat);
         let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
         check(&format!("mod `{alias}`"), compat, version.as_ref())?;
-        mods.push(&object(&[
+        let mut fields = vec![
             ("name", alias.into()),
             ("hash", module.content_hash().to_string().into()),
             ("component", Uint8Array::from(module.entry()).into()),
-        ]));
+        ];
+        if module.manifest().config.is_some() {
+            // Whoever packed it checked it by the schema.
+            let config = package.configs().get(alias).map_or("", String::as_str);
+            let json = config_to_json(config)
+                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(alias))))?;
+            let config = object(&[
+                ("mod", (&module.manifest().module.name).into()),
+                ("json", json.to_string().into()),
+            ]);
+            fields.push(("config", config.into()));
+        }
+        mods.push(&object(&fields));
     }
     Ok(object(&[
         ("name", (&project.name).into()),

@@ -2,12 +2,23 @@
 //! mod list (see "Resolving mods" in `docs/design/toolchains.md`): runtimes never read
 //! `rune.lock`, so its format can change with the front alone.
 
+use crate::config::Config;
 use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
 use semver::VersionReq;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// The mods of a project, and what they are given.
+#[derive(Debug)]
+pub struct ProjectMods {
+    /// Without the configs, which are only files once [`write_list`] writes them.
+    pub list: ModList,
+    /// By the aliases of the mods: one for each mod that takes a config.
+    configs: BTreeMap<String, Config>,
+}
 
 /// Whether [`resolve`] builds the mods a project names by `path` and that are written in Rust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +43,7 @@ pub enum Build {
 /// Mods of the project's own are then built, as `build` says; `offline` holds for Cargo too.
 ///
 /// [`REGISTRY_ENV`]: scribe::cli::REGISTRY_ENV
-pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModList, String> {
+pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
@@ -123,13 +134,13 @@ fn build_mods(
     Ok(())
 }
 
-/// The mod list of `resolved`, the mods of the project in `project_dir` with `requirement`, if all
-/// of them fit it, and the project's configs fit them.
+/// The mods `resolved`, of the project in `project_dir` with `requirement`, if all of them fit it, and
+/// the project's configs fit them.
 pub fn list(
     project_dir: &Path,
     requirement: Option<&VersionReq>,
     resolved: Vec<ResolvedMod>,
-) -> Result<ModList, String> {
+) -> Result<ProjectMods, String> {
     let incompatible = scribe::incompatible_mods(requirement, &resolved);
     if !incompatible.is_empty() {
         return Err(scribe::Error::Incompatible {
@@ -138,7 +149,7 @@ pub fn list(
         }
         .to_string());
     }
-    crate::config::check(project_dir, &resolved)?;
+    let configs = crate::config::read(project_dir, &resolved)?;
     let mods = resolved
         .into_iter()
         .map(|module| LaunchMod {
@@ -148,25 +159,51 @@ pub fn list(
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
             id: module.alias,
+            name: None,
             version: module.version,
             dir: module.dir,
+            config: None,
         })
         .collect();
     let list = ModList { mods };
     list.validate()?;
-    Ok(list)
+    Ok(ProjectMods { list, configs })
 }
 
 /// Name of the mod list in a project's run directory.
 const MOD_LIST_FILE_NAME: &str = "mods.toml";
 
-/// Writes `list` for the project in `project_dir` (absolute) and returns its path: a fixed
-/// path per project under the Rune home (see [`run_dir`]), overwritten on every run and kept
-/// afterwards. Nothing is written in the project directory, which may be read-only (an
-/// unpacked rpak), and nothing piles up when `rune` is stopped.
-pub fn write_list(list: &ModList, project_dir: &Path) -> Result<PathBuf, String> {
+/// Directory of the configs in a project's run directory, called `<alias>.json`.
+const CONFIG_DIR: &str = "config";
+
+/// Writes the list of `mods` and their configs, for the project in `project_dir` (absolute), and
+/// returns the path of the list: a fixed path per project under the Rune home (see [`run_dir`]),
+/// overwritten on every run and kept afterwards. Nothing is written in the project directory,
+/// which may be read-only (an unpacked rpak), and nothing piles up when `rune` is stopped.
+pub fn write_list(mods: ProjectMods, project_dir: &Path) -> Result<PathBuf, String> {
     let home = scribe::RuneHome::from_env().map_err(|e| e.to_string())?;
-    let path = run_dir(&home, project_dir).join(MOD_LIST_FILE_NAME);
+    write_to(mods, &run_dir(&home, project_dir))
+}
+
+fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
+    let ProjectMods { mut list, configs } = mods;
+    let config_dir = dir.join(CONFIG_DIR);
+    if !configs.is_empty() {
+        std::fs::create_dir_all(&config_dir)
+            .map_err(|e| format!("{}: {e}", config_dir.display()))?;
+    }
+    for module in &mut list.mods {
+        // Runtimes that know no configs refuse a list with one, so only mods that take one have it.
+        let Some(config) = configs.get(&module.id) else {
+            continue;
+        };
+        let path = config_dir.join(format!("{}.json", module.id));
+        rune_toolchain::write_atomic(&path, config.value.to_string().as_bytes())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        module.name = Some(config.name.clone());
+        module.config = Some(path);
+    }
+    let path = dir.join(MOD_LIST_FILE_NAME);
     list.write(&path).map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -182,6 +219,7 @@ pub fn run_dir(home: &scribe::RuneHome, project_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use semver::Version;
 
     #[test]
     fn each_project_has_its_own_run_dir() {
@@ -191,5 +229,39 @@ mod tests {
         assert_eq!(run_dir(&home, &a), run_dir(&home, &a));
         assert_ne!(run_dir(&home, &a), run_dir(&home, &b));
         assert!(run_dir(&home, &a).starts_with(home.runs_dir()));
+    }
+
+    #[test]
+    fn only_mods_that_take_a_config_are_listed_with_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let module = |id: &str| LaunchMod {
+            id: id.to_owned(),
+            name: None,
+            version: Version::new(1, 0, 0),
+            dir: temp.path().join(id),
+            entry: "mod.wasm".into(),
+            config: None,
+        };
+        let config = |speed: u32| ProjectMods {
+            list: ModList {
+                mods: vec![module("plain"), module("ui")],
+            },
+            configs: BTreeMap::from([(
+                "ui".to_owned(),
+                Config {
+                    name: "@alice/ui".to_owned(),
+                    value: serde_json::json!({ "speed": speed }),
+                },
+            )]),
+        };
+        let dir = temp.path().join("run");
+        for speed in [1, 2] {
+            let path = write_to(config(speed), &dir).unwrap();
+            let list = ModList::read(&path).unwrap();
+            assert_eq!(list.mods[0], module("plain"));
+            assert_eq!(list.mods[1].name.as_deref(), Some("@alice/ui"));
+            let json = std::fs::read_to_string(list.mods[1].config.as_ref().unwrap()).unwrap();
+            assert_eq!(json, format!("{{\"speed\":{speed}}}"));
+        }
     }
 }

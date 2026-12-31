@@ -3,11 +3,11 @@
 //! it bundles.
 
 use crate::mods::Build;
+use crate::mods::ProjectMods;
 use crate::size;
 use rmod::Compat;
 use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
 use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, rune_versions};
-use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -45,6 +45,7 @@ pub fn pack(
         .map_err(|e| format!("invalid path {}: {e}", project_dir.display()))?;
     let offline = offline || crate::pick::offline_from_env();
     let mods = crate::mods::resolve(&project_dir, offline, build)?
+        .list
         .mods
         .into_iter()
         .map(|module| Ok((module.id, rmod::Package::from_mod_dir(module.dir)?)))
@@ -227,7 +228,7 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
 
 /// The mods the rpak unpacked in `dir` bundles, each fitting its Rune requirement. Neither the
 /// mod store nor a registry is used, nor the `path` a mod had where the rpak was made.
-pub fn mods(dir: &Path) -> Result<ModList, String> {
+pub fn mods(dir: &Path) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     let mods = manifest

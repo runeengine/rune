@@ -56,7 +56,7 @@ pub use metadata::{
 pub use mods::{LaunchMod, ModList, is_valid_mod_id};
 pub use projects::{KnownProject, PROJECTS_FILE_NAME};
 pub use select::{Override, Reason, Request, Selection};
-pub use store::Toolchains;
+pub use store::{Toolchains, write_atomic};
 
 #[cfg(feature = "install")]
 pub use dist::{DIST_SERVER_ENV, Dist, Server};
