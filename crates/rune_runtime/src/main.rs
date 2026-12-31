@@ -4,7 +4,7 @@
 //! and starts its runtime as described by the front to runtime contract (see
 //! [`rune_toolchain::Launch`]).
 
-use rune::{ModConfig, ModSource, RunOptions, Rune};
+use rune::{ModConfig, ModSource, RunOptions, Rune, Scenes};
 use rune_toolchain::{
     EXIT_FAILURE, EXIT_USAGE, Launch, LaunchMod, METADATA_ARG, ModList, SUPPORTED_CONTRACTS,
     runtime_metadata,
@@ -40,15 +40,15 @@ fn main() -> ExitCode {
     };
 
     // The mods the front resolved: the runtime resolves nothing itself.
-    let mods = match &launch.mods {
+    let (mods, scenes) = match &launch.mods {
         Some(path) => match read_mods(path) {
-            Ok(mods) => mods,
+            Ok(read) => read,
             Err(e) => {
                 eprintln!("error: {e}");
                 return ExitCode::from(EXIT_FAILURE);
             }
         },
-        None => Vec::new(),
+        None => (Vec::new(), Scenes::default()),
     };
     let options = RunOptions {
         project_dir: launch.project_dir,
@@ -56,6 +56,7 @@ fn main() -> ExitCode {
         debug: launch.debug,
         args: launch.args,
         mods,
+        scenes,
     };
     match Rune::new().with_options(options).run() {
         Ok(exit) if exit.is_success() => ExitCode::SUCCESS,
@@ -69,8 +70,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// The mods in the list at `path`, with their configs, which are passed on as they are.
-fn read_mods(path: &Path) -> Result<Vec<ModSource>, String> {
+/// The mods in the list at `path`, with their configs, which are passed on as they are, and the scenes.
+fn read_mods(path: &Path) -> Result<(Vec<ModSource>, Scenes), String> {
     let list = ModList::read(path).map_err(|e| e.to_string())?;
     let source = |module: LaunchMod| {
         let config = match module.name.zip(module.config) {
@@ -88,7 +89,15 @@ fn read_mods(path: &Path) -> Result<Vec<ModSource>, String> {
             config,
         })
     };
-    list.mods.into_iter().map(source).collect()
+    let scenes = match &list.scenes {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|json| Scenes::from_json(&json))
+            .map_err(|e| format!("{}: {e}", path.display()))?,
+        None => Scenes::default(),
+    };
+    let mods = list.mods.into_iter().map(source);
+    Ok((mods.collect::<Result<_, String>>()?, scenes))
 }
 
 /// Prints the `toolchain.toml` describing this runtime, with this executable's file name as

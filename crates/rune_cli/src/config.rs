@@ -310,8 +310,8 @@ impl Messages<'_> {
 /// The paths of the assets in an rpak of the project, and of the files that are left out of one.
 type AssetPaths = (BTreeSet<String>, BTreeSet<String>);
 
-/// The assets that configs can name.
-struct Assets {
+/// The assets that configs and scenes can name.
+pub struct Assets {
     project_dir: PathBuf,
     purpose: Purpose,
     /// Only looked for when a config names an asset.
@@ -319,7 +319,7 @@ struct Assets {
 }
 
 impl Assets {
-    fn new(project_dir: &Path, purpose: Purpose) -> Self {
+    pub fn new(project_dir: &Path, purpose: Purpose) -> Self {
         Self {
             project_dir: project_dir.to_owned(),
             purpose,
@@ -334,7 +334,7 @@ impl Assets {
     }
 
     /// Checks that there is an asset `path` of `kind`, or says why not.
-    fn check(&self, kind: &str, path: &str) -> Result<(), String> {
+    pub fn check(&self, kind: &str, path: &str) -> Result<(), String> {
         rune_manifest::check_asset(kind, path)?;
         let (paths, excluded) = self.paths.get_or_init(|| self.list()).as_ref()?;
         let file = format!("{}/{path}", rpak::ASSETS_DIR);

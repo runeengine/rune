@@ -64,7 +64,7 @@ export async function start(
 ): Promise<typeof Runtime> {
   const runtime: typeof Runtime = await import(`./pkg/${build.runtime}/runtime.js`);
   await runtime.default();
-  runtime.start(canvas, prepared.assets, prepared.mods, prepared.configs);
+  runtime.start(canvas, prepared.assets, prepared.mods, prepared.configs, prepared.scenes);
   return runtime;
 }
 

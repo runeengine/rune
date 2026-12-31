@@ -1,6 +1,6 @@
 use bevy::app::{App, AppExit};
 use bevy::asset::io::ErasedAssetReader;
-use bevy_rune::{DirReader, ModSource, RunePlugin};
+use bevy_rune::{DirReader, ModSource, RunePlugin, Scenes};
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -75,7 +75,8 @@ impl Rune {
             .debug(self.run_options.debug)
             .args(self.run_options.args.clone())
             .asset_dir(project_dir.join(ASSETS_DIR))
-            .mods(self.run_options.mods.clone());
+            .mods(self.run_options.mods.clone())
+            .scenes(self.run_options.scenes.clone());
         if let Some(reader) = self.dir_reader.clone() {
             plugin.dir_reader(move |dir| reader(dir));
         }
@@ -121,6 +122,8 @@ pub struct RunOptions {
     pub args: Vec<OsString>,
     /// The project's mods, resolved, in the order they are loaded.
     pub mods: Vec<ModSource>,
+    /// The scenes of the project. The entities of `main` are there before any mod is loaded.
+    pub scenes: Scenes,
 }
 
 impl Default for RunOptions {
@@ -131,6 +134,7 @@ impl Default for RunOptions {
             debug: false,
             args: Vec::new(),
             mods: Vec::new(),
+            scenes: Scenes::default(),
         }
     }
 }

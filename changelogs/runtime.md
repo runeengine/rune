@@ -14,13 +14,16 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
   `rune:config/<the mod's own name>`. In the library, it is `ModConfig`.
 - Mods can give components assets by path: `{ "image": { "Path": "player.png" } }` is a `Sprite` with
   that image.
+- The entities that a project places in its scene `main` are there before any mod is loaded, with the components of
+  mods as JSON under `rune:component/<the mod's own name>/<component>`. In the library, it is `Scenes`.
 
 ### Changed
 
-- Breaking: `ModSource` has a new field, `config`.
+- Breaking: `ModSource` has a new field, `config`, and `RunOptions` one, `scenes`.
 
 ### Fixed
 
+- A mod that shows an image no longer ends a project that runs with `--minimal`.
 - Mods can use Bevy's components, such as `Transform`, and text without a font of its own is drawn.
 - Warnings and errors, such as those of mods, are shown when a project runs in a window. `RUST_LOG`
   shows more.

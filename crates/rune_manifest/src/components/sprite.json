@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "An image",
+  "properties": {
+    "image": {
+      "type": "string",
+      "description": "The image, in the assets of the project",
+      "x-rune-asset": "image"
+    }
+  },
+  "required": ["image"],
+  "additionalProperties": false
+}

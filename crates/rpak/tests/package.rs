@@ -2,6 +2,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use rpak::{Error, Limits, Package, ProjectFiles};
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 
 /// What a runtime may call the files in its project directories.
@@ -599,5 +600,48 @@ fn assets_have_paths_that_every_system_can_have() {
         let error = pack(paths).unwrap_err();
         assert!(matches!(error, Error::Asset(_)), "{paths:?}: {error}");
         assert!(error.to_string().contains(expected), "{paths:?}: {error}");
+    }
+}
+
+#[test]
+fn scenes_are_packed_as_they_are() {
+    let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
+    let with = |name: &str, scene: &str| {
+        Package::new(project.to_owned(), None, [], BTreeMap::new())
+            .unwrap()
+            .with_scenes([(name.to_owned(), scene.to_owned())].into())
+    };
+    let scene = "# Kept\n[[entity]]\n";
+    let package = with("main", scene).unwrap();
+    assert_eq!(package.files()["scenes/main.toml"], scene.as_bytes());
+    let read = Package::from_archive(&package.to_archive(), Limits::default()).unwrap();
+    assert_eq!(read, package);
+    assert_eq!(read.scenes()["main"], scene);
+    for name in ["", "Main", "a/b", "a.b"] {
+        let error = with(name, scene).unwrap_err();
+        assert!(matches!(error, Error::Scene(_)), "{name}: {error}");
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("a");
+    package.unpack(&dir, NAMES).unwrap();
+    // Left there by a system or an editor.
+    fs::write(dir.join("scenes/.main.toml.swp"), "").unwrap();
+    let (again, _) = Package::from_project_dir(&dir, NAMES, []).unwrap();
+    assert_eq!(again, package);
+    for name in ["main.json", "Main 2.toml", ".toml.txt~"] {
+        let path = dir.join("scenes").join(name.trim_start_matches('.'));
+        fs::write(&path, "").unwrap();
+        let error = Package::from_project_dir(&dir, NAMES, []).unwrap_err();
+        assert!(error.to_string().contains("is not named"), "{error}");
+        fs::remove_file(path).unwrap();
+    }
+
+    let file = |path| (path, tar::EntryType::Regular, &b""[..]);
+    let manifest = ("rpak.toml", tar::EntryType::Regular, project.as_bytes());
+    for path in ["scenes/a/b.toml", "scenes/main.json"] {
+        let archive = raw_archive(&[manifest, file(path)]);
+        let error = Package::from_archive(&archive, Limits::default()).unwrap_err();
+        assert!(error.to_string().contains("is not named"), "{error}");
     }
 }

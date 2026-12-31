@@ -17,6 +17,7 @@ name = "rpak_manifest"
 # `std` is needed to deserialize paths.
 serde = { workspace = true, features = ["derive", "std"] }
 semver = { workspace = true, features = ["serde"] }
+serde_json.workspace = true
 toml.workspace = true
 rmod.workspace = true
 

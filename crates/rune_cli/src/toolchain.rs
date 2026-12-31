@@ -375,7 +375,7 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
-    let mod_list = if mods.list.mods.is_empty() {
+    let mod_list = if mods.is_empty() {
         None
     } else {
         match crate::mods::write_list(mods, &launch.project_dir) {

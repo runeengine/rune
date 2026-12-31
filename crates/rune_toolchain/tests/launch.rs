@@ -185,6 +185,7 @@ fn mod_lists_round_trip_and_are_checked() {
     };
     let config = dir.join("physics.json");
     let list = ModList {
+        scenes: Some(dir.join("scenes.json")),
         mods: vec![
             module("ui", dir.clone(), "ui.wasm"),
             configured("physics", "@alice/physics", config.clone()),
@@ -193,11 +194,19 @@ fn mod_lists_round_trip_and_are_checked() {
     let path = std::path::Path::new("mods.toml");
     assert_eq!(ModList::from_toml(&list.to_toml(), path).unwrap(), list);
 
-    // Older runtimes know neither, and refuse what they do not know.
+    // Older runtimes know none of these, and refuse what they do not know.
     let plain = ModList {
+        scenes: None,
         mods: vec![module("ui", dir.clone(), "ui.wasm")],
     };
-    assert!(!plain.to_toml().contains("name") && !plain.to_toml().contains("config"));
+    for field in ["name", "config", "scenes"] {
+        assert!(!plain.to_toml().contains(field), "{field}");
+    }
+    let bad = ModList {
+        scenes: Some("scenes.json".into()),
+        ..plain
+    };
+    assert!(ModList::from_toml(&bad.to_toml(), path).is_err());
 
     for bad in [
         vec![module("Physics", dir.clone(), "physics.wasm")],
@@ -221,7 +230,11 @@ fn mod_lists_round_trip_and_are_checked() {
             ..configured("physics", "physics", config.clone())
         }],
     ] {
-        let text = ModList { mods: bad }.to_toml();
+        let list = ModList {
+            scenes: None,
+            mods: bad,
+        };
+        let text = list.to_toml();
         assert!(ModList::from_toml(&text, path).is_err(), "{text}");
     }
 }

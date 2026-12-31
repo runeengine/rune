@@ -2,16 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
-    "text": {
-      "type": "string",
-      "title": "Text",
-      "description": "What to show",
-      "default": "Hello from a mod"
-    },
     "speed": {
       "type": "number",
       "title": "Speed",
-      "description": "Radians that the text turns every frame. Below 0, it turns clockwise",
+      "description": "Radians that a text turns every frame if it says nothing else. Below 0, it turns clockwise",
       "default": 0.02,
       "minimum": -3,
       "maximum": 3
@@ -19,7 +13,7 @@
     "image": {
       "type": "string",
       "title": "Image",
-      "description": "An image to show above the text, in the assets of the project. Without it, there is none",
+      "description": "An image to show at the top, in the assets of the project. Without it, there is none",
       "x-rune-asset": "image"
     }
   },

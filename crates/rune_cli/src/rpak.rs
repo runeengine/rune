@@ -195,6 +195,10 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
         ));
     }
 
+    let scenes: Vec<_> = package.scenes().keys().map(String::as_str).collect();
+    if !scenes.is_empty() {
+        lines.push(format!("scenes:  {}", scenes.join(", ")));
+    }
     let assets = format!("{ASSETS_DIR}/");
     let count = contents.keys().filter(|path| path.starts_with(&assets));
     lines.push(format!(

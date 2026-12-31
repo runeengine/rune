@@ -1,0 +1,17 @@
+# What is there when the project starts. `rune.*` is what Rune has, and `mods.spinner.*` what the mod
+# `spinner` defines, by the schemas in mods/spinner.
+[[entity]]
+rune.camera = {}
+
+[[entity]]
+name = "greeting"
+rune.transform = { scale = 2 }
+mods.spinner.text = { text = "Hello from a scene" }
+
+[[entity]]
+rune.transform = { position = [0, -100] }
+mods.spinner.text = { text = "The other way", speed = -0.01 }
+
+[[entity]]
+rune.transform = { position = [280, 0], rotation = 45 }
+rune.sprite = { image = "mark.png" } # assets/mark.png

@@ -105,7 +105,7 @@ this machine only, and opens it.
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
 
 1. The worker checks the rpak, with the `rpak` crate, and that the project and its mods work with
-   this version of Rune. It makes JSON of the configs for the mods, but does not check them by their
+   this version of Rune. It makes JSON of the configs for the mods and of the scenes, but does not check them by their
    schemas: `rune run --web` and `rune pack` do that before.
 2. It writes the rpak's files to OPFS, and compiles each mod there, by its content hash. Both are
    kept: the next run needs neither the compiler nor to unpack.

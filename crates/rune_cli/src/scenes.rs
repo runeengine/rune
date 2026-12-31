@@ -1,0 +1,215 @@
+//! The scenes of a project, `scenes/<name>.toml`, read and checked by the schemas of what is in them (see
+//! `spec/rpak.md`).
+
+use crate::config::{Assets, Purpose, joined};
+use rmod::{ConfigSchema, item_key};
+use rune_manifest::{COMPONENTS, CONFIG_KEYWORDS, MANIFEST_FILE_NAME, RUNTIME_NAME, Scene};
+use scribe::ResolvedMod;
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+/// The scenes of the project in `project_dir` with `mods`, as the runtime gets them, or `None` if it has none.
+///
+/// Fails if a scene has something that is not there, or whose values do not fit its schema or name assets that are
+/// not there for `purpose`, and says all that is wrong, not only the first.
+pub fn read(
+    project_dir: &Path,
+    mods: &[(String, ResolvedMod)],
+    purpose: Purpose,
+) -> Result<Option<Value>, String> {
+    let files = rpak::read_scenes(project_dir).map_err(|e| e.to_string())?;
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
+    let mut errors = Vec::new();
+    let mut scenes = BTreeMap::new();
+    for (name, text) in &files {
+        match Scene::parse(text) {
+            Ok(scene) => {
+                scenes.insert(name.clone(), scene);
+            }
+            Err(more) => {
+                let path = rpak::scene_path(name);
+                errors.extend(more.iter().map(|e| format!("{path}: {e}")));
+            }
+        }
+    }
+    let mut checker = Checker {
+        others: manifest.compat.runtimes().map(|(name, _)| name).collect(),
+        mods: BTreeMap::new(),
+        rune: BTreeMap::new(),
+        assets: Arc::new(Assets::new(project_dir, purpose)),
+    };
+    for (name, schema) in COMPONENTS {
+        checker.rune.insert(name.to_owned(), checker.parse(schema)?);
+    }
+    for (_, module) in mods {
+        if let Some(alias) = &module.alias {
+            checker.mods.insert(alias, Module::new(module)?);
+        }
+    }
+    for (name, scene) in &scenes {
+        let path = rpak::scene_path(name);
+        for (index, entity) in scene.entities.iter().enumerate() {
+            let entity_is = entity.describe(index);
+            let found = checker.check(entity)?;
+            errors.extend(found.iter().map(|e| format!("{path}: {entity_is}: {e}")));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(joined(&errors));
+    }
+    rune_manifest::scenes_to_json(&scenes, |alias| {
+        checker.mods.get(alias).map(|module| module.name)
+    })
+    .map(Some)
+}
+
+/// What the components in scenes are checked by.
+struct Checker<'a> {
+    /// The runtimes that the project names.
+    others: Vec<&'a str>,
+    /// By alias.
+    mods: BTreeMap<&'a str, Module<'a>>,
+    /// The components that Rune has.
+    rune: BTreeMap<String, ConfigSchema>,
+    assets: Arc<Assets>,
+}
+
+/// A mod that scenes can name, with its components.
+struct Module<'a> {
+    name: &'a str,
+    dir: &'a Path,
+    manifest: rmod::Manifest,
+    /// Those that were needed.
+    schemas: BTreeMap<String, ConfigSchema>,
+}
+
+impl<'a> Module<'a> {
+    fn new(module: &'a ResolvedMod) -> Result<Self, String> {
+        Ok(Self {
+            name: &module.name,
+            dir: &module.dir,
+            manifest: rmod::Manifest::from_mod_dir(&module.dir).map_err(|e| e.to_string())?,
+            schemas: BTreeMap::new(),
+        })
+    }
+}
+
+impl Checker<'_> {
+    fn parse(&self, schema: &str) -> Result<ConfigSchema, String> {
+        let assets = Arc::clone(&self.assets);
+        let check = move |kind: &str, path: &str| assets.check(kind, path);
+        ConfigSchema::parse(schema, CONFIG_KEYWORDS, check)
+    }
+
+    /// All that is wrong with `entity`. Fails if that cannot be told.
+    fn check(&mut self, entity: &rpak::Entity) -> Result<Vec<String>, String> {
+        let mut errors = Vec::new();
+        for (runtime, components) in &entity.runtimes {
+            if runtime != RUNTIME_NAME {
+                // Most likely it is mistyped.
+                if !self.others.contains(&runtime.as_str()) {
+                    errors.push(format!(
+                        "there is no `{runtime}`: an entity has `name`, `mods` and `{RUNTIME_NAME}`, or another \
+                         runtime that [compat] in {MANIFEST_FILE_NAME} names"
+                    ));
+                }
+                continue;
+            }
+            for (component, values) in components {
+                let path = format!("{runtime}.{}", item_key(component));
+                match self.rune.get(component) {
+                    Some(schema) => check_values(&mut errors, schema, values, &path, ""),
+                    None => errors.push(format!(
+                        "there is no `{path}`: Rune has {}",
+                        listed(self.rune.keys())
+                    )),
+                }
+            }
+        }
+        for (alias, components) in &entity.mods {
+            if !self.mods.contains_key(alias.as_str()) {
+                errors.push(format!(
+                    "`mods.{}`: there is no such mod in [mods] of {MANIFEST_FILE_NAME}, which has {}",
+                    item_key(alias),
+                    listed(self.mods.keys())
+                ));
+                continue;
+            }
+            for (component, values) in components {
+                let path = format!("mods.{alias}.{}", item_key(component));
+                self.load(alias, component)?;
+                let module = &self.mods[alias.as_str()];
+                let name = module.name;
+                match module.schemas.get(component) {
+                    Some(schema) => {
+                        check_values(
+                            &mut errors,
+                            schema,
+                            values,
+                            &path,
+                            &format!(", for `{name}`"),
+                        );
+                    }
+                    None => errors.push(format!(
+                        "there is no `{path}`: `{name}` has {}",
+                        listed(module.manifest.components.keys())
+                    )),
+                }
+            }
+        }
+        Ok(errors)
+    }
+
+    /// Reads the schema of `component` of the mod `alias`, if there is one and it was not read yet.
+    fn load(&mut self, alias: &str, component: &str) -> Result<(), String> {
+        let module = &self.mods[alias];
+        let Some(info) = module.manifest.components.get(component) else {
+            return Ok(());
+        };
+        if module.schemas.contains_key(component) {
+            return Ok(());
+        }
+        let path = module.dir.join(&info.schema);
+        let schema =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let schema = self
+            .parse(&schema)
+            .map_err(|e| format!("invalid schema {}: {e}", path.display()))?;
+        let module = self.mods.get_mut(alias).expect("it was just there");
+        module.schemas.insert(component.to_owned(), schema);
+        Ok(())
+    }
+}
+
+/// Adds to `errors` what is wrong with `values`, those of the component at `path`. `whose` is put after each.
+fn check_values(
+    errors: &mut Vec<String>,
+    schema: &ConfigSchema,
+    values: &Map<String, Value>,
+    path: &str,
+    whose: &str,
+) {
+    let found = schema.validate(&Value::Object(values.clone())).err();
+    for error in found.unwrap_or_default() {
+        let item = match error.item.as_str() {
+            "" => path.to_owned(),
+            item => format!("{path}.{item}"),
+        };
+        errors.push(format!("`{item}`: {}{whose}", error.message));
+    }
+}
+
+/// `names` as text, or `none`.
+fn listed(names: impl Iterator<Item = impl std::fmt::Display>) -> String {
+    let names: Vec<_> = names.map(|name| format!("`{name}`")).collect();
+    if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    }
+}

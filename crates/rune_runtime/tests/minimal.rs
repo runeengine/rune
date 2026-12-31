@@ -27,25 +27,52 @@ fn minimal_mode_runs_mods() {
         entry: "minimal_mod.wasm".into(),
         config: None,
     };
-    runs(project_dir, module, "Hello from minimal_mod!");
+    runs(project_dir, module, None, "Hello from minimal_mod!");
 }
 
 #[test]
 fn mods_get_their_configs() {
     let temp = tempfile::tempdir().unwrap();
     let config = temp.path().join("spinner.json");
-    std::fs::write(&config, r#"{"text":"Hello from a test"}"#).unwrap();
-    let project_dir = example("projects/hello_web");
+    std::fs::write(&config, r#"{"speed":0.5}"#).unwrap();
     let module = LaunchMod {
+        name: Some("spinner".into()),
+        config: Some(config),
+        ..spinner()
+    };
+    runs(
+        example("projects/hello_web"),
+        module,
+        None,
+        "It turns by 0.5",
+    );
+}
+
+#[test]
+fn mods_find_what_a_scene_places() {
+    let temp = tempfile::tempdir().unwrap();
+    let scenes = temp.path().join("scenes.json");
+    let json = r#"{ "main": [
+        { "rune": { "camera": {}, "sprite": { "image": "mark.png" } } },
+        { "components": { "rune:component/spinner/text": { "text": "Hello from a test" } } }
+    ] }"#;
+    std::fs::write(&scenes, json).unwrap();
+    let project_dir = example("projects/hello_web");
+    let greeting = "It shows: Hello from a test";
+    runs(project_dir, spinner(), Some(scenes), greeting);
+}
+
+/// The mod of `hello_web`, without a config.
+fn spinner() -> LaunchMod {
+    LaunchMod {
         // Not what the mod calls itself, by which it finds its config.
         id: "text".into(),
-        name: Some("spinner".into()),
+        name: None,
         version: "0.1.0".parse().unwrap(),
-        dir: project_dir.join("mods/spinner"),
+        dir: example("projects/hello_web/mods/spinner"),
         entry: "spinner.wasm".into(),
-        config: Some(config),
-    };
-    runs(project_dir, module, "It shows: Hello from a test");
+        config: None,
+    }
 }
 
 /// The absolute path of `path` in `examples`.
@@ -54,11 +81,15 @@ fn example(path: &str) -> PathBuf {
     std::path::absolute(examples.join(path)).unwrap()
 }
 
-/// Runs the project in `project_dir` with `module` until that prints a line with `greeting`.
-fn runs(project_dir: PathBuf, module: LaunchMod, greeting: &str) {
+/// Runs the project in `project_dir` with `module`, and the scenes in the file `scenes`, until that prints a line with `greeting`.
+fn runs(project_dir: PathBuf, module: LaunchMod, scenes: Option<PathBuf>, greeting: &str) {
     let temp = tempfile::tempdir().unwrap();
     let mods = temp.path().join("mods.toml");
-    ModList { mods: vec![module] }.write(&mods).unwrap();
+    let list = ModList {
+        scenes,
+        mods: vec![module],
+    };
+    list.write(&mods).unwrap();
     let launch = Launch {
         project_dir,
         minimal: true,

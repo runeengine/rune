@@ -3,25 +3,25 @@
 //! An rpak is a packaged project (a game or an application) of a runtime, such as Rune, that can
 //! be published to the rpak registry, downloaded and run by the rpak app. It bundles the project's
 //! manifest and lockfile, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets, every mod
-//! it declares and the configs it gives them, so that running it needs neither a registry nor a
-//! mod store.
+//! it declares, the configs it gives them and its scenes, so that running it needs neither a registry
+//! nor a mod store.
 //!
 //! A [`Package`] is held in memory: this crate is also used where there is no file system, such as
-//! in a browser. Only [`Package::from_project_dir`], [`read_configs`] and [`Package::unpack`] use
-//! files. The format is a draft and will change.
+//! in a browser. Only [`Package::from_project_dir`], [`read_configs`], [`read_scenes`] and
+//! [`Package::unpack`] use files. The format is a draft and will change.
 
 mod configs;
 mod ignore_file;
 mod package;
 
-pub use configs::{CONFIG_DIR, config_path, read_configs};
+pub use configs::{CONFIG_DIR, SCENES_DIR, config_path, read_configs, read_scenes, scene_path};
 pub use ignore_file::list_assets;
 pub use package::{
     ARCHIVE_EXTENSION, ASSETS_DIR, DEPENDENCIES_DIR, LOCK_NAME, Limits, MANIFEST_NAME, MODS_DIR,
     Package,
 };
 pub use rmod::config_to_json;
-pub use rpak_manifest::ProjectFiles;
+pub use rpak_manifest::{Components, Entity, ProjectFiles, Scene};
 
 use std::fmt;
 use std::path::PathBuf;
@@ -58,6 +58,8 @@ pub enum Error {
     Mods(String),
     /// There is a config for something that is not a mod taking one.
     Config(String),
+    /// A scene has a name that it cannot have.
+    Scene(String),
     /// An asset has a path that not every system can have.
     Asset(String),
     /// An archive is malformed or holds files that do not belong in one.
@@ -74,9 +76,10 @@ impl fmt::Display for Error {
             Self::Manifest(source) => source.fmt(f),
             Self::Lockfile(source) => source.fmt(f),
             Self::Mod { name, source } => write!(f, "mod `{name}`: {source}"),
-            Self::Mods(message) | Self::Config(message) | Self::Asset(message) => {
-                f.write_str(message)
-            }
+            Self::Mods(message)
+            | Self::Config(message)
+            | Self::Scene(message)
+            | Self::Asset(message) => f.write_str(message),
             Self::InvalidArchive(message) => write!(f, "invalid rpak archive: {message}"),
             Self::TooLarge { limit } => {
                 write!(f, "rpak archive expands to more than {limit} bytes")

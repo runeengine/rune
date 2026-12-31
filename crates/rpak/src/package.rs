@@ -1,6 +1,8 @@
 //! Building and reading rpak archives.
 
-use crate::configs::{self, CONFIG_DIR, config_path, read_configs};
+use crate::configs::{
+    self, CONFIG_DIR, SCENES_DIR, config_path, read_configs, read_scenes, scene_path,
+};
 use crate::ignore_file::read_assets;
 use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use flate2::read::GzDecoder;
@@ -59,6 +61,8 @@ pub struct Package {
     dependencies: BTreeMap<String, rmod::Package>,
     /// The configs of mods, in TOML, by the aliases of the mods.
     configs: BTreeMap<String, String>,
+    /// The scenes, in TOML, by their names.
+    scenes: BTreeMap<String, String>,
     /// The assets, by path inside [`ASSETS_DIR`].
     assets: BTreeMap<String, Vec<u8>>,
 }
@@ -100,6 +104,7 @@ impl Package {
             mods: by_alias,
             dependencies,
             configs: BTreeMap::new(),
+            scenes: BTreeMap::new(),
             assets,
         })
     }
@@ -116,8 +121,18 @@ impl Package {
         Ok(self)
     }
 
+    /// The package with `scenes`, the contents of the files, by the names of the scenes. What is in them is not
+    /// checked.
+    pub fn with_scenes(mut self, scenes: BTreeMap<String, String>) -> Result<Self, Error> {
+        for name in scenes.keys() {
+            configs::check_scene_name(name)?;
+        }
+        self.scenes = scenes;
+        Ok(self)
+    }
+
     /// Builds a package from the project directory `dir`: its manifest and lockfile, called as `names` says,
-    /// configs and assets, and `mods`, its resolved mods as in [`new`](Self::new). Also returns the assets that are
+    /// configs, scenes and assets, and `mods`, its resolved mods as in [`new`](Self::new). Also returns the assets that are
     /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of the manifest may only
     /// have what the format does.
     pub fn from_project_dir(
@@ -139,7 +154,9 @@ impl Package {
         let (assets, excluded) = read_assets(dir)?;
         let package = Self::new(manifest_toml, lock_toml, mods, assets)?;
         let configs = read_configs(dir, &takes_config(&package.mods))?;
-        let package = package.with_configs(configs)?;
+        let package = package
+            .with_configs(configs)?
+            .with_scenes(read_scenes(dir)?)?;
         Ok((package, excluded))
     }
 
@@ -159,6 +176,7 @@ impl Package {
 
         let mut assets = BTreeMap::new();
         let mut configs = BTreeMap::new();
+        let mut scenes = BTreeMap::new();
         let mut mod_files: BTreeMap<_, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
         for (path, data) in files {
             match path.split_once('/') {
@@ -168,6 +186,10 @@ impl Package {
                 Some((CONFIG_DIR, inner)) => {
                     let data = utf8(&path, data)?;
                     configs.insert(configs::alias(inner)?.to_owned(), data);
+                }
+                Some((SCENES_DIR, inner)) => {
+                    let data = utf8(&path, data)?;
+                    scenes.insert(configs::scene_name(inner)?.to_owned(), data);
                 }
                 Some((MODS_DIR, inner)) if inner.contains('/') => {
                     let (name, inner) = inner.split_once('/').expect("it holds a `/`");
@@ -200,7 +222,9 @@ impl Package {
             }
             mods.push((is_declared.then_some(name), module));
         }
-        Self::new(manifest_toml, lock_toml, mods, assets)?.with_configs(configs)
+        Self::new(manifest_toml, lock_toml, mods, assets)?
+            .with_configs(configs)?
+            .with_scenes(scenes)
     }
 
     /// Builds the package's archive.
@@ -243,6 +267,9 @@ impl Package {
         }
         for (alias, config) in &self.configs {
             files.insert(config_path(alias), config.as_bytes());
+        }
+        for (name, scene) in &self.scenes {
+            files.insert(scene_path(name), scene.as_bytes());
         }
         for (path, data) in &self.assets {
             files.insert(format!("{ASSETS_DIR}/{path}"), data);
@@ -305,6 +332,11 @@ impl Package {
     /// The configs the project gives its mods, in TOML, by the aliases of the mods.
     pub fn configs(&self) -> &BTreeMap<String, String> {
         &self.configs
+    }
+
+    /// The scenes of the project, in TOML, by their names.
+    pub fn scenes(&self) -> &BTreeMap<String, String> {
+        &self.scenes
     }
 
     /// Path in the archive of the entry component of `module`, which a package has under `alias`, if it has one.

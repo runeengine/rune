@@ -198,7 +198,7 @@ The runtime has to have been built with what draws it, as those of the toolchain
 like this yet.
 
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
-with a config and an image.
+with a config, an image and a component that the project places.
 
 ## Configuring the mods you use
 

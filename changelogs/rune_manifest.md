@@ -20,6 +20,8 @@
 - `mod_ids`, what the runtime calls each mod of a project.
 - What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `CONFIG_KEYWORDS`,
   `PROJECT_FILES`, `project_versions`, `rune_versions` and `check_asset`.
+- `COMPONENTS`, the components that Rune has for scenes, with their schemas, and `component_name` and
+  `scenes_to_json`, what the runtime gets of scenes. `Scene`, from `runeengine_rpak_manifest`.
 
 ### Changed
 

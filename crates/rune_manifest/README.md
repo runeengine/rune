@@ -14,6 +14,8 @@ This crate adds what that, [`rpak`](https://github.com/runeengine/rune/tree/main
 | `MANIFEST_FILE_NAME`, `LOCK_FILE_NAME`, `PROJECT_FILES` | `rune.toml` and `rune.lock` |
 | `RUNTIME_NAME` | `rune`, in `[compat]` and `[runtime.<name>]` |
 | `CONFIG_KEYWORDS`, `check_asset` | `x-rune-asset`, Rune's keyword in schemas of configs |
+| `COMPONENTS` | What Rune has for [scenes](https://github.com/runeengine/rune/blob/main/spec/rpak.md#scenes), such as `rune.transform`, with schemas |
+| `component_name`, `scenes_to_json` | What the runtime gets of scenes |
 
 It is shared by the tools of Rune: the rune CLI, scribe and the registries.
 

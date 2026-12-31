@@ -32,8 +32,11 @@ pub struct Cached {
     pub mods: u32,
 }
 
-/// The `text` in the config that the demo gives its mod.
-pub const DEMO_TEXT: &str = "Hello from a config";
+/// The `text` that the scene of the demo gives the component of its mod.
+pub const DEMO_TEXT: &str = "Hello from a scene";
+
+/// How many of those one `mark.png` has.
+const ONE_MARK: u32 = 4864;
 
 const PREPARED: &str = "(async () => {
     const { cached, seconds, assets } = window.prepared;
@@ -137,7 +140,7 @@ pub async fn runs<'a>(browser: &'a Browser, url: &str) -> Result<(Page<'a>, Prep
     runs_with(browser, url, &demo_note()?, DEMO_TEXT).await
 }
 
-/// As [`runs`], with another text in the demo's `note.txt`, and `text` in the config of its mod.
+/// As [`runs`], with another text in the demo's `note.txt`, and `text` in its scene.
 pub async fn runs_with<'a>(
     browser: &'a Browser,
     url: &str,
@@ -157,13 +160,13 @@ pub async fn runs_with<'a>(
         Ok(changes >= 3)
     })
     .await?;
-    // The image that its config names, which the mod only has the path of.
+    // Twice: the mod shows the one that its config names, which it only has the path of, and the scene has one.
     page.wait_for("the image", async || {
         let shown = page.screenshot(500).await?;
         let pixels: u32 = page
             .evaluate(&format!("({MARK_PIXELS})({shown:?})"))
             .await?;
-        Ok(pixels > 1000)
+        Ok(pixels > ONE_MARK * 3 / 2)
     })
     .await?;
     page.has_no_errors()?;

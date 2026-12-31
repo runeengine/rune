@@ -1,4 +1,4 @@
-//! Data model for the manifest and the lockfile of a project, such as a game.
+//! Data model for the manifest, the lockfile and the scenes of a project, such as a game.
 //!
 //! Parses them and represents their contents (such as the declared mods) as structs. In an rpak
 //! they are `rpak.toml` and `rpak.lock` (see `spec/rpak.md`); each runtime has its
@@ -24,10 +24,14 @@
 //! ```
 //!
 //! The keys of `[mods]` are aliases: what the project calls each mod, whatever its own name is.
+//!
+//! A [`Scene`] lists entities, with the values of their components.
 
 mod lock;
+mod scene;
 
 pub use lock::{LockError, LockedMod, Lockfile, Source};
+pub use scene::{Components, Entity, Scene};
 
 use rmod::{Compat, NotForRuntime, RuntimeTables, ScopedRequirement};
 use semver::{Version, VersionReq};

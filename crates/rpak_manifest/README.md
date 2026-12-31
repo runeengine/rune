@@ -3,7 +3,9 @@
 Data model and parser for the manifest at the root of a project, such as a game, and for its lockfile,
 the mods it was resolved to.
 
-They are [specified in `spec/rpak.md`](https://github.com/runeengine/rune/blob/main/spec/rpak.md#the-manifest). In an rpak they are `rpak.toml` and
+It reads [scenes](https://github.com/runeengine/rune/blob/main/spec/rpak.md#scenes) too (`Scene`).
+
+The manifest and lockfile are [specified in `spec/rpak.md`](https://github.com/runeengine/rune/blob/main/spec/rpak.md#the-manifest). In an rpak they are `rpak.toml` and
 `rpak.lock`; in a project directory each runtime has its own names for them, such as `rune.toml` and
 `rune.lock`.
 

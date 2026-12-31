@@ -26,6 +26,7 @@ interface Info {
   name: string;
   title: string;
   mods: { name: string; hash: string; config?: Config }[];
+  scenes?: string;
   assets: string[];
 }
 
@@ -95,7 +96,7 @@ async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
     for (const path of info.assets) {
       assets.push([path, await keptFile(dir, ["assets", ...path.split("/")])]);
     }
-    return { title: info.title, assets, mods, configs, cached };
+    return { title: info.title, assets, mods, configs, scenes: info.scenes, cached };
   });
 }
 
@@ -134,6 +135,7 @@ async function unpack(
     name: project.name,
     title: project.title,
     mods: project.mods.map(({ name, hash, config }) => ({ name, hash, config })),
+    scenes: project.scenes,
     assets: project.files
       .filter(({ path }) => path.startsWith("assets/"))
       .map(({ path }) => path.slice("assets/".length)),

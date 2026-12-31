@@ -7,6 +7,7 @@ use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
 use semver::VersionReq;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,10 +15,19 @@ use std::path::{Path, PathBuf};
 /// The mods of a project, and what they are given.
 #[derive(Debug)]
 pub struct ProjectMods {
-    /// Without the configs, which are only files once [`write_list`] writes them.
+    /// Without the configs and scenes, which are only files once [`write_list`] writes them.
     pub list: ModList,
     /// By the ids of the mods: one for each mod that takes a config.
     configs: BTreeMap<String, Config>,
+    /// The scenes as the runtime gets them, if the project has any.
+    scenes: Option<Value>,
+}
+
+impl ProjectMods {
+    /// Whether there is nothing to tell the runtime.
+    pub fn is_empty(&self) -> bool {
+        self.list.mods.is_empty() && self.scenes.is_none()
+    }
 }
 
 /// Whether [`resolve`] builds the mods a project names by `path` and that are written in Rust.
@@ -156,7 +166,7 @@ fn build_mods(
 }
 
 /// The mods `resolved`, of the project in `project_dir` with `requirement`, if all of them fit it, and
-/// the project's configs fit them (see [`crate::config::read`]).
+/// the project's configs and scenes fit them (see [`crate::config::read`] and [`crate::scenes::read`]).
 pub fn list(
     project_dir: &Path,
     requirement: Option<&VersionReq>,
@@ -173,6 +183,7 @@ pub fn list(
     }
     let resolved = with_ids(resolved);
     let configs = crate::config::read(project_dir, &resolved, purpose)?;
+    let scenes = crate::scenes::read(project_dir, &resolved, purpose)?;
     let mods = resolved
         .into_iter()
         .map(|(id, module)| LaunchMod {
@@ -188,9 +199,13 @@ pub fn list(
             config: None,
         })
         .collect();
-    let list = ModList { mods };
+    let list = ModList { scenes: None, mods };
     list.validate()?;
-    Ok(ProjectMods { list, configs })
+    Ok(ProjectMods {
+        list,
+        configs,
+        scenes,
+    })
 }
 
 /// All `mods` of a project, each with the id that runtimes get.
@@ -206,7 +221,10 @@ const MOD_LIST_FILE_NAME: &str = "mods.toml";
 /// Directory of the configs in a project's run directory, called `<id>.json`.
 const CONFIG_DIR: &str = "config";
 
-/// Writes the list of `mods` and their configs, for the project in `project_dir` (absolute), and
+/// Name of the file of all scenes in a project's run directory.
+const SCENES_FILE_NAME: &str = "scenes.json";
+
+/// Writes the list of `mods`, their configs and the scenes, for the project in `project_dir` (absolute), and
 /// returns the path of the list: a fixed path per project under the Rune home (see [`run_dir`]),
 /// overwritten on every run and kept afterwards. Nothing is written in the project directory,
 /// which may be read-only (an unpacked rpak), and nothing piles up when `rune` is stopped.
@@ -216,7 +234,11 @@ pub fn write_list(mods: ProjectMods, project_dir: &Path) -> Result<PathBuf, Stri
 }
 
 fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
-    let ProjectMods { mut list, configs } = mods;
+    let ProjectMods {
+        mut list,
+        configs,
+        scenes,
+    } = mods;
     let config_dir = dir.join(CONFIG_DIR);
     if !configs.is_empty() {
         std::fs::create_dir_all(&config_dir)
@@ -232,6 +254,14 @@ fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         module.name = Some(config.name.clone());
         module.config = Some(path);
+    }
+    // As with configs, runtimes that know no scenes refuse a list with them.
+    if let Some(scenes) = scenes {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join(SCENES_FILE_NAME);
+        rune_toolchain::write_atomic(&path, scenes.to_string().as_bytes())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        list.scenes = Some(path);
     }
     let path = dir.join(MOD_LIST_FILE_NAME);
     list.write(&path).map_err(|e| e.to_string())?;
@@ -274,8 +304,10 @@ mod tests {
         };
         let config = |speed: u32| ProjectMods {
             list: ModList {
+                scenes: None,
                 mods: vec![module("plain"), module("ui")],
             },
+            scenes: None,
             configs: BTreeMap::from([(
                 "ui".to_owned(),
                 Config {
@@ -292,6 +324,21 @@ mod tests {
             assert_eq!(list.mods[1].name.as_deref(), Some("@alice/ui"));
             let json = std::fs::read_to_string(list.mods[1].config.as_ref().unwrap()).unwrap();
             assert_eq!(json, format!("{{\"speed\":{speed}}}"));
+            assert_eq!(list.scenes, None);
         }
+    }
+
+    #[test]
+    fn scenes_are_given_to_the_runtime_without_any_mod_too() {
+        let temp = tempfile::tempdir().unwrap();
+        let mods = ProjectMods {
+            list: ModList::default(),
+            configs: BTreeMap::new(),
+            scenes: Some(serde_json::json!({ "main": [{}] })),
+        };
+        assert!(!mods.is_empty());
+        let list = ModList::read(&write_to(mods, &temp.path().join("run")).unwrap()).unwrap();
+        let json = std::fs::read_to_string(list.scenes.unwrap()).unwrap();
+        assert_eq!(json, r#"{"main":[{}]}"#);
     }
 }

@@ -2,10 +2,12 @@ mod builder;
 mod codec;
 mod mods;
 mod reader;
+mod scene;
 
 pub use builder::RunePluginBuilder;
 pub use mods::{ModConfig, ModSource};
 pub use reader::DirReader;
+pub use scene::Scenes;
 
 use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
@@ -33,6 +35,7 @@ pub struct RunePlugin {
     #[cfg(all(target_arch = "wasm32", feature = "render"))]
     canvas: Option<String>,
     mods: Vec<ModSource>,
+    scenes: Scenes,
     args: Vec<OsString>,
 }
 
@@ -98,6 +101,10 @@ impl Plugin for RunePlugin {
                     bevy::MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(MINIMAL_FRAME_TIME)),
                     asset_plugin(self.asset_dir.as_deref()),
                 ));
+                // Nothing is drawn, but a `Sprite` still names its image, which Bevy otherwise panics at.
+                #[cfg(feature = "render")]
+                app.init_asset::<bevy::image::Image>()
+                    .register_asset_reflect::<bevy::image::Image>();
             }
             RunMode::Normal => {
                 let plugins = bevy::DefaultPlugins
@@ -122,7 +129,7 @@ impl Plugin for RunePlugin {
         // There is no wasmtime to run mods: the app adds the plugin that loads them.
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default().with_codec(codec));
-        mods::load_mods_at_startup(app, &self.mods);
+        mods::load_mods_at_startup(app, &self.mods, &self.scenes);
     }
 }
 
