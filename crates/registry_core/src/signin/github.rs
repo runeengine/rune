@@ -1,8 +1,8 @@
 //! Signing in with GitHub, as an OAuth app.
 
 use super::{
-    Authorization, BoxFuture, IdentityProvider, Pkce, SignInError, SignedIn, http_client, json,
-    suggest_login, url_with_query,
+    Authorization, BoxFuture, IdentityProvider, Pkce, SignInError, SignedIn, boxed, http_client,
+    json, suggest_login, url_with_query,
 };
 use crate::accounts::Identity;
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,7 @@ impl IdentityProvider for GitHubProvider {
         code: &'a str,
         continuation: &'a str,
     ) -> BoxFuture<'a, Result<SignedIn, SignInError>> {
-        Box::pin(async move {
+        boxed(async move {
             let continuation: Continuation = serde_json::from_str(continuation)
                 .map_err(|e| SignInError::new(format!("invalid sign-in state: {e}")))?;
             let answer: TokenAnswer = json(

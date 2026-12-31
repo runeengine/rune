@@ -429,8 +429,8 @@ async fn github_identity_is_the_user_id() {
 }
 
 /// A stand-in for WorkOS, whose environment has `client_default` as its default application,
-/// and a client of it for the application `client_id`.
-async fn workos_client(client_id: &'static str) -> (String, workos::Client) {
+/// and a provider signing in with it as the application `client_id`.
+async fn workos(client_id: &'static str) -> (String, WorkOsProvider) {
     let app = Router::new().route(
         "/user_management/authenticate",
         post(move |Json(body): Json<Value>| async move {
@@ -459,18 +459,14 @@ async fn workos_client(client_id: &'static str) -> (String, workos::Client) {
         }),
     );
     let url = serve(app).await;
-    let client = workos::Client::builder()
-        .api_key("sk_test_1")
-        .client_id(client_id)
-        .base_url(&url)
-        .build();
-    (url, client)
+    let provider = WorkOsProvider::from_credentials("sk_test_1", client_id).with_api_url(&url);
+    (url, provider)
 }
 
 #[tokio::test]
 async fn workos_identity_is_the_environment_and_user_id() {
-    let (url, client) = workos_client("client_default").await;
-    let provider = WorkOsProvider::new(client).with_display_name("Rune account");
+    let (url, provider) = workos("client_default").await;
+    let provider = provider.with_display_name("Rune account");
     assert_eq!(provider.provider_id(), "workos:client_default");
     assert_eq!(provider.display_name(), "Rune account");
 
@@ -505,12 +501,11 @@ async fn workos_identity_is_the_environment_and_user_id() {
 
 #[tokio::test]
 async fn signing_out_ends_the_workos_session() {
-    let (url, client) = workos_client("client_default").await;
+    let (url, provider) = workos("client_default").await;
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
         reserved: ReservedNames::default(),
-        web: WebConfig::new("http://registry.test", "test registry")
-            .with_provider(WorkOsProvider::new(client)),
+        web: WebConfig::new("http://registry.test", "test registry").with_provider(provider),
     });
     let app = router(registry);
     let callback = async || {
@@ -564,8 +559,8 @@ async fn workos_applications_of_an_environment_share_identities() {
     let callback = "http://registry.test/auth/workos/callback";
     let mut identities = Vec::new();
     for client_id in ["client_default", "client_other"] {
-        let (_, client) = workos_client(client_id).await;
-        let provider = WorkOsProvider::new(client).with_environment_client_id("client_default");
+        let (_, provider) = workos(client_id).await;
+        let provider = provider.with_environment_client_id("client_default");
         let start = provider.authorize(callback, "the-state").unwrap();
         assert_eq!(query_param(&start.url, "client_id"), client_id);
         let signed_in = provider
@@ -580,8 +575,7 @@ async fn workos_applications_of_an_environment_share_identities() {
 #[tokio::test]
 async fn workos_refuses_another_environment_client_id() {
     let callback = "http://registry.test/auth/workos/callback";
-    let (_, client) = workos_client("client_other").await;
-    let provider = WorkOsProvider::new(client);
+    let (_, provider) = workos("client_other").await;
     let start = provider.authorize(callback, "the-state").unwrap();
     let err = provider
         .finish(callback, "the-code", &start.continuation)

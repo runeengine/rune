@@ -26,11 +26,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
 
-/// A boxed future, so that providers of different types can be kept in one list.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::future::BoxFuture;
+use crate::future::boxed;
 
 /// A way to sign in.
 pub trait IdentityProvider: Send + Sync {
@@ -159,11 +157,12 @@ pub(crate) fn url_with_query(base: &str, params: &[(&str, &str)]) -> Result<Stri
 
 /// An HTTP client for talking to providers.
 pub(crate) fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(concat!("rune-registry/", env!("CARGO_PKG_VERSION")))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .expect("the HTTP client builds")
+    let client =
+        reqwest::Client::builder().user_agent(concat!("rune-registry/", env!("CARGO_PKG_VERSION")));
+    // In WebAssembly, requests are JavaScript's `fetch`, whose time the host limits.
+    #[cfg(not(target_family = "wasm"))]
+    let client = client.timeout(std::time::Duration::from_secs(30));
+    client.build().expect("the HTTP client builds")
 }
 
 /// Reads a JSON answer, turning an error status into a [`SignInError`] that quotes it.

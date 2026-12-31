@@ -416,8 +416,10 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
         Permission::PublishUpdate
     };
     require_permission(&token, permission, name)?;
-    for dependency in manifest.dependencies.keys() {
-        if registry.packages.versions(dependency).await?.is_empty() {
+    let dependencies: Vec<String> = manifest.dependencies.keys().cloned().collect();
+    let published = registry.packages.versions_of(&dependencies).await?;
+    for (dependency, versions) in dependencies.iter().zip(published) {
+        if versions.is_empty() {
             return Err(ApiError::invalid_package(format!(
                 "dependency `{dependency}` is not published in this registry"
             )));

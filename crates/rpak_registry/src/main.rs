@@ -197,7 +197,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
     // Before anything slow, so that a signal received while starting is not lost.
     let shutdown = shutdown_signal()?;
     let web = signin.web_config(listen);
-    let db = connect(&db.db, &db.namespace, &db.database).await?;
+    let db = connect(&db.db, &db.namespace, &db.database, None).await?;
     migrate(&db, COMPONENT, MIGRATIONS).await?;
     let listener = tokio::net::TcpListener::bind(listen).await?;
     // Not `listen`, whose port may be 0 for any free one.

@@ -12,6 +12,8 @@
 
 pub mod accounts;
 pub mod auth;
+#[cfg(any(feature = "signin", feature = "surrealdb"))]
+mod future;
 pub mod scopes;
 #[cfg(feature = "signin")]
 pub mod signin;
@@ -27,7 +29,9 @@ pub use accounts::{
 };
 pub use auth::{Grant, Permission, TOKEN_PREFIX, TokenHash, TokenSecret, random_secret};
 pub use scopes::{ReservedNames, Scope, ScopeMember, ScopeRole};
-pub use storage::{BlobKey, BlobStore, FsBlobStore, InvalidBlobKey, MemoryBlobStore};
+#[cfg(not(target_family = "wasm"))]
+pub use storage::FsBlobStore;
+pub use storage::{BlobKey, BlobStore, InvalidBlobKey, MemoryBlobStore};
 
 use std::fmt;
 

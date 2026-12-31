@@ -18,10 +18,11 @@ name = "rmod_registry"
 [[bin]]
 name = "rmod_registry"
 path = "src/main.rs"
+required-features = ["server"]
 
 [dependencies]
 axum.workspace = true
-clap = { workspace = true, features = ["derive", "env"] }
+clap = { workspace = true, features = ["derive", "env"], optional = true }
 jiff.workspace = true
 maud.workspace = true
 registry_core = { workspace = true, features = ["surrealdb", "web", "workos"] }
@@ -30,11 +31,29 @@ rmod_api.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-surrealdb = { workspace = true, features = ["kv-mem", "kv-surrealkv", "protocol-ws", "rustls"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"] }
+surrealdb.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"], optional = true }
 tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["env-filter"] }
+tracing-subscriber = { workspace = true, features = ["env-filter"], optional = true }
 url.workspace = true
+
+[features]
+default = ["server"]
+# The server of the binary, with the databases it can embed. Without, only the library, for
+# rmod_registry_worker.
+server = [
+    "axum/http1",
+    "axum/tokio",
+    "axum/tower-log",
+    "axum/tracing",
+    "dep:clap",
+    "dep:tokio",
+    "dep:tracing-subscriber",
+    "surrealdb/kv-mem",
+    "surrealdb/kv-surrealkv",
+    "surrealdb/protocol-ws",
+    "surrealdb/rustls",
+]
 
 [dev-dependencies]
 http-body-util.workspace = true

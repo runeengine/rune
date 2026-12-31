@@ -1,9 +1,10 @@
 //! SurrealDB backend: connecting, schema migrations and [`SurrealAccountStore`].
 //!
-//! Registries connect through [`Surreal<Any>`], so the engine is chosen at run time by the
+//! Registries [`connect`] through the SDK, so the engine is chosen at run time by the
 //! endpoint: `mem://` (tests), `surrealkv://<dir>` (embedded, for self-hosting with nothing
-//! else to run) or `ws://<host>` (a SurrealDB server). Each engine must be enabled with the
-//! matching `surrealdb` feature (`kv-mem`, `kv-surrealkv`, `protocol-ws`) by the binary.
+//! else to run), `ws://<host>` or `http://<host>` (a SurrealDB server). Each engine must be
+//! enabled with the matching `surrealdb` feature (`kv-mem`, `kv-surrealkv`, `protocol-ws`,
+//! `protocol-http`) by the binary.
 //!
 //! Records are identified by a `uid` field generated here rather than by SurrealDB record
 //! ids, so that ids stay plain strings outside the database.
@@ -17,26 +18,58 @@ use crate::auth::{Grant, Permission, TokenHash};
 use crate::scopes::{Scope, ScopeMember, ScopeRole};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
-use surrealdb::engine::any::Any;
 use surrealdb::types::{Datetime, QueryError, SurrealValue};
-use surrealdb::{IndexedResults, Surreal};
 
+mod database;
+#[cfg(feature = "surrealdb-http")]
+mod http;
+
+pub use database::{Database, FromRows, Query, Response};
+#[cfg(feature = "surrealdb-http")]
+pub use http::HttpDatabase;
 pub use surrealdb;
 
-/// Connects to `endpoint` and selects `namespace` and `database`.
+/// A user of the database itself (`DEFINE USER ... ON DATABASE`), which servers ask for.
+#[derive(Clone)]
+pub struct Credentials {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Connects to `endpoint` and selects `namespace` and `database`, signing in with
+/// `credentials` if any. Embedded databases need none.
 pub async fn connect(
     endpoint: &str,
     namespace: &str,
     database: &str,
-) -> Result<Surreal<Any>, StoreError> {
+    credentials: Option<Credentials>,
+) -> Result<Database, StoreError> {
     let db = surrealdb::engine::any::connect(endpoint)
         .await
         .map_err(backend)?;
+    if let Some(Credentials { username, password }) = credentials {
+        db.signin(surrealdb::opt::auth::Database {
+            namespace: namespace.to_owned(),
+            database: database.to_owned(),
+            username,
+            password,
+        })
+        .await
+        .map_err(backend)?;
+    }
     db.use_ns(namespace)
         .use_db(database)
         .await
         .map_err(backend)?;
-    Ok(db)
+    Ok(db.into())
 }
 
 /// A schema change, applied once and recorded in the `_migration` table.
@@ -100,7 +133,7 @@ struct AppliedRow {
 /// one in `migrations` anymore, so that the database has to be made anew, or if it has newer
 /// ones, which means it was last used by a newer registry.
 pub async fn migrate(
-    db: &Surreal<Any>,
+    db: &Database,
     component: &str,
     migrations: &[Migration],
 ) -> Result<(), StoreError> {
@@ -185,11 +218,11 @@ pub async fn migrate(
 /// [`AccountStore`] in SurrealDB. Run [`migrate`] with [`MIGRATIONS`] first.
 #[derive(Debug, Clone)]
 pub struct SurrealAccountStore {
-    db: Surreal<Any>,
+    db: Database,
 }
 
 impl SurrealAccountStore {
-    pub fn new(db: Surreal<Any>) -> Self {
+    pub fn new(db: Database) -> Self {
         Self { db }
     }
 }
@@ -420,13 +453,13 @@ impl AccountStore for SurrealAccountStore {
     async fn revoke_token(&self, user: &UserId, id: &TokenId) -> Result<bool, StoreError> {
         let deleted: Vec<String> = self
             .db
-            .query("DELETE api_token WHERE user = $user AND uid = $uid RETURN BEFORE")
+            .query("DELETE api_token WHERE user = $user AND uid = $uid RETURN VALUE $before.uid")
             .bind(("user", user.0.clone()))
             .bind(("uid", id.0.clone()))
             .await
             .and_then(|r| r.check())
             .map_err(backend)?
-            .take("uid")
+            .take(0)
             .map_err(backend)?;
         Ok(!deleted.is_empty())
     }
@@ -779,13 +812,12 @@ pub fn write_error(error: surrealdb::Error) -> StoreError {
 /// Checks the response to a query that is one transaction, with errors as [`write_error`] gives
 /// them. When a statement fails, the others and the commit fail for that reason: a unique value
 /// that exists already is looked for first, then anything that says more than "not executed".
-fn check_transaction(mut response: IndexedResults) -> Result<(), StoreError> {
+fn check_transaction(response: Response) -> Result<(), StoreError> {
     let says_little = |e: &surrealdb::Error| {
         let not_executed = matches!(e.query_details(), Some(QueryError::NotExecuted));
         (!e.is_already_exists(), not_executed)
     };
-    let errors = response.take_errors().into_values();
-    match errors.min_by_key(says_little) {
+    match response.into_errors().min_by_key(says_little) {
         Some(error) => Err(write_error(error)),
         None => Ok(()),
     }
@@ -841,7 +873,7 @@ mod tests {
     use jiff::ToSpan;
 
     async fn store() -> SurrealAccountStore {
-        let db = connect("mem://", "test", "test").await.unwrap();
+        let db = connect("mem://", "test", "test", None).await.unwrap();
         migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
         SurrealAccountStore::new(db)
     }
@@ -860,7 +892,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrations_are_idempotent() {
-        let db = connect("mem://", "test", "test").await.unwrap();
+        let db = connect("mem://", "test", "test", None).await.unwrap();
         migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
         migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
 
@@ -887,7 +919,7 @@ mod tests {
             sql,
         };
         const SQL: &str = "-- Things.\nDEFINE TABLE thing SCHEMAFULL;\n";
-        let db = connect("mem://", "test", "test").await.unwrap();
+        let db = connect("mem://", "test", "test", None).await.unwrap();
         migrate(&db, "test", &[migration(SQL)]).await.unwrap();
 
         // Comments and layout change nothing in the database.
@@ -915,7 +947,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_migrations_are_not_recorded() {
-        let db = connect("mem://", "test", "test").await.unwrap();
+        let db = connect("mem://", "test", "test", None).await.unwrap();
         const BROKEN: &[Migration] = &[Migration {
             version: 1,
             name: "broken",
@@ -923,16 +955,13 @@ mod tests {
         }];
         migrate(&db, "broken", BROKEN).await.unwrap_err();
         // The whole migration was rolled back.
-        let tables: Vec<String> = db
-            .query("INFO FOR DB")
+        let tables: Vec<Vec<String>> = db
+            .query("RETURN [object::keys((INFO FOR DB).tables)]")
             .await
             .unwrap()
-            .take("tables")
-            .map(|tables: surrealdb::types::Value| match tables {
-                surrealdb::types::Value::Object(object) => object.keys().cloned().collect(),
-                _ => Vec::new(),
-            })
+            .take(0)
             .unwrap();
+        let tables = tables.concat();
         assert!(tables.contains(&"_migration".to_owned()), "{tables:?}");
         assert!(!tables.contains(&"half_done".to_owned()), "{tables:?}");
         const FIXED: &[Migration] = &[Migration {

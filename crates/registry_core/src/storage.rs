@@ -9,8 +9,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::io;
+#[cfg(not(target_family = "wasm"))]
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Where a blob is stored: `/`-separated segments of `[a-z0-9._-]`, such as
@@ -77,6 +79,7 @@ pub trait BlobStore: Send + Sync {
 }
 
 /// [`BlobStore`] in a directory: the blob `a/b.rmod` is the file `<root>/a/b.rmod`.
+#[cfg(not(target_family = "wasm"))]
 #[derive(Debug)]
 pub struct FsBlobStore {
     root: PathBuf,
@@ -84,6 +87,7 @@ pub struct FsBlobStore {
     next_temp: AtomicU64,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl FsBlobStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
@@ -103,6 +107,7 @@ impl FsBlobStore {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl BlobStore for FsBlobStore {
     async fn put(&self, key: &BlobKey, data: Vec<u8>) -> io::Result<()> {
         let path = self.path(key);

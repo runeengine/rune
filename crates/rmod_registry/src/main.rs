@@ -13,7 +13,7 @@
 use clap::{Args, Parser, Subcommand};
 use registry_core::scopes::is_valid_name;
 use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider};
-use registry_core::surreal::{SurrealAccountStore, connect};
+use registry_core::surreal::{Credentials, Database, SurrealAccountStore, connect};
 use registry_core::web::WebConfig;
 use registry_core::{
     AccountStore, FsBlobStore, Grant, Identity, ReservedNames, TokenId, User, issue_token,
@@ -57,6 +57,12 @@ enum Command {
         names: NameArgs,
         #[command(flatten)]
         signin: Box<SignInArgs>,
+    },
+    /// Bring the database's schema up to date, then exit. `serve` does so too when it starts;
+    /// the registry on Cloudflare Workers does not
+    Migrate {
+        #[command(flatten)]
+        db: DbArgs,
     },
     /// Manage accounts' API tokens
     Token {
@@ -244,6 +250,30 @@ struct DbArgs {
     /// Database name
     #[arg(long, env = "RMOD_REGISTRY_DB_DATABASE", default_value = "rmod")]
     database: String,
+    /// User of the database to sign in as (`DEFINE USER ... ON DATABASE`), on a SurrealDB server
+    #[arg(
+        long = "db-username",
+        env = "RMOD_REGISTRY_DB_USERNAME",
+        requires = "db_password"
+    )]
+    db_username: Option<String>,
+    /// Password of the database's user
+    #[arg(
+        long = "db-password",
+        env = "RMOD_REGISTRY_DB_PASSWORD",
+        hide_env_values = true,
+        requires = "db_username"
+    )]
+    db_password: Option<String>,
+}
+
+impl DbArgs {
+    fn credentials(&self) -> Option<Credentials> {
+        Some(Credentials {
+            username: self.db_username.clone()?,
+            password: self.db_password.clone()?,
+        })
+    }
 }
 
 /// Stack size of the threads that run the server.
@@ -290,12 +320,15 @@ fn main() -> ExitCode {
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-type Db =
-    registry_core::surreal::surrealdb::Surreal<registry_core::surreal::surrealdb::engine::any::Any>;
-
 /// Connects to the database and brings its schema up to date.
-async fn open(args: &DbArgs) -> Result<Db, BoxError> {
-    let db = connect(&args.db, &args.namespace, &args.database).await?;
+async fn open(args: &DbArgs) -> Result<Database, BoxError> {
+    let db = connect(
+        &args.db,
+        &args.namespace,
+        &args.database,
+        args.credentials(),
+    )
+    .await?;
     surreal::migrate(&db).await?;
     Ok(db)
 }
@@ -376,6 +409,11 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     tracing::info!("stopping once the requests in progress are answered");
                 })
                 .await?;
+            Ok(())
+        }
+        Command::Migrate { db } => {
+            open(&db).await?;
+            eprintln!("The database's schema is up to date.");
             Ok(())
         }
         Command::Token {

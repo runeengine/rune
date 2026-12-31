@@ -79,14 +79,9 @@ pub(crate) async fn find(
     let found = packages
         .search(&query.trim().to_lowercase(), offset, PAGE_SIZE)
         .await?;
-    let mut mods = Vec::with_capacity(found.names.len());
-    for name in &found.names {
-        if let Some(listed) = listed(packages.versions(name).await?) {
-            mods.push(listed);
-        }
-    }
+    let versions = packages.versions_of(&found.names).await?;
     Ok(Found {
-        mods,
+        mods: versions.into_iter().filter_map(listed).collect(),
         total: found.total,
     })
 }

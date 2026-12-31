@@ -17,7 +17,7 @@ specific to its package format.
   `ReservedNames` are those neither can be made with, some of which each registry chooses.
 - **Signing in** (`signin`, features `signin` and `workos`): the `IdentityProvider` trait and
   three providers, all authorization code flows with PKCE where supported:
-  `WorkOsProvider` (WorkOS AuthKit, through the official `workos` SDK), `GitHubProvider`
+  `WorkOsProvider` (WorkOS AuthKit), `GitHubProvider`
   (a GitHub OAuth app) and `OidcProvider` (any OpenID Connect provider, from its issuer URL).
 - **Pages** (`web`, feature `web`): an axum router for signing in, choosing a login the first
   time, and creating and revoking API tokens. A registry implements `WebState` and merges it.

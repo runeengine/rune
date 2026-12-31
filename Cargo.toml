@@ -74,18 +74,26 @@ self-replace = "1.5.0"
 reqwest = { version = "0.13.5", default-features = false }
 ureq = "3.5.2"
 url = "2.5.9"
-workos = { version = "4.1.0", default-features = false }
 
 # Servers
-axum = "0.8.9"
+axum = { version = "0.8.9", default-features = false, features = [
+    "form",
+    "json",
+    "matched-path",
+    "original-uri",
+    "query",
+] }
 getrandom = "0.4.4"
+send_wrapper = "0.6"
 # HTML of the registries' pages, checked at compile time.
 maud = { version = "0.28.0", features = ["axum"] }
 surrealdb = { version = "4.1.2", default-features = false }
+surrealdb-rpc = { version = "4.1.2", default-features = false }
 tiny_http = "0.12"
 tokio = "1.54.2"
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
+worker = { version = "0.10.0", features = ["axum", "http"] }
 
 # Testing
 chromiumoxide = "0.9.1"

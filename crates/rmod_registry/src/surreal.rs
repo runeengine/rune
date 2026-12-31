@@ -1,10 +1,8 @@
 //! [`PackageStore`] in SurrealDB, and the registry's schema migrations.
 
 use crate::store::{PackageStore, PublishError, SearchPage, VersionRecord, canonical_name};
-use registry_core::surreal::Migration;
-use registry_core::surreal::surrealdb::Surreal;
-use registry_core::surreal::surrealdb::engine::any::Any;
 use registry_core::surreal::surrealdb::types::{Datetime, SurrealValue};
+use registry_core::surreal::{Database, Migration};
 use registry_core::surreal::{backend, from_datetime, to_datetime, write_error};
 use registry_core::{StoreError, UserId};
 use semver::{BuildMetadata, Version};
@@ -20,7 +18,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 }];
 
 /// Applies `registry_core`'s migrations, then this registry's.
-pub async fn migrate(db: &Surreal<Any>) -> Result<(), StoreError> {
+pub async fn migrate(db: &Database) -> Result<(), StoreError> {
     registry_core::surreal::migrate(
         db,
         registry_core::surreal::COMPONENT,
@@ -33,11 +31,11 @@ pub async fn migrate(db: &Surreal<Any>) -> Result<(), StoreError> {
 /// [`PackageStore`] in SurrealDB. Run [`migrate`] first.
 #[derive(Debug, Clone)]
 pub struct SurrealPackageStore {
-    db: Surreal<Any>,
+    db: Database,
 }
 
 impl SurrealPackageStore {
-    pub fn new(db: Surreal<Any>) -> Self {
+    pub fn new(db: Database) -> Self {
         Self { db }
     }
 }
@@ -125,23 +123,31 @@ fn version_key(version: &Version) -> String {
 }
 
 impl PackageStore for SurrealPackageStore {
-    async fn versions(&self, name: &str) -> Result<Vec<VersionRecord>, StoreError> {
+    async fn versions_of(&self, names: &[String]) -> Result<Vec<Vec<VersionRecord>>, StoreError> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
         let rows: Vec<VersionRow> = self
             .db
             .query(format!(
-                "SELECT {VERSION_FIELDS} FROM rmod_version WHERE name = $name"
+                "SELECT {VERSION_FIELDS} FROM rmod_version WHERE name IN $names"
             ))
-            .bind(("name", name.to_owned()))
+            .bind(("names", names.to_vec()))
             .await
             .and_then(|r| r.check())
             .map_err(backend)?
             .take(0)
             .map_err(backend)?;
-        let mut versions = rows
-            .into_iter()
-            .map(VersionRecord::try_from)
-            .collect::<Result<Vec<_>, _>>()?;
-        versions.sort_by(|a, b| a.version().cmp(b.version()));
+        let mut versions = vec![Vec::new(); names.len()];
+        for row in rows {
+            let record = VersionRecord::try_from(row)?;
+            if let Some(i) = names.iter().position(|name| name == record.name()) {
+                versions[i].push(record);
+            }
+        }
+        for versions in &mut versions {
+            versions.sort_by(|a, b| a.version().cmp(b.version()));
+        }
         Ok(versions)
     }
 
@@ -251,7 +257,7 @@ mod tests {
 
     #[tokio::test]
     async fn surreal_store() {
-        let db = registry_core::surreal::connect("mem://", "test", "test")
+        let db = registry_core::surreal::connect("mem://", "test", "test", None)
             .await
             .unwrap();
         migrate(&db).await.unwrap();
