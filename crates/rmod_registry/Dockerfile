@@ -22,11 +22,11 @@ RUN cargo chef prepare --bin rmod_registry --recipe-path /recipe.json
 # The build after it is, and would build again anything that differed.
 FROM chef AS dependencies
 COPY --from=plan /recipe.json .
-RUN cargo chef cook --release --package runeengine_rmod_registry
+RUN cargo chef cook --release --package runeengine_rmod_registry --features embedded
 
 FROM dependencies AS build
 COPY . .
-RUN cargo build --release --locked --package runeengine_rmod_registry \
+RUN cargo build --release --locked --package runeengine_rmod_registry --features embedded \
     && cp target/release/rmod_registry /usr/local/bin/rmod_registry \
     && mkdir /data
 

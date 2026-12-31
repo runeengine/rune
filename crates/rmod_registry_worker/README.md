@@ -6,10 +6,10 @@ routes and pages are those of the server; what differs is where things are kept:
 
 | | `rmod_registry` | this |
 |---|---|---|
-| Database | embedded SurrealDB, or a SurrealDB server | a SurrealDB server over HTTPS, such as [SurrealDB Earth](https://surrealdb.com/docs/operate/instances/earth) |
+| Database | a SurrealDB server, or embedded SurrealDB with the feature `embedded` | a SurrealDB server over HTTPS, such as [SurrealDB Earth](https://surrealdb.com/docs/operate/instances/earth) |
 | Archives | a directory | an R2 bucket |
 
-To host a registry of your own, use the server: it needs nothing else running.
+To host a registry of your own, use the server: with the feature `embedded`, it needs nothing else running.
 
 Status: a prototype, which only runs locally.
 

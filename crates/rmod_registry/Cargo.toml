@@ -39,7 +39,7 @@ url.workspace = true
 
 [features]
 default = ["server"]
-# The server of the binary, with the databases it can embed. Without, only the library, for
+# The server of the binary, for a database on a SurrealDB server. Without, only the library, for
 # rmod_registry_worker.
 server = [
     "axum/http1",
@@ -49,14 +49,17 @@ server = [
     "dep:clap",
     "dep:tokio",
     "dep:tracing-subscriber",
-    "surrealdb/kv-mem",
-    "surrealdb/kv-surrealkv",
     "surrealdb/protocol-ws",
     "surrealdb/rustls",
 ]
+# The databases the server can embed. Not by default: they bring in all of SurrealDB
+# (surrealdb-core), which takes long to build.
+embedded = ["server", "surrealdb/kv-mem", "surrealdb/kv-surrealkv"]
 
 [dev-dependencies]
 http-body-util.workspace = true
+# Itself, for the tests to have a database without a server.
+rmod_registry = { workspace = true, features = ["embedded"] }
 serde.workspace = true
 tempfile.workspace = true
 tower = { workspace = true, features = ["util"] }
