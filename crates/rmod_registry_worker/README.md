@@ -11,7 +11,7 @@ routes and pages are those of the server; what differs is where things are kept:
 
 To host a registry of your own, use the server: it needs nothing else running.
 
-Status: a prototype, deployed to <https://rmod.io> to try it, without a database yet.
+Status: a prototype, deployed to <https://rmod.io> to try it.
 
 ## Running locally
 
