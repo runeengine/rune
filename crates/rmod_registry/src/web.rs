@@ -18,11 +18,10 @@ use axum::routing::get;
 use jiff::Timestamp;
 use maud::{Html, display, html};
 use registry_core::web::{WebResult, page, signed_in_login};
-use registry_core::{AccountStore, StoreError, UserId};
+use registry_core::{AccountDirectory, SiteStore, StoreError};
 use rmod_api::paths;
 use semver::Version;
 use serde::Deserialize;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Page the header's search box sends its words to.
@@ -31,20 +30,21 @@ pub const SEARCH_PATH: &str = "/mods";
 /// Mods listed on a page.
 const PAGE_SIZE: u64 = 20;
 
-type Shared<A, P, B> = State<Arc<Registry<A, P, B>>>;
+type Shared<A, S, P, B> = State<Arc<Registry<A, S, P, B>>>;
 
 /// The routes of the pages.
-pub fn router<A, P, B>(registry: Arc<Registry<A, P, B>>) -> Router
+pub fn router<A, S, P, B>(registry: Arc<Registry<A, S, P, B>>) -> Router
 where
-    A: AccountStore + 'static,
+    A: AccountDirectory + 'static,
+    S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
     Router::new()
-        .route("/", get(search::<A, P, B>))
-        .route(SEARCH_PATH, get(search::<A, P, B>))
-        .route("/mods/{scope}/{name}", get(newest::<A, P, B>))
-        .route("/mods/{scope}/{name}/{version}", get(version::<A, P, B>))
+        .route("/", get(search::<A, S, P, B>))
+        .route(SEARCH_PATH, get(search::<A, S, P, B>))
+        .route("/mods/{scope}/{name}", get(newest::<A, S, P, B>))
+        .route("/mods/{scope}/{name}/{version}", get(version::<A, S, P, B>))
         .with_state(registry)
 }
 
@@ -98,17 +98,18 @@ fn listed(mut versions: Vec<VersionRecord>) -> Option<Listed> {
     })
 }
 
-async fn search<A, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn search<A, S, P, B>(
+    State(registry): Shared<A, S, P, B>,
     Query(params): Query<SearchParams>,
     headers: HeaderMap,
 ) -> WebResult
 where
-    A: AccountStore + 'static,
+    A: AccountDirectory + 'static,
+    S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
-    let login = signed_in_login(&*registry, &headers).await?;
+    let login = signed_in_login(&registry.accounts, &registry.site, &headers).await?;
     let query = params.q.trim().to_lowercase();
     let page_number = params.page.unwrap_or(1).max(1);
     let found = find(&registry.packages, &query, page_number).await?;
@@ -192,26 +193,28 @@ fn version_path(name: &str, version: &Version) -> String {
     format!("/mods/{name}/{version}")
 }
 
-async fn newest<A, P, B>(
-    state: Shared<A, P, B>,
+async fn newest<A, S, P, B>(
+    state: Shared<A, S, P, B>,
     Path((scope, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> WebResult
 where
-    A: AccountStore + 'static,
+    A: AccountDirectory + 'static,
+    S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
     mod_page(state, headers, format!("{scope}/{name}"), None).await
 }
 
-async fn version<A, P, B>(
-    state: Shared<A, P, B>,
+async fn version<A, S, P, B>(
+    state: Shared<A, S, P, B>,
     Path((scope, name, version)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> WebResult
 where
-    A: AccountStore + 'static,
+    A: AccountDirectory + 'static,
+    S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
@@ -236,18 +239,19 @@ fn not_found(
         .into_response()
 }
 
-async fn mod_page<A, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn mod_page<A, S, P, B>(
+    State(registry): Shared<A, S, P, B>,
     headers: HeaderMap,
     name: String,
     version: Option<String>,
 ) -> WebResult
 where
-    A: AccountStore + 'static,
+    A: AccountDirectory + 'static,
+    S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: Send + Sync + 'static,
 {
-    let login = signed_in_login(&*registry, &headers).await?;
+    let login = signed_in_login(&registry.accounts, &registry.site, &headers).await?;
     let missing = |message: Html| Ok(not_found(&registry.web, login.as_deref(), message));
     // Names are checked before any lookup, like the API does.
     let mut versions = if rmod::is_valid_name(&name) {
@@ -279,21 +283,12 @@ where
     // The name is valid, so it has both parts.
     let (scope_name, alias) = rmod::split_scope(&name);
     let scope_name = scope_name.unwrap_or_default();
-    let scope = registry.accounts.scope(scope_name).await?;
-    let members: Vec<&UserId> = scope
-        .iter()
-        .flat_map(|scope| scope.members.iter().map(|member| &member.user))
-        .collect();
-    let mut logins: HashMap<&UserId, String> = HashMap::new();
-    for id in members.iter().copied().chain([&shown.published_by]) {
-        if !logins.contains_key(id) {
-            let login = match registry.accounts.user(id).await? {
-                Some(user) => user.login,
-                None => "(deleted account)".to_owned(),
-            };
-            logins.insert(id, login);
-        }
-    }
+    let publisher = &shown.published_by;
+    let (scope, logins) = tokio::try_join!(
+        registry.accounts.scope(scope_name),
+        registry.accounts.logins(std::slice::from_ref(publisher)),
+    )?;
+    let members = scope.map(|scope| scope.members).unwrap_or_default();
 
     let module = &shown.manifest.module;
     let shown_version = shown.version();
@@ -315,7 +310,7 @@ where
 
         h2 { "About this version" }
         table {
-            tr { th { "Published" } td { (date(shown.published_at)) " by " (logins[&shown.published_by]) } }
+            tr { th { "Published" } td { (date(shown.published_at)) " by " (public_login(logins.get(publisher))) } }
             tr {
                 th { "Works with" }
                 td {
@@ -366,7 +361,7 @@ where
         p {
             @for (i, member) in members.iter().enumerate() {
                 @if i > 0 { ", " }
-                (logins[member])
+                (public_login(member.login.as_ref()))
             }
         }
         p { a href=(form_query(SEARCH_PATH, &[("q", &format!("@{scope_name}/"))])) { "Other mods in this scope" } }

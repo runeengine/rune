@@ -12,8 +12,8 @@ use axum::routing::{get, put};
 use jiff::Timestamp;
 use registry_core::web::{WebConfig, WebState};
 use registry_core::{
-    AccountStore, ApiToken, BlobKey, BlobStore, Permission, RegistryKind, ReservedNames, Scope,
-    ScopeRole, StoreError, TokenSecret, User, UserId,
+    AccountDirectory, AccountStore, ApiToken, BlobKey, BlobStore, Permission, RegistryKind,
+    ReservedNames, ScopeAccess, ScopeMember, ScopeRole, SiteStore, StoreError, TokenSecret, UserId,
 };
 use rmod::{Checksum, Limits, Package};
 use rmod_api::paths;
@@ -22,7 +22,7 @@ use rmod_api::{
     Published, Role, ScopeDetails, SearchHit, SearchQuery, SearchResults, Success, VersionDetails,
 };
 use semver::Version;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Largest body accepted for changing the members of a scope, in bytes: every login in it is
@@ -31,8 +31,10 @@ const MAX_MEMBERS_CHANGE: usize = 16 * 1024;
 
 /// Everything the registry needs to serve requests.
 #[derive(Debug)]
-pub struct Registry<A, P, B> {
+pub struct Registry<A, S, P, B> {
     pub accounts: A,
+    /// The tokens and sessions of this registry.
+    pub site: S,
     pub packages: P,
     pub blobs: B,
     /// The sign-in and account pages: where the registry is and how people sign in.
@@ -45,12 +47,13 @@ pub struct Registry<A, P, B> {
     pub archive_limits: Limits,
 }
 
-impl<A, P, B> Registry<A, P, B> {
+impl<A, S, P, B> Registry<A, S, P, B> {
     /// A registry with default limits (64 MiB uploads, expanding to at most 256 MiB), at
     /// `http://localhost:8080` with no way to sign in from a browser.
-    pub fn new(accounts: A, packages: P, blobs: B) -> Self {
+    pub fn new(accounts: A, site: S, packages: P, blobs: B) -> Self {
         Self {
             accounts,
+            site,
             packages,
             blobs,
             web: WebConfig::new("http://localhost:8080", "rmod registry")
@@ -62,16 +65,22 @@ impl<A, P, B> Registry<A, P, B> {
     }
 }
 
-impl<A, P, B> WebState for Registry<A, P, B>
+impl<A, S, P, B> WebState for Registry<A, S, P, B>
 where
     A: AccountStore + 'static,
+    S: SiteStore + 'static,
     P: Send + Sync + 'static,
     B: Send + Sync + 'static,
 {
     type Accounts = A;
+    type Site = S;
 
     fn accounts(&self) -> &A {
         &self.accounts
+    }
+
+    fn site(&self) -> &S {
+        &self.site
     }
 
     fn web(&self) -> &WebConfig {
@@ -87,51 +96,57 @@ where
     }
 }
 
-type Shared<A, P, B> = State<Arc<Registry<A, P, B>>>;
+type Shared<A, S, P, B> = State<Arc<Registry<A, S, P, B>>>;
 
 /// The registry's routes: the API, the pages for browsing mods (see [`crate::web`]), and the
 /// sign-in and account pages (see [`registry_core::web`]).
-pub fn router<A, P, B>(registry: Arc<Registry<A, P, B>>) -> Router
+pub fn router<A, S, P, B>(registry: Arc<Registry<A, S, P, B>>) -> Router
 where
     A: AccountStore + 'static,
+    S: SiteStore + 'static,
     P: PackageStore + 'static,
     B: BlobStore + 'static,
 {
     let max_upload = registry.max_upload;
     Router::new()
-        .route(paths::INDEX_ROUTE, get(index::<A, P, B>))
+        .route(paths::INDEX_ROUTE, get(index::<A, S, P, B>))
         .route(
             paths::MODS_ROUTE,
-            put(publish::<A, P, B>)
+            put(publish::<A, S, P, B>)
                 .layer(DefaultBodyLimit::max(max_upload))
-                .get(search::<A, P, B>),
+                .get(search::<A, S, P, B>),
         )
-        .route(paths::MOD_ROUTE, get(details::<A, P, B>))
-        .route(paths::DOWNLOAD_ROUTE, get(download::<A, P, B>))
-        .route(paths::YANK_ROUTE, put(yank::<A, P, B>))
-        .route(paths::UNYANK_ROUTE, put(unyank::<A, P, B>))
+        .route(paths::MOD_ROUTE, get(details::<A, S, P, B>))
+        .route(paths::DOWNLOAD_ROUTE, get(download::<A, S, P, B>))
+        .route(paths::YANK_ROUTE, put(yank::<A, S, P, B>))
+        .route(paths::UNYANK_ROUTE, put(unyank::<A, S, P, B>))
         .route(
             paths::SCOPE_ROUTE,
-            get(scope::<A, P, B>).put(create_scope::<A, P, B>),
+            get(scope::<A, S, P, B>).put(create_scope::<A, S, P, B>),
         )
         .route(
             paths::SCOPE_MEMBERS_ROUTE,
-            put(add_members::<A, P, B>)
-                .delete(remove_members::<A, P, B>)
+            put(add_members::<A, S, P, B>)
+                .delete(remove_members::<A, S, P, B>)
                 .layer(DefaultBodyLimit::max(MAX_MEMBERS_CHANGE)),
         )
-        .route(paths::ME_ROUTE, get(me::<A, P, B>))
+        .route(paths::ME_ROUTE, get(me::<A, S, P, B>))
         .with_state(registry.clone())
         .merge(crate::web::router(registry.clone()))
         .merge(registry_core::web::router(registry))
 }
 
-async fn me<A: AccountStore, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn me<A: AccountDirectory, S: SiteStore, P, B>(
+    State(registry): Shared<A, S, P, B>,
     headers: HeaderMap,
 ) -> ApiResult<Json<rmod_api::User>> {
-    let (user, _) = authenticate(&registry.accounts, &headers).await?;
-    Ok(Json(rmod_api::User { login: user.login }))
+    let user = authenticate(&registry.site, &headers).await?.user;
+    let mut logins = registry
+        .accounts
+        .logins(std::slice::from_ref(&user))
+        .await?;
+    let login = logins.remove(&user).ok_or_else(unauthorized)?;
+    Ok(Json(rmod_api::User { login }))
 }
 
 /// A failed request, answered with an [`ErrorBody`].
@@ -232,24 +247,22 @@ pub(crate) fn blob_key(checksum: &Checksum) -> BlobKey {
     .expect("checksums make valid blob keys")
 }
 
-/// The account and token of the request's `Authorization: Bearer` header.
-async fn authenticate<A: AccountStore>(
-    accounts: &A,
-    headers: &HeaderMap,
-) -> ApiResult<(User, ApiToken)> {
-    let unauthorized = || {
-        ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            ErrorCode::Unauthorized,
-            "this needs a valid API token of this registry, sent as `Authorization: Bearer <token>`",
-        )
-    };
+fn unauthorized() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        ErrorCode::Unauthorized,
+        "this needs a valid API token of this registry, sent as `Authorization: Bearer <token>`",
+    )
+}
+
+/// The token of the request's `Authorization: Bearer` header.
+async fn authenticate(site: &impl SiteStore, headers: &HeaderMap) -> ApiResult<ApiToken> {
     let secret = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(TokenSecret::from_authorization)
         .ok_or_else(unauthorized)?;
-    registry_core::authenticate(accounts, RegistryKind::Rmod, &secret, Timestamp::now())
+    registry_core::authenticate(site, RegistryKind::Rmod, &secret, Timestamp::now())
         .await?
         .ok_or_else(unauthorized)
 }
@@ -264,18 +277,25 @@ fn require_permission(token: &ApiToken, permission: Permission, name: &str) -> A
     }
 }
 
-/// The scope `name`, without its `@`, which must exist and have `user` as a member.
-async fn require_member<A: AccountStore>(
-    accounts: &A,
-    user: &User,
+/// A member of a scope.
+struct ScopeUser {
+    login: String,
+    role: ScopeRole,
+}
+
+/// Checks that the scope `name`, without its `@`, exists and has `user` as a member.
+async fn require_member(
+    accounts: &impl AccountDirectory,
+    user: &UserId,
     name: &str,
-) -> ApiResult<Scope> {
-    let scope = accounts.scope(name).await?.ok_or_else(|| no_scope(name))?;
-    match scope.role(&user.id) {
-        Some(_) => Ok(scope),
+) -> ApiResult<ScopeUser> {
+    let access = accounts.scope_access(name, user).await?;
+    let ScopeAccess { login, role } = access.ok_or_else(|| no_scope(name))?;
+    let login = login.ok_or_else(unauthorized)?;
+    match role {
+        Some(role) => Ok(ScopeUser { login, role }),
         None => Err(ApiError::forbidden(format!(
-            "`{}` is not a member of the scope `@{name}`",
-            user.login
+            "`{login}` is not a member of the scope `@{name}`"
         ))),
     }
 }
@@ -293,8 +313,8 @@ async fn versions_of<P: PackageStore>(packages: &P, name: &str) -> ApiResult<Vec
     }
 }
 
-async fn index<A, P: PackageStore, B>(
-    State(registry): Shared<A, P, B>,
+async fn index<A, S, P: PackageStore, B>(
+    State(registry): Shared<A, S, P, B>,
     Path((scope, name)): Path<(String, String)>,
 ) -> ApiResult<Json<ModIndex>> {
     let name = mod_name(&scope, &name)?;
@@ -315,8 +335,8 @@ async fn index<A, P: PackageStore, B>(
     }))
 }
 
-async fn search<A, P: PackageStore, B>(
-    State(registry): Shared<A, P, B>,
+async fn search<A, S, P: PackageStore, B>(
+    State(registry): Shared<A, S, P, B>,
     query: Result<Query<SearchQuery>, QueryRejection>,
 ) -> ApiResult<Json<SearchResults>> {
     let Query(query) = query.map_err(|e| ApiError::bad_request(e.body_text()))?;
@@ -343,29 +363,22 @@ async fn search<A, P: PackageStore, B>(
     }))
 }
 
-/// The account `id` as shown publicly.
-async fn public_user<A: AccountStore>(accounts: &A, id: &UserId) -> ApiResult<rmod_api::User> {
-    let login = match accounts.user(id).await? {
-        Some(user) => user.login,
-        None => "(deleted account)".to_owned(),
-    };
-    Ok(rmod_api::User { login })
+/// The account with `login` as shown publicly, or one that no longer exists.
+pub(crate) fn public_login(login: Option<&String>) -> String {
+    login.map_or("(deleted account)", String::as_str).to_owned()
 }
 
-async fn details<A: AccountStore, P: PackageStore, B>(
-    State(registry): Shared<A, P, B>,
+async fn details<A: AccountDirectory, S, P: PackageStore, B>(
+    State(registry): Shared<A, S, P, B>,
     Path((scope, name)): Path<(String, String)>,
 ) -> ApiResult<Json<ModDetails>> {
     let name = mod_name(&scope, &name)?;
     let mut versions = versions_of(&registry.packages, &name).await?;
     versions.reverse();
 
-    let mut logins: HashMap<UserId, rmod_api::User> = HashMap::new();
-    for id in versions.iter().map(|v| &v.published_by) {
-        if !logins.contains_key(id) {
-            logins.insert(id.clone(), public_user(&registry.accounts, id).await?);
-        }
-    }
+    let publishers: HashSet<&UserId> = versions.iter().map(|v| &v.published_by).collect();
+    let publishers: Vec<UserId> = publishers.into_iter().cloned().collect();
+    let logins = registry.accounts.logins(&publishers).await?;
 
     let description = versions
         .iter()
@@ -378,7 +391,9 @@ async fn details<A: AccountStore, P: PackageStore, B>(
         versions: versions
             .into_iter()
             .map(|record| VersionDetails {
-                published_by: logins[&record.published_by].clone(),
+                published_by: rmod_api::User {
+                    login: public_login(logins.get(&record.published_by)),
+                },
                 version: record.manifest.module.version,
                 checksum: record.checksum,
                 content_hash: record.content_hash,
@@ -390,12 +405,12 @@ async fn details<A: AccountStore, P: PackageStore, B>(
     }))
 }
 
-async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
-    State(registry): Shared<A, P, B>,
+async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStore>(
+    State(registry): Shared<A, S, P, B>,
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Json<Published>> {
-    let (user, token) = authenticate(&registry.accounts, &headers).await?;
+    let token = authenticate(&registry.site, &headers).await?;
     let package = Package::from_archive(&body, registry.archive_limits).map_err(|e| match e {
         rmod::Error::TooLarge { .. } => ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -410,13 +425,14 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
     let manifest = package.manifest();
     let name = &manifest.module.name;
     let Some(scope) = rmod::split_scope(name).0 else {
+        let logins = registry.accounts.logins(std::slice::from_ref(&token.user));
+        let login = logins.await?.remove(&token.user).ok_or_else(unauthorized)?;
         return Err(ApiError::invalid_package(format!(
-            "mods in a registry are named in a scope, as in `@{}/{name}`",
-            user.login
+            "mods in a registry are named in a scope, as in `@{login}/{name}`"
         )));
     };
 
-    require_member(&registry.accounts, &user, scope).await?;
+    let publisher = require_member(&registry.accounts, &token.user, scope).await?;
     let permission = if registry.packages.versions(name).await?.is_empty() {
         Permission::PublishNew
     } else {
@@ -449,7 +465,7 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
         size: body.len() as u64,
         yanked: false,
         published_at: Timestamp::now(),
-        published_by: user.id,
+        published_by: token.user,
     };
     registry
         .packages
@@ -472,7 +488,7 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
             PublishError::Store(e) => e.into(),
         })?;
 
-    tracing::info!(name, version = %manifest.module.version, publisher = user.login, "published");
+    tracing::info!(name, version = %manifest.module.version, publisher = publisher.login, "published");
     Ok(Json(Published {
         name: name.clone(),
         version: manifest.module.version.clone(),
@@ -481,8 +497,8 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
     }))
 }
 
-async fn download<A, P: PackageStore, B: BlobStore>(
-    State(registry): Shared<A, P, B>,
+async fn download<A, S, P: PackageStore, B: BlobStore>(
+    State(registry): Shared<A, S, P, B>,
     Path((scope, name, version)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
     let name = mod_name(&scope, &name)?;
@@ -507,34 +523,34 @@ async fn download<A, P: PackageStore, B: BlobStore>(
         .into_response())
 }
 
-async fn yank<A: AccountStore, P: PackageStore, B>(
-    state: Shared<A, P, B>,
+async fn yank<A: AccountDirectory, S: SiteStore, P: PackageStore, B>(
+    state: Shared<A, S, P, B>,
     headers: HeaderMap,
     path: Path<(String, String, String)>,
 ) -> ApiResult<Json<Success>> {
     set_yanked(state, headers, path, true).await
 }
 
-async fn unyank<A: AccountStore, P: PackageStore, B>(
-    state: Shared<A, P, B>,
+async fn unyank<A: AccountDirectory, S: SiteStore, P: PackageStore, B>(
+    state: Shared<A, S, P, B>,
     headers: HeaderMap,
     path: Path<(String, String, String)>,
 ) -> ApiResult<Json<Success>> {
     set_yanked(state, headers, path, false).await
 }
 
-async fn set_yanked<A: AccountStore, P: PackageStore, B>(
-    State(registry): Shared<A, P, B>,
+async fn set_yanked<A: AccountDirectory, S: SiteStore, P: PackageStore, B>(
+    State(registry): Shared<A, S, P, B>,
     headers: HeaderMap,
     Path((scope, name, version)): Path<(String, String, String)>,
     yanked: bool,
 ) -> ApiResult<Json<Success>> {
     let name = mod_name(&scope, &name)?;
     let version = parse_version(&version)?;
-    let (user, token) = authenticate(&registry.accounts, &headers).await?;
+    let token = authenticate(&registry.site, &headers).await?;
     require_permission(&token, Permission::Yank, &name)?;
     let scope = rmod::split_scope(&name).0.unwrap_or_default();
-    require_member(&registry.accounts, &user, scope).await?;
+    require_member(&registry.accounts, &token.user, scope).await?;
     if !registry
         .packages
         .set_yanked(&name, &version, yanked)
@@ -557,34 +573,31 @@ fn scope_name(name: &str) -> ApiResult<&str> {
     }
 }
 
-async fn scope<A: AccountStore, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn scope<A: AccountDirectory, S, P, B>(
+    State(registry): Shared<A, S, P, B>,
     Path(name): Path<String>,
 ) -> ApiResult<Json<ScopeDetails>> {
     let name = scope_name(&name)?;
     let scope = registry.accounts.scope(name).await?;
     let scope = scope.ok_or_else(|| no_scope(name))?;
-    let mut members = Vec::with_capacity(scope.members.len());
-    for member in &scope.members {
-        members.push(Member {
-            login: public_user(&registry.accounts, &member.user).await?.login,
-            role: match member.role {
-                ScopeRole::Member => Role::Member,
-                ScopeRole::Admin => Role::Admin,
-            },
-        });
-    }
+    let member = |member: &ScopeMember| Member {
+        login: public_login(member.login.as_ref()),
+        role: match member.role {
+            ScopeRole::Member => Role::Member,
+            ScopeRole::Admin => Role::Admin,
+        },
+    };
     Ok(Json(ScopeDetails {
+        members: scope.members.iter().map(member).collect(),
         name: scope.name,
-        members,
     }))
 }
 
 /// The account of the request, whose token must allow managing scopes.
-async fn scope_manager<A: AccountStore>(accounts: &A, headers: &HeaderMap) -> ApiResult<User> {
-    let (user, token) = authenticate(accounts, headers).await?;
+async fn scope_manager(site: &impl SiteStore, headers: &HeaderMap) -> ApiResult<UserId> {
+    let token = authenticate(site, headers).await?;
     if token.grant.allows_managing_scopes() {
-        Ok(user)
+        Ok(token.user)
     } else {
         Err(ApiError::forbidden(
             "this token does not allow managing scopes",
@@ -592,12 +605,12 @@ async fn scope_manager<A: AccountStore>(accounts: &A, headers: &HeaderMap) -> Ap
     }
 }
 
-async fn create_scope<A: AccountStore, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn create_scope<A: AccountStore, S: SiteStore, P, B>(
+    State(registry): Shared<A, S, P, B>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Success>> {
-    let user = scope_manager(&registry.accounts, &headers).await?;
+    let user = scope_manager(&registry.site, &headers).await?;
     if !rmod::is_valid_scope(&name) {
         return Err(ApiError::bad_request(format!(
             "`{name}` cannot be a scope: scopes have 1 to 39 lowercase letters, digits and single \
@@ -610,31 +623,32 @@ async fn create_scope<A: AccountStore, P, B>(
     }
     registry
         .accounts
-        .create_scope(&name, &user.id, Timestamp::now())
+        .create_scope(&name, &user, Timestamp::now())
         .await
         .map_err(|e| match e {
             StoreError::Conflict(message) => taken(message),
             e => e.into(),
         })?;
-    tracing::info!(scope = name, by = user.login, "scope created");
+    tracing::info!(scope = name, by = user.0, "scope created");
     Ok(Json(Success::new()))
 }
 
 /// Checks that the request may change the members of the scope `name`. Returns who makes it.
-async fn scope_admin<A: AccountStore>(
-    accounts: &A,
+async fn scope_admin(
+    accounts: &impl AccountDirectory,
+    site: &impl SiteStore,
     headers: &HeaderMap,
     name: &str,
-) -> ApiResult<User> {
-    let user = scope_manager(accounts, headers).await?;
-    let scope = require_member(accounts, &user, name).await?;
-    if scope.role(&user.id) != Some(ScopeRole::Admin) {
+) -> ApiResult<ScopeUser> {
+    let user = scope_manager(site, headers).await?;
+    let member = require_member(accounts, &user, name).await?;
+    if member.role != ScopeRole::Admin {
         return Err(ApiError::forbidden(format!(
             "`{}` is not an admin of the scope `@{name}`",
-            user.login
+            member.login
         )));
     }
-    Ok(user)
+    Ok(member)
 }
 
 fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> ApiResult<T> {
@@ -660,15 +674,15 @@ async fn accounts_named<A: AccountStore>(
     Ok(ids)
 }
 
-async fn add_members<A: AccountStore, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn add_members<A: AccountStore, S: SiteStore, P, B>(
+    State(registry): Shared<A, S, P, B>,
     Path(name): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Json<Success>> {
     let name = scope_name(&name)?;
     let accounts = &registry.accounts;
-    let user = scope_admin(accounts, &headers, name).await?;
+    let user = scope_admin(accounts, &registry.site, &headers, name).await?;
     let new: NewMembers = parse_body(&body)?;
     let ids = accounts_named(accounts, &new.logins).await?;
     let role = match new.role {
@@ -682,15 +696,15 @@ async fn add_members<A: AccountStore, P, B>(
     Ok(Json(Success::new()))
 }
 
-async fn remove_members<A: AccountStore, P, B>(
-    State(registry): Shared<A, P, B>,
+async fn remove_members<A: AccountStore, S: SiteStore, P, B>(
+    State(registry): Shared<A, S, P, B>,
     Path(name): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Json<Success>> {
     let name = scope_name(&name)?;
     let accounts = &registry.accounts;
-    let user = scope_admin(accounts, &headers, name).await?;
+    let user = scope_admin(accounts, &registry.site, &headers, name).await?;
     let removed: Members = parse_body(&body)?;
     let ids = accounts_named(accounts, &removed.logins).await?;
     // The scope exists, since `user` is in it: scopes are never deleted.

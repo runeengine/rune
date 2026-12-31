@@ -1,4 +1,5 @@
-//! SurrealDB backend: connecting, schema migrations and [`SurrealAccountStore`].
+//! SurrealDB backend: connecting, schema migrations, [`SurrealAccountStore`] and
+//! [`SurrealSiteStore`].
 //!
 //! Registries [`connect`] through the SDK, so the engine is chosen at run time by the
 //! endpoint: `mem://` (tests), `surrealkv://<dir>` (embedded, for self-hosting with nothing
@@ -11,22 +12,23 @@
 
 use crate::StoreError;
 use crate::accounts::{
-    AccountStore, ApiToken, Identity, NewToken, ProviderSession, Session, Ticket, TokenId, User,
-    UserId, scope_exists, scope_is_login,
+    AccountDirectory, AccountStore, Identity, User, UserId, scope_exists, scope_is_login,
 };
-use crate::auth::{Grant, Permission, TokenHash};
-use crate::scopes::{Scope, ScopeMember, ScopeRole};
+use crate::scopes::{Scope, ScopeAccess, ScopeMember, ScopeRole};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use surrealdb::types::{Datetime, QueryError, SurrealValue};
 
 mod database;
 #[cfg(feature = "surrealdb-http")]
 mod http;
+mod site;
 
 pub use database::{Database, FromRows, Query, Response};
 #[cfg(feature = "surrealdb-http")]
 pub use http::HttpDatabase;
+pub use site::SurrealSiteStore;
 pub use surrealdb;
 
 /// A user of the database itself (`DEFINE USER ... ON DATABASE`), which servers ask for.
@@ -228,9 +230,6 @@ impl SurrealAccountStore {
 }
 
 const ACCOUNT_FIELDS: &str = "uid, provider, subject, login, created_at";
-const TOKEN_FIELDS: &str =
-    "uid, user, name, hash, registry, permissions, packages, created_at, expires_at, last_used_at";
-
 #[derive(Debug, Clone, SurrealValue)]
 struct AccountRow {
     uid: String,
@@ -255,48 +254,77 @@ impl From<AccountRow> for User {
 }
 
 #[derive(Debug, Clone, SurrealValue)]
-struct TokenRow {
+struct LoginRow {
     uid: String,
-    user: String,
-    name: String,
-    hash: String,
-    registry: String,
-    permissions: Vec<String>,
-    packages: Option<Vec<String>>,
-    created_at: Datetime,
-    expires_at: Option<Datetime>,
-    last_used_at: Option<Datetime>,
+    login: String,
 }
 
-impl TryFrom<TokenRow> for ApiToken {
-    type Error = StoreError;
+fn logins(rows: Vec<LoginRow>) -> HashMap<UserId, String> {
+    let login = |row: LoginRow| (UserId(row.uid), row.login);
+    rows.into_iter().map(login).collect()
+}
 
-    fn try_from(row: TokenRow) -> Result<Self, StoreError> {
-        let corrupt =
-            |what: String| StoreError::Backend(format!("token `{}`: {what}", row.uid).into());
-        let permissions = row
-            .permissions
-            .iter()
-            .map(|p| {
-                parse_permission(p).ok_or_else(|| corrupt(format!("unknown permission `{p}`")))
-            })
-            .collect::<Result<_, _>>()?;
-        let hash = row.hash.parse().map_err(corrupt)?;
-        let registry = row.registry.parse().map_err(corrupt)?;
-        Ok(ApiToken {
-            id: TokenId(row.uid),
-            user: UserId(row.user),
-            name: row.name,
-            hash,
-            grant: Grant {
-                registry,
-                permissions,
-                packages: row.packages.map(|p| p.into_iter().collect()),
-            },
-            created_at: from_datetime(&row.created_at),
-            expires_at: row.expires_at.as_ref().map(from_datetime),
-            last_used_at: row.last_used_at.as_ref().map(from_datetime),
-        })
+impl AccountDirectory for SurrealAccountStore {
+    async fn logins(&self, ids: &[UserId]) -> Result<HashMap<UserId, String>, StoreError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids: Vec<String> = ids.iter().map(|id| id.0.clone()).collect();
+        let rows = self
+            .db
+            .query("SELECT uid, login FROM account WHERE uid IN $ids")
+            .bind(("ids", ids))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(logins(rows))
+    }
+
+    async fn scope(&self, name: &str) -> Result<Option<Scope>, StoreError> {
+        // One request for both, as a database may be far away. The members are put in a
+        // parameter for the index of `uid` to be used.
+        let mut response = self
+            .db
+            .query(
+                "LET $scopes = SELECT name, members, admins, created_at FROM package_scope
+                     WHERE name = $name;
+                 LET $ids = array::flatten($scopes.members);
+                 SELECT * FROM $scopes;
+                 SELECT uid, login FROM account WHERE uid IN $ids;",
+            )
+            .bind(("name", name.to_owned()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?;
+        let row: Option<ScopeRow> = response.take(2).map_err(backend)?;
+        let logins = logins(response.take(3).map_err(backend)?);
+        Ok(row.map(|row| row.into_scope(&logins)))
+    }
+
+    async fn scope_access(
+        &self,
+        name: &str,
+        user: &UserId,
+    ) -> Result<Option<ScopeAccess>, StoreError> {
+        let mut response = self
+            .db
+            .query(
+                "SELECT name, members, admins, created_at FROM package_scope WHERE name = $name;
+                 SELECT uid, login FROM account WHERE uid = $user;",
+            )
+            .bind(("name", name.to_owned()))
+            .bind(("user", user.0.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?;
+        let row: Option<ScopeRow> = response.take(0).map_err(backend)?;
+        let mut logins = logins(response.take(1).map_err(backend)?);
+        Ok(row.map(|row| ScopeAccess {
+            role: row.role(&user.0),
+            login: logins.remove(user),
+        }))
     }
 }
 
@@ -325,7 +353,7 @@ impl AccountStore for SurrealAccountStore {
         if self.user_by_login(&login).await?.is_some() {
             return Err(StoreError::Conflict(format!("login `{login}` is taken")));
         }
-        if self.scope(&login).await?.is_some() {
+        if self.scope_is_made(&login).await? {
             return Err(StoreError::Conflict(format!(
                 "login `{login}` is taken by the scope `@{login}`"
             )));
@@ -351,10 +379,6 @@ impl AccountStore for SurrealAccountStore {
             .map_err(write_error)
             .and_then(check_transaction)?;
         Ok(row.into())
-    }
-
-    async fn user(&self, id: &UserId) -> Result<Option<User>, StoreError> {
-        self.find_account("uid", id.0.clone()).await
     }
 
     async fn user_by_identity(&self, identity: &Identity) -> Result<Option<User>, StoreError> {
@@ -391,229 +415,13 @@ impl AccountStore for SurrealAccountStore {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    async fn insert_token(&self, token: NewToken) -> Result<ApiToken, StoreError> {
-        if self.user(&token.user).await?.is_none() {
-            return Err(StoreError::Conflict(format!(
-                "no user with id `{}`",
-                token.user.0
-            )));
-        }
-        let row = TokenRow {
-            uid: new_uid(),
-            user: token.user.0,
-            name: token.name,
-            hash: token.hash.to_string(),
-            registry: token.grant.registry.to_string(),
-            permissions: token
-                .grant
-                .permissions
-                .iter()
-                .map(|p| permission_name(*p).to_owned())
-                .collect(),
-            packages: token.grant.packages.map(|p| p.into_iter().collect()),
-            created_at: to_datetime(token.created_at),
-            expires_at: token.expires_at.map(to_datetime),
-            last_used_at: None,
-        };
-        self.db
-            .query("CREATE api_token CONTENT $row RETURN NONE")
-            .bind(("row", row.clone()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(write_error)?;
-        row.try_into()
-    }
-
-    async fn token_by_hash(&self, hash: &TokenHash) -> Result<Option<ApiToken>, StoreError> {
-        let row: Option<TokenRow> = self
-            .db
-            .query(format!(
-                "SELECT {TOKEN_FIELDS} FROM api_token WHERE hash = $hash"
-            ))
-            .bind(("hash", hash.to_string()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        row.map(TryInto::try_into).transpose()
-    }
-
-    async fn tokens(&self, user: &UserId) -> Result<Vec<ApiToken>, StoreError> {
-        let rows: Vec<TokenRow> = self
-            .db
-            .query(format!(
-                "SELECT {TOKEN_FIELDS} FROM api_token WHERE user = $user ORDER BY created_at, uid"
-            ))
-            .bind(("user", user.0.clone()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        rows.into_iter().map(TryInto::try_into).collect()
-    }
-
-    async fn revoke_token(&self, user: &UserId, id: &TokenId) -> Result<bool, StoreError> {
-        let deleted: Vec<String> = self
-            .db
-            .query("DELETE api_token WHERE user = $user AND uid = $uid RETURN VALUE $before.uid")
-            .bind(("user", user.0.clone()))
-            .bind(("uid", id.0.clone()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        Ok(!deleted.is_empty())
-    }
-
-    async fn mark_token_used(&self, id: &TokenId, at: Timestamp) -> Result<(), StoreError> {
-        self.db
-            .query("UPDATE api_token SET last_used_at = $at WHERE uid = $uid RETURN NONE")
-            .bind(("at", to_datetime(at)))
-            .bind(("uid", id.0.clone()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?;
-        Ok(())
-    }
-
-    async fn insert_session(&self, session: Session) -> Result<(), StoreError> {
-        let (provider, provider_session) =
-            session.provider_session.map(|s| (s.provider, s.id)).unzip();
-        let row = SessionRow {
-            hash: session.hash.to_string(),
-            user: session.user.0,
-            created_at: to_datetime(session.created_at),
-            expires_at: to_datetime(session.expires_at),
-            provider,
-            provider_session,
-        };
-        self.db
-            .query("CREATE web_session CONTENT $row RETURN NONE")
-            .bind(("row", row))
-            .await
-            .and_then(|r| r.check())
-            .map_err(write_error)?;
-        Ok(())
-    }
-
-    async fn session(
-        &self,
-        hash: &TokenHash,
-        now: Timestamp,
-    ) -> Result<Option<Session>, StoreError> {
-        let row: Option<SessionRow> = self
-            .db
-            .query(
-                "SELECT hash, user, created_at, expires_at, provider, provider_session
-                 FROM web_session WHERE hash = $hash AND expires_at > $now",
-            )
-            .bind(("hash", hash.to_string()))
-            .bind(("now", to_datetime(now)))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        row.map(TryInto::try_into).transpose()
-    }
-
-    async fn delete_session(&self, hash: &TokenHash) -> Result<(), StoreError> {
-        self.db
-            .query("DELETE web_session WHERE hash = $hash")
-            .bind(("hash", hash.to_string()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?;
-        Ok(())
-    }
-
-    async fn insert_ticket(&self, ticket: Ticket) -> Result<(), StoreError> {
-        let row = TicketRow {
-            hash: ticket.hash.to_string(),
-            kind: ticket.kind,
-            payload: ticket.payload,
-            expires_at: to_datetime(ticket.expires_at),
-        };
-        self.db
-            .query("CREATE ticket CONTENT $row RETURN NONE")
-            .bind(("row", row))
-            .await
-            .and_then(|r| r.check())
-            .map_err(write_error)?;
-        Ok(())
-    }
-
-    async fn ticket(
-        &self,
-        hash: &TokenHash,
-        kind: &str,
-        now: Timestamp,
-    ) -> Result<Option<Ticket>, StoreError> {
-        let row: Option<TicketRow> = self
-            .db
-            .query(
-                "SELECT hash, kind, payload, expires_at FROM ticket
-                 WHERE hash = $hash AND kind = $kind AND expires_at > $now",
-            )
-            .bind(("hash", hash.to_string()))
-            .bind(("kind", kind.to_owned()))
-            .bind(("now", to_datetime(now)))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        row.map(TryInto::try_into).transpose()
-    }
-
-    async fn take_ticket(
-        &self,
-        hash: &TokenHash,
-        kind: &str,
-        now: Timestamp,
-    ) -> Result<Option<Ticket>, StoreError> {
-        // Deleting returns the ticket, so that two requests cannot both use it.
-        let rows: Vec<TicketRow> = self
-            .db
-            .query(
-                "DELETE ticket WHERE hash = $hash AND kind = $kind RETURN BEFORE;
-                 DELETE ticket WHERE expires_at <= $now;",
-            )
-            .bind(("hash", hash.to_string()))
-            .bind(("kind", kind.to_owned()))
-            .bind(("now", to_datetime(now)))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        let ticket: Option<Ticket> = rows.into_iter().next().map(TryInto::try_into).transpose()?;
-        Ok(ticket.filter(|t| t.expires_at > now))
-    }
-
-    async fn scope(&self, name: &str) -> Result<Option<Scope>, StoreError> {
-        let row: Option<ScopeRow> = self
-            .db
-            .query("SELECT name, members, admins, created_at FROM package_scope WHERE name = $name")
-            .bind(("name", name.to_owned()))
-            .await
-            .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
-            .map_err(backend)?;
-        Ok(row.map(Into::into))
-    }
-
     async fn create_scope(
         &self,
         name: &str,
         creator: &UserId,
         now: Timestamp,
     ) -> Result<(), StoreError> {
-        if self.scope(name).await?.is_some() {
+        if self.scope_is_made(name).await? {
             return Err(scope_exists(name));
         }
         // An account's login is claimed already.
@@ -686,74 +494,28 @@ struct ScopeRow {
     created_at: Datetime,
 }
 
-impl From<ScopeRow> for Scope {
-    fn from(row: ScopeRow) -> Self {
-        let role = |user: &String| match row.admins.contains(user) {
-            true => ScopeRole::Admin,
-            false => ScopeRole::Member,
-        };
-        let members = row.members.iter().map(|user| ScopeMember {
-            user: UserId(user.clone()),
-            role: role(user),
-        });
-        Scope {
-            members: members.collect(),
-            name: row.name,
+impl ScopeRow {
+    fn role(&self, user: &String) -> Option<ScopeRole> {
+        if self.admins.contains(user) {
+            Some(ScopeRole::Admin)
+        } else {
+            self.members.contains(user).then_some(ScopeRole::Member)
         }
     }
-}
 
-#[derive(Debug, Clone, SurrealValue)]
-struct SessionRow {
-    hash: String,
-    user: String,
-    created_at: Datetime,
-    expires_at: Datetime,
-    provider: Option<String>,
-    provider_session: Option<String>,
-}
-
-impl TryFrom<SessionRow> for Session {
-    type Error = StoreError;
-
-    fn try_from(row: SessionRow) -> Result<Self, StoreError> {
-        Ok(Session {
-            hash: row
-                .hash
-                .parse()
-                .map_err(|e: String| StoreError::Backend(e.into()))?,
-            user: UserId(row.user),
-            created_at: from_datetime(&row.created_at),
-            expires_at: from_datetime(&row.expires_at),
-            provider_session: row
-                .provider
-                .zip(row.provider_session)
-                .map(|(provider, id)| ProviderSession { provider, id }),
-        })
-    }
-}
-
-#[derive(Debug, Clone, SurrealValue)]
-struct TicketRow {
-    hash: String,
-    kind: String,
-    payload: String,
-    expires_at: Datetime,
-}
-
-impl TryFrom<TicketRow> for Ticket {
-    type Error = StoreError;
-
-    fn try_from(row: TicketRow) -> Result<Self, StoreError> {
-        Ok(Ticket {
-            hash: row
-                .hash
-                .parse()
-                .map_err(|e: String| StoreError::Backend(e.into()))?,
-            kind: row.kind,
-            payload: row.payload,
-            expires_at: from_datetime(&row.expires_at),
-        })
+    fn into_scope(self, logins: &HashMap<UserId, String>) -> Scope {
+        let member = |id: &String| {
+            let user = UserId(id.clone());
+            Some(ScopeMember {
+                login: logins.get(&user).cloned(),
+                role: self.role(id)?,
+                user,
+            })
+        };
+        Scope {
+            members: self.members.iter().filter_map(member).collect(),
+            name: self.name,
+        }
     }
 }
 
@@ -778,6 +540,19 @@ impl SurrealAccountStore {
             .take(0)
             .map_err(backend)?;
         Ok(!changed.is_empty())
+    }
+
+    async fn scope_is_made(&self, name: &str) -> Result<bool, StoreError> {
+        let names: Vec<String> = self
+            .db
+            .query("SELECT VALUE name FROM package_scope WHERE name = $name")
+            .bind(("name", name.to_owned()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(!names.is_empty())
     }
 
     async fn find_account(&self, field: &str, value: String) -> Result<Option<User>, StoreError> {
@@ -834,26 +609,6 @@ pub fn new_uid() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn permission_name(permission: Permission) -> &'static str {
-    match permission {
-        Permission::PublishNew => "publish_new",
-        Permission::PublishUpdate => "publish_update",
-        Permission::Yank => "yank",
-        Permission::ManageScopes => "manage_scopes",
-    }
-}
-
-fn parse_permission(name: &str) -> Option<Permission> {
-    [
-        Permission::PublishNew,
-        Permission::PublishUpdate,
-        Permission::Yank,
-        Permission::ManageScopes,
-    ]
-    .into_iter()
-    .find(|permission| permission_name(*permission) == name)
-}
-
 /// A timestamp as a SurrealDB datetime.
 pub fn to_datetime(timestamp: Timestamp) -> Datetime {
     let nanos = timestamp.as_nanosecond();
@@ -872,12 +627,6 @@ pub fn from_datetime(datetime: &Datetime) -> Timestamp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::{authenticate, issue_token};
-    use crate::auth::{RegistryKind, TokenSecret};
-    use jiff::ToSpan;
-
-    const MODS: RegistryKind = RegistryKind::Rmod;
-
     async fn store() -> SurrealAccountStore {
         let db = connect("mem://", "test", "test", None).await.unwrap();
         migrate(&db, COMPONENT, MIGRATIONS).await.unwrap();
@@ -979,16 +728,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accounts_sessions_and_tickets() {
-        let store = store().await;
-        crate::accounts::exercise(&store).await;
-        let alice = store.user_by_login("alice").await.unwrap().unwrap();
-        assert_eq!(store.user(&alice.id).await.unwrap(), Some(alice));
+    async fn accounts() {
+        crate::accounts::exercise(&store().await).await;
     }
 
     #[tokio::test]
     async fn scopes() {
         crate::accounts::exercise_scopes(&store().await).await;
+    }
+
+    #[tokio::test]
+    async fn logins_are_found_by_index() {
+        let store = store().await;
+        let explain = "LET $ids = ['a', 'b'];
+             SELECT uid, login FROM account WHERE uid IN $ids EXPLAIN;";
+        let mut plan = store.db.query(explain).await.unwrap().check().unwrap();
+        let plan: surrealdb::types::Value = plan.take(1).unwrap();
+        let plan = format!("{plan:?}");
+        assert!(plan.contains("account_uid"), "{plan}");
     }
 
     #[tokio::test]
@@ -1026,89 +783,6 @@ mod tests {
                 "{account:?}"
             );
         }
-    }
-
-    #[tokio::test]
-    async fn tokens_authenticate_until_revoked_or_expired() {
-        let store = store().await;
-        let now = now();
-        let user = store
-            .sign_in(github("1"), "alice".into(), now)
-            .await
-            .unwrap();
-
-        let grant = Grant {
-            registry: RegistryKind::Rpak,
-            permissions: [Permission::PublishUpdate, Permission::Yank].into(),
-            packages: Some(["ui".to_owned()].into()),
-        };
-        let (token, secret) = issue_token(&store, &user.id, "laptop".into(), grant, now, None)
-            .await
-            .unwrap();
-        assert_eq!(
-            authenticate(&store, MODS, &secret, now).await.unwrap(),
-            None
-        );
-        let found = authenticate(&store, RegistryKind::Rpak, &secret, now).await;
-        let (found_user, found_token) = found.unwrap().unwrap();
-        assert_eq!(found_user, user);
-        assert_eq!(found_token, token);
-        assert_eq!(
-            store.tokens(&user.id).await.unwrap()[0].last_used_at,
-            Some(now)
-        );
-
-        let other = store.sign_in(github("2"), "bob".into(), now).await.unwrap();
-        assert!(!store.revoke_token(&other.id, &token.id).await.unwrap());
-        assert!(store.revoke_token(&user.id, &token.id).await.unwrap());
-        assert_eq!(
-            authenticate(&store, MODS, &secret, now).await.unwrap(),
-            None
-        );
-        assert!(store.tokens(&user.id).await.unwrap().is_empty());
-
-        let expires_at = now + 1.hour();
-        let (_, secret) = issue_token(
-            &store,
-            &user.id,
-            "ci".into(),
-            Grant::full(MODS),
-            now,
-            Some(expires_at),
-        )
-        .await
-        .unwrap();
-        assert!(
-            authenticate(&store, MODS, &secret, now)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert_eq!(
-            authenticate(&store, MODS, &secret, expires_at)
-                .await
-                .unwrap(),
-            None
-        );
-
-        let unknown = TokenSecret::generate(MODS);
-        assert_eq!(
-            authenticate(&store, MODS, &unknown, now).await.unwrap(),
-            None
-        );
-
-        let missing_user = UserId("missing".into());
-        let err = issue_token(
-            &store,
-            &missing_user,
-            "x".into(),
-            Grant::full(MODS),
-            now,
-            None,
-        )
-        .await
-        .unwrap_err();
-        assert!(matches!(err, StoreError::Conflict(_)), "{err}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # One set of accounts for the official services
 
-Status: decided, not implemented. The official rmod and rpak registries, and services added later,
+Status: decided; the [split of `AccountStore`](#accountstore-is-split) is implemented. The official rmod and rpak registries, and services added later,
 share accounts, logins and scopes by asking an accounts server, which alone has them in its database.
 What is left to do is in [Order of work](#order-of-work). Someone who hosts a registry can still run
 it as one server with one database.
@@ -52,18 +52,18 @@ people who have the same login, and published mods cannot be renamed.
 
 ### `AccountStore` is split
 
-`AccountStore` has accounts, scopes, tokens and sessions in one trait. Asking another server for all
-of it would send every token and session there, and let each registry sign in as anyone. It becomes
-three:
+Implemented, but for asking the accounts server. `AccountStore` had accounts, scopes, tokens and
+sessions in one trait. Asking another server for all of it would send every token and session there,
+and let each registry sign in as anyone. It is now three:
 
-| Part | What it does | Implemented by |
+| Trait | What it does | Implemented by |
 |---|---|---|
-| What a registry asks | The role of an account in a scope, a scope with its members, the logins of several ids | The own database, or asking the accounts server |
-| Managing accounts | Finding and making accounts, making scopes, changing members | The own database |
-| What a site keeps | Tokens, sessions, tickets | The own database |
+| `AccountDirectory` | What a registry asks: the role of an account in a scope, a scope with its members, the logins of several ids | The own database, or asking the accounts server |
+| `AccountStore` | Managing accounts: finding and making accounts, making scopes, changing members | The own database |
+| `SiteStore` | What a site keeps: tokens, sessions, tickets | The own database |
 
-What a registry asks is made of few, larger questions. The pages of a mod now look up each member by
-itself, which would be a request each.
+What a registry asks is made of few, larger questions: a scope comes with the logins of its members,
+and a role with the login of the account, in one request.
 
 ### Scopes get an internal id
 
@@ -217,7 +217,7 @@ What is published there is for testing, and is not moved. Accounts and tokens ar
 Each is a pull request:
 
 1. This document.
-2. Split `AccountStore`, with few, larger questions. Nothing works differently.
+2. Split `AccountStore`, with few, larger questions. Nothing works differently. Done.
 3. Give scopes an internal id, and have the registry work without the accounts it asks for.
 4. The accounts server: its API, the client for registries, and signing in with a code. Reserved names
    move here.

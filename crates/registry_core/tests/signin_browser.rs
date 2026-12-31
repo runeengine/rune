@@ -8,7 +8,9 @@ use axum::response::Response;
 use http_body_util::BodyExt;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
 use registry_core::web::{SESSION_COOKIE, WebConfig, WebState, router};
-use registry_core::{AccountStore, Identity, MemoryAccountStore, RegistryKind, ReservedNames};
+use registry_core::{
+    AccountStore, Identity, MemoryAccountStore, MemorySiteStore, RegistryKind, ReservedNames,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tower::ServiceExt;
@@ -64,6 +66,7 @@ fn identity(name: &str) -> Identity {
 
 struct TestRegistry {
     accounts: MemoryAccountStore,
+    site: MemorySiteStore,
     web: WebConfig,
     reserved: ReservedNames,
     exchanged: Arc<AtomicUsize>,
@@ -84,6 +87,7 @@ impl TestRegistry {
             .unwrap();
         Arc::new(Self {
             accounts,
+            site: MemorySiteStore::new(),
             web: WebConfig::new(public_url, "test registry").with_provider(FakeProvider {
                 exchanged: exchanged.clone(),
             }),
@@ -99,9 +103,14 @@ impl TestRegistry {
 
 impl WebState for TestRegistry {
     type Accounts = MemoryAccountStore;
+    type Site = MemorySiteStore;
 
     fn accounts(&self) -> &MemoryAccountStore {
         &self.accounts
+    }
+
+    fn site(&self) -> &MemorySiteStore {
+        &self.site
     }
 
     fn web(&self) -> &WebConfig {
