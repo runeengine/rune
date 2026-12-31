@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use maud::html;
 use registry_core::web::{WebConfig, WebResult, WebState, page, signed_in_login};
-use registry_core::{AccountStore, ReservedNames};
+use registry_core::{AccountStore, RegistryKind, ReservedNames};
 use std::sync::Arc;
 
 /// Everything the registry needs to serve requests.
@@ -33,6 +33,10 @@ impl<A: AccountStore + 'static> WebState for Registry<A> {
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rpak
     }
 
     fn reserved_names(&self) -> &ReservedNames {

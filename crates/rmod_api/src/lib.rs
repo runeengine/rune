@@ -260,7 +260,7 @@ mod tests {
                     version: Version::new(1, 2, 0),
                     dependencies: [("@alice/math".to_owned(), VersionReq::parse("^0.3").unwrap())]
                         .into(),
-                    compat: Compat::with("rune", &VersionReq::parse("^0.0.1").unwrap()),
+                    compat: serde_json::from_value(json!({ "some": "0.3", "other": "1" })).unwrap(),
                     checksum,
                     content_hash,
                     yanked: false,
@@ -282,7 +282,7 @@ mod tests {
                     {
                         "version": "1.2.0",
                         "dependencies": { "@alice/math": "^0.3" },
-                        "compat": { "rune": "^0.0.1" },
+                        "compat": { "other": "^1", "some": "^0.3" },
                         "checksum": checksum.to_string(),
                         "content_hash": content_hash.to_string(),
                         "yanked": false,

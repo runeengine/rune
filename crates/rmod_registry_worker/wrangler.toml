@@ -1,15 +1,24 @@
-# The rmod registry on Cloudflare Workers. A prototype: run locally with `wrangler dev`, not deployed.
-# Secrets are in .dev.vars (see README.md), which is not committed.
+# The rmod registry on Cloudflare Workers, at https://rmod.io. A prototype.
+# Secrets are in .dev.vars for `wrangler dev` (see README.md), which is not committed, and in the
+# Worker's settings at Cloudflare once deployed.
 name = "rmod-registry"
+account_id = "820a16c084f03efb1510e8c6892bcb18" # Not a secret
 main = "build/index.js"
 compatibility_date = "2026-12-17"
 workers_dev = false
+preview_urls = false
+routes = [{ pattern = "rmod.io", custom_domain = true }]
 
 [build]
 command = "worker-build --release"
 
 [vars]
-RMOD_REGISTRY_PUBLIC_URL = "http://127.0.0.1:8080"
+RMOD_REGISTRY_PUBLIC_URL = "https://rmod.io"
+RMOD_REGISTRY_DB_NAMESPACE = "registry"
+RMOD_REGISTRY_WORKOS_DISPLAY_NAME = "Rune account"
+
+[observability]
+enabled = true
 
 [dev]
 ip = "127.0.0.1"
@@ -17,4 +26,6 @@ port = 8080
 
 [[r2_buckets]]
 binding = "ARCHIVES"
-bucket_name = "rmod-registry-archives"
+# In Asia-Pacific, near the database. A bucket cannot be moved, even by making it again under the
+# same name.
+bucket_name = "rmod-registry-archives-apac"

@@ -1,7 +1,7 @@
 //! Data model for `rmod.toml`, the manifest of a mod.
 //!
 //! Parses the manifest and represents its contents (name, version, entry component,
-//! the runtimes it works with and dependencies) as structs, shared by the runtime, scribe and the
+//! the runtimes it works with and dependencies) as structs, shared by runtimes, scribe and the
 //! rmod registry. Packaging mods into archives lives in the `rmod` crate.
 //!
 //! A mod directory holds `rmod.toml` and the wasm component it names as its entry:
@@ -13,10 +13,10 @@
 //! description = "A minimal mod"            # optional
 //! entry = "minimal_mod.wasm"               # relative to rmod.toml
 //!
-//! [compat]                                 # optional
-//! rune = "0.0.1"                           # Rune versions the mod works with
+//! [compat]                                 # optional: the runtimes it works with
+//! some-runtime = "0.3"                     # and the versions of each that will do
 //!
-//! [runtime.rune]                           # optional: settings that only Rune reads
+//! [runtime.some-runtime]                   # optional: settings that only that runtime reads
 //!
 //! [config]                                 # optional: the mod takes a config
 //! schema = "config.schema.json"            # JSON Schema of it, relative to rmod.toml
@@ -33,14 +33,14 @@
 //! `version = { from = "Cargo.toml" }`. [`Manifest::from_mod_dir`] reads it from there. Packages
 //! have the version itself, which [`inherit_version`] puts in.
 //!
-//! The format is a draft and will change.
+//! The format is a draft and will change. It is described in `spec/rmod.md`.
 
 mod compat;
 mod inherit;
 mod name;
 mod path;
 
-pub use compat::{Compat, CompatError, RuntimeTables, is_valid_runtime_name};
+pub use compat::{Compat, NotForRuntime, RuntimeTables, is_valid_runtime_name};
 pub use inherit::inherit_version;
 pub use name::{ScopedRequirement, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope};
 pub use path::check_path;
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(manifest.module.name, "minimal_mod");
         assert_eq!(manifest.module.version, Version::new(0, 1, 0));
         assert_eq!(manifest.module.entry, Path::new("minimal_mod.wasm"));
-        assert!(manifest.compat.is_empty());
+        assert_eq!(manifest.compat.versions("some"), Ok(None));
         assert!(manifest.dependencies.is_empty());
     }
 
@@ -266,7 +266,7 @@ mod tests {
             entry = "bin/ui.wasm"
 
             [compat]
-            rune = "0.0.1"
+            some = "0.0.1"
             other = "1"
 
             [runtime.other]
@@ -279,8 +279,8 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.module.description.as_deref(), Some("UI widgets"));
         assert_eq!(
-            manifest.compat.versions_of("rune"),
-            Ok(Some(VersionReq::parse("0.0.1").unwrap()))
+            manifest.compat.versions("some"),
+            Ok(Some(&VersionReq::parse("0.0.1").unwrap()))
         );
         assert_eq!(
             manifest.dependencies["physics"],

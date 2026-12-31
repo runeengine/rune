@@ -250,7 +250,7 @@ impl PackageStore for SurrealPackageStore {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "embedded"))]
 mod tests {
     use super::*;
     use crate::store::tests::exercise;

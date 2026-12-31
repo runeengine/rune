@@ -3,7 +3,7 @@
 Data model and parser for `rmod.toml`, the manifest of a mod, as
 [specified in `spec/rmod.md`](https://github.com/runeengine/rune/blob/main/spec/rmod.md#the-manifest).
 
-The manifest is read by everything that looks at a mod: the runtime that loads it, scribe
+The manifest is read by everything that looks at a mod: the runtimes that load it, scribe
 that resolves and stores it, the rmod registry that indexes it and the registry API types.
 Keeping it in its own small crate, apart from [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod) and its archive handling, lets
 each of them read the same structs without pulling in packaging dependencies (like
