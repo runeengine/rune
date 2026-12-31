@@ -714,6 +714,9 @@ the last one, so built files do not pile up. The key that can push there is only
 job that does, which runs no other tool. Only the book of `main` is published, not one per
 version.
 
+mdBook copies files that are not chapters as they are. So the site also serves the JSON Schema of `rmod.toml` for
+text editors, `book/src/schemas/rmod.schema.json`, whose address is in the `rmod.toml` of mods and has to stay.
+
 ## Reproducing a build
 
 - The Rust version is pinned, in a `rust-toolchain.toml` at the root, so that local builds

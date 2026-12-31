@@ -54,6 +54,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   editors complete and check configs by a copy of the schema in `.rune`, which `rune run` and `rune pack` make.
 - `rune scribe build`, `rune run` and `rune pack` write the config schema of a mod that has an example
   `examples/config_schema.rs` which prints it, such as from a Rust struct.
+- `rmod.toml` has a JSON Schema, by which text editors complete and check it. `rune scribe new` and `rune scribe init`
+  name it in the first line.
 - `rune config show` prints what each mod gets as its config, and where every value is from.
 - With `"x-rmod-project-only": true` at an item in the schema of its config, a mod leaves that to the project: other
   mods can pass it on, but not decide it. `rune scribe publish`, `rune scribe install`, `rune run` and `rune pack`

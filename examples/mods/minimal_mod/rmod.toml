@@ -1,3 +1,5 @@
+#:schema https://docs.runeengine.org/schemas/rmod.schema.json
+
 # rmod manifest, parsed by the `rmod` crate. The format is a draft and will change.
 #
 # The mod directory contains this file and the wasm component named by `mod.entry`.

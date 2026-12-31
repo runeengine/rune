@@ -9189,6 +9189,7 @@ dependencies = [
 name = "runeengine_rmod_manifest"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
  "semver",
  "serde",
  "serde_json",

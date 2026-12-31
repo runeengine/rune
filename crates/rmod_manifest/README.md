@@ -14,6 +14,8 @@ each of them read the same structs without pulling in packaging dependencies (li
 - `Manifest::from_mod_dir` also reads a version that is
   [taken from another file](https://github.com/runeengine/rune/blob/main/spec/rmod.md#a-version-from-another-file). Packages have the version itself, which
   `inherit_version` puts in.
+- Text editors check the file by a [JSON Schema](https://docs.runeengine.org/schemas/rmod.schema.json), which is in
+  `book/src/schemas` and is tested here. Whoever changes the format changes both.
 
 ## Usage
 
