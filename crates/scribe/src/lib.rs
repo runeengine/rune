@@ -18,6 +18,8 @@ mod credentials;
 mod fetch;
 mod home;
 mod pick;
+#[cfg(feature = "cli")]
+mod publish;
 mod resolve;
 mod store;
 
@@ -75,6 +77,10 @@ pub enum Error {
     Unresolved(Vec<Unresolved>),
     /// Whether the mods that a project needs fit together was not found out in the time there is for it.
     TooHard,
+    /// The mods of a project cannot be given configs, such as if two write the same item of one.
+    Configs(Vec<rmod::PassError>),
+    /// What a mod writes in the configs of the mods it depends on does not fit them.
+    Passed(Vec<String>),
     /// The project's `compat.rune` allows Rune versions some of its mods do not work
     /// with (their `compat.rune`). `None` allows any version.
     Incompatible {
@@ -128,6 +134,20 @@ impl fmt::Display for Error {
                 "it takes too long to find versions of all mods that fit together; allow fewer \
                  versions in [mods] of rune.toml",
             ),
+            Self::Configs(errors) => {
+                f.write_str("the mods cannot be configured:")?;
+                for error in errors {
+                    write!(f, "\n  {error}")?;
+                }
+                Ok(())
+            }
+            Self::Passed(errors) => {
+                f.write_str("what the mod gives the mods it depends on does not fit them:")?;
+                for error in errors {
+                    write!(f, "\n  {error}")?;
+                }
+                Ok(())
+            }
             Self::Incompatible { requirement, mods } => {
                 match requirement {
                     Some(requirement) => write!(

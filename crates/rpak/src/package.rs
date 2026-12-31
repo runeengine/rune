@@ -394,7 +394,8 @@ fn check_mods(
     let mut needed: BTreeSet<&str> = BTreeSet::new();
     let mut left: Vec<_> = mods.iter().collect();
     while let Some((alias, module)) = left.pop() {
-        for (name, requirement) in &module.manifest().dependencies {
+        for (name, dependency) in &module.manifest().dependencies {
+            let requirement = &dependency.version;
             let bundled = by_name
                 .get(name.as_str())
                 .filter(|(_, m)| requirement.matches(&m.manifest().module.version));

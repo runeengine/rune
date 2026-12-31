@@ -924,10 +924,11 @@ or re-export:
 | `bevy_rune` | `bevy` (`RunePlugin` implements `Plugin`) |
 | `runeengine` | `bevy` (`Rune::run` returns `AppExit`) |
 | `runeengine_rmod_api` | `semver`, `jiff`, `serde` |
-| `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
-| `runeengine_rmod` | `semver` (through types re-exported from `rmod_manifest`) |
+| `runeengine_rmod_manifest` | `semver`, `serde`, `serde_json` |
+| `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
+| `runeengine_rmod` | `serde_json`; `semver` (through types re-exported from `rmod_manifest`) |
 | `runeengine_rmod_client`, `runeengine_scribe_resolver`, `runeengine_cli` | `semver` |
-| `runeengine_rpak` | None |
+| `runeengine_rpak` | `serde_json` (through `config_to_json` of `rmod_manifest`) |
 | `runeengine_scribe` | `semver`, `serde`; `clap` with `cli` |
 
 - Crates not published yet and not in the table (`rpak_client`) join the table when they are.

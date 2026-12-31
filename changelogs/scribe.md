@@ -22,6 +22,8 @@
 - What mods depend on is picked, downloaded, locked and resolved without being in `rune.toml`, with versions
   that fit together.
 - `Error::TooHard`, if finding them takes too long.
+- `publish` checks what a mod writes in the configs of those it depends on, and `install` that no two mods
+  write the same: `Error::Passed` and `Error::Configs`.
 
 ### Changed
 

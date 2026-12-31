@@ -1,7 +1,8 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented are steps 1 to 6 of [the steps](#steps): mods have schemas, the
-configs of projects are checked by them, and mods get them and can use the assets they name. Decided are that a mod takes
+Status: draft design. Implemented are steps 1 to 7 of [the steps](#steps): mods have schemas, the
+configs of projects are checked by them, and mods get them, can use the assets they name, and configure the mods
+they depend on. Decided are that a mod takes
 one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
 only, that a mod passes values on to the mods it depends on without the project seeing those, and
 that only one may write each item of a config. The rest is a proposal. What is implemented,
@@ -231,7 +232,7 @@ The pathfinding gets `max_paths = 200`, `smooth = false` and `diagonal = false`.
   project: `path_limit` stays, and only where it goes changes.
 - **Only for its own `[dependencies]`**, not for those of others. Those in turn pass on what they were
   given, so configs are worked out from the project downwards. Mods that depend on each other in a
-  circle cannot pass values along it.
+  circle cannot pass on values along it, but can have some of their own for each other.
 - **`bind` copies, it does not compute.** Twice a value, or one of two, would be the beginning of a
   language. Both sides may name a table or a list, which is passed whole.
 - **`config` cannot name assets**: a path in it would be one in the assets of a project the mod knows
@@ -258,7 +259,7 @@ What an item is bound to is written in one way only:
 This is how a function passes some of its arguments on to another that its caller never sees, and
 how modules of Terraform pass on their variables.
 
-A dependency is only a string today, and TOML cannot add a table to a string. So one that is
+A dependency is mostly a string, and TOML cannot add a table to a string. So one that is
 given a config is written as a table:
 
 - **`package` is the name of the mod and `version` the versions that will do**, as in Cargo.
@@ -283,13 +284,14 @@ tools to say so before a project finds out.
 | | The mod's author, publishing | The project, before it runs |
 |---|---|---|
 | No value fits both, such as text and a number | **Error** | |
+| A value in `config` does not fit | **Error** | **Error** |
 | Some values fit only the mod's own schema | Warning, in the cases that can be told | **Error**, if such a value is written |
-| The dependency requires the item, the mod does not, and has no value for it in `config` | Warning | **Error**, if it is not written |
+| The dependency requires an item that the mod does not give it for sure | Warning | **Error**, if it is not written |
 | The dependency allows more | Nothing: the mod may be stricter | |
 
 ```text
-error: config/enemies.toml: `path_limit` is 800, but `@bob/pathfinding` takes at most 500
-         `@alice/enemies` passes it on as `max_paths`, and should not allow more
+error: config/enemies.toml: `path_limit`: 800 is greater than the maximum of 500, for
+         `@bob/pathfinding`, which gets it as `max_paths` through `@alice/enemies`
 ```
 
 - **Only simple cases can be told when publishing**: types, limits of numbers and lengths, and lists of
@@ -312,9 +314,8 @@ Those in its `[mods]`. A project may use the pathfinding itself, besides having 
 on it. It then names it in `[mods]` and writes `config/pathfinding.toml` as for any other mod, but has
 no more say than `enemies`: [what that passes](#one-writer-for-each-item) cannot be changed.
 
-Scribe [picks the others by itself](#picking-them), so that a project need not know of them. Until configs of
-dependencies are implemented, one that requires something in its config has to be named in `[mods]`,
-where the project can write it. The error says so.
+Scribe [picks the others by itself](#picking-them), so that a project need not know of them. If one requires
+something that no mod gives it, the project has to name it in `[mods]`, to write that. The error says so.
 
 ### Picking them
 
@@ -697,8 +698,9 @@ Each is of use without the next.
 4. **Pass** (done): the list of mods, the entities, and `hello_web` with its text and speed in a config.
 5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
 6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
-7. **Configs of dependencies**: dependencies as tables, with `config` and `bind`, and one writer for
-   each item.
+7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
+   each item. The registry does not show conflicts yet, nor is there a command that prints a config with where
+   each value is from.
 8. **For people**: completion, a file to start from, schemas from Rust structs, and the config on the
    registry's pages.
 

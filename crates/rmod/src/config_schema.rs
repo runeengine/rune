@@ -4,7 +4,9 @@
 //! Published versions are never replaced, so what is let through here has to be read for good.
 //! When in doubt it is refused: to allow more later breaks nothing.
 
-use crate::Keywords;
+use crate::passing::{depth, show_path};
+use crate::{Keywords, Manifest};
+use jsonschema::error::ValidationErrorKind;
 use jsonschema::{Draft, Keyword, PatternOptions, ValidationError, ValidationOptions, Validator};
 use serde_json::{Map, Value, json};
 use std::fmt;
@@ -49,15 +51,33 @@ const MAX_MESSAGE: usize = 300;
 
 /// The JSON Schema of a mod's config, which configs are checked by.
 #[derive(Debug)]
-pub struct ConfigSchema(Validator);
+pub struct ConfigSchema {
+    validator: Validator,
+    schema: Value,
+    asset_keyword: Option<String>,
+}
 
 /// What is wrong with a config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError {
-    /// The item it is about, such as `layers.water.depth` or `enemies[2]`. Empty for the config
+    /// The keys, and places in lists, that lead to what is wrong. None for the config itself.
+    pub path: Vec<String>,
+    pub about: About,
+    /// `path` as people write it, such as `layers.water.depth` or `enemies[2]`. Empty for the config
     /// itself, as when an item is missing at its top.
     pub item: String,
     pub message: String,
+}
+
+/// What a [`ConfigError`] is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum About {
+    /// What is there.
+    Value,
+    /// This field is missing there.
+    Missing(String),
+    /// These fields must not be there.
+    Unexpected(Vec<String>),
 }
 
 impl fmt::Display for ConfigError {
@@ -93,17 +113,45 @@ impl ConfigSchema {
                 }))
             });
         }
-        options.build(&schema).map(Self).map_err(|e| e.to_string())
+        let validator = options.build(&schema).map_err(|e| e.to_string())?;
+        Ok(Self {
+            validator,
+            schema,
+            asset_keyword: keywords.asset.map(|asset| asset.name.to_owned()),
+        })
+    }
+
+    pub(crate) fn schema(&self) -> &Value {
+        &self.schema
+    }
+
+    /// The keyword that says that a string is an asset.
+    pub(crate) fn asset_keyword(&self) -> Option<&str> {
+        self.asset_keyword.as_deref()
+    }
+
+    /// Checks that it has the items of the mod's own config that the mod, whose `manifest` this is, passes
+    /// on, as far as that can be told.
+    pub fn check_bound(&self, manifest: &Manifest) -> Result<(), String> {
+        crate::fit::check_bound(manifest, &self.schema)
     }
 
     /// Checks `config`, a config as the mod would get it. Defaults of the schema are not put in.
     pub fn validate(&self, config: &Value) -> Result<(), Vec<ConfigError>> {
         let errors: Vec<_> = self
-            .0
+            .validator
             .iter_errors(config)
-            .map(|e| ConfigError {
-                item: item(config, e.instance_path().as_str()),
-                message: shortened(&e.to_string()),
+            .map(|e| {
+                let parts = e.instance_path().as_str().split('/').skip(1);
+                let path: Vec<_> = parts
+                    .map(|part| part.replace("~1", "/").replace("~0", "~"))
+                    .collect();
+                ConfigError {
+                    item: show_path(config, &path),
+                    path,
+                    about: about(e.kind()),
+                    message: shortened(&e.to_string()),
+                }
             })
             .collect();
         if errors.is_empty() {
@@ -146,29 +194,17 @@ fn shortened(message: &str) -> String {
     short.replace(char::is_control, "?")
 }
 
-/// What the JSON pointer `pointer` leads to in `config`, written as people do in TOML.
-fn item(config: &Value, pointer: &str) -> String {
-    let mut item = String::new();
-    let mut value = Some(config);
-    for part in pointer.split('/').skip(1) {
-        let part = part.replace("~1", "/").replace("~0", "~");
-        if let Some(Value::Array(items)) = value {
-            item += &format!("[{part}]");
-            value = part.parse().ok().and_then(|index: usize| items.get(index));
-            continue;
+fn about(kind: &ValidationErrorKind) -> About {
+    match kind {
+        ValidationErrorKind::Required { property } => {
+            About::Missing(property.as_str().unwrap_or_default().to_owned())
         }
-        if !item.is_empty() {
-            item.push('.');
+        ValidationErrorKind::AdditionalProperties { unexpected }
+        | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
+            About::Unexpected(unexpected.clone())
         }
-        let is_bare = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-        if !part.is_empty() && part.chars().all(is_bare) {
-            item += &part;
-        } else {
-            item += &format!("{part:?}");
-        }
-        value = value.and_then(|value| value.get(&part));
+        _ => About::Value,
     }
-    item
 }
 
 /// Checks that `schema` is one of a config, by the `keywords` of a runtime, and returns it, or says
@@ -267,15 +303,6 @@ fn fragment(pointer: &str) -> String {
         }
     }
     fragment
-}
-
-/// How many levels of lists and objects `value` has. The parser allows 128 at most.
-fn depth(value: &Value) -> usize {
-    match value {
-        Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
-        Value::Object(fields) => 1 + fields.values().map(depth).max().unwrap_or(0),
-        _ => 0,
-    }
 }
 
 /// Goes through every schema in a schema, but not through values, such as those of `default`,

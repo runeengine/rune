@@ -51,6 +51,12 @@ schema = "config.schema.json"
 [dependencies]                                # optional
 pathfinding = "@bob/pathfinding@1.2"
 ui = "0.3"
+
+[dependencies.grid]                           # the same as a table, with a config
+package = "@bob/grid"
+version = "1"
+config = { size = 32 }
+bind = { color = "grid_color" }
 ```
 
 A table or key that is not described here must be refused, except inside `[runtime.<name>]`.
@@ -76,17 +82,42 @@ Says that the mod takes a config from the project it is in. `schema`, which is r
 ### `[dependencies]`
 
 The mods this one needs. Each key is an alias, which must be a [bare name](#names) and means nothing
-outside the file. Each value is a string that says which mod it is, and which
-[versions](#versions) of it will do:
+outside the file. Each value says which mod it is, and which [versions](#versions) of it
+will do:
 
 | Written | The mod |
 |---|---|
 | `alias = "@scope/name@<requirement>"` | `@scope/name` |
 | `name = "<requirement>"` | The one whose own name is `name`, without a scope |
 
+| `alias = { package = "<name>", version = "<requirement>" }` | The one of that name, or `alias` without `package` |
+
 The requirement must not be left out. The same mod must not be named twice.
 
 A project that has this mod has those too, [without naming them](rpak.md#what-mods-depend-on).
+
+#### What a mod writes in their configs
+
+As a table, a dependency may have two more. They are for the [config](rpak.md#configs) of that mod, which must
+take one.
+
+**`config`** has values that this mod decides, written as in a config file.
+
+**`bind`** passes on what this mod is given itself, so this mod must take a config too. Each item in it is one
+of the dependency's config, and its value says which item of this mod's own config it gets:
+
+| Written | Gets |
+|---|---|
+| `bind = { smooth = true }` | The item at the same place |
+| `bind = { max_paths = "limits.paths" }` | The item at that place, which must be another. It is written as a key in TOML |
+
+- Tables only lead to the items in them. Any other value must be refused.
+- An item can be a table or a list, which is passed whole.
+- The same item may be in both. What is in `config` is then used if the own one has no value. `config` must have
+  no value other than a table where `bind` has an item inside.
+- `config` must not name [assets](#keywords-of-runtimes): only a project has any. `bind` can pass one on.
+
+How the configs of a project are put together is in [the rpak format](rpak.md#what-mods-write-in-configs).
 
 ### Paths
 
@@ -184,7 +215,11 @@ The schema
 - must have only patterns without look-around and backreferences. A checker may refuse one that is very
   large once it is compiled.
 
-This holds for definitions too that nothing refers to. It does not hold for values, such as that of
+The schema must also have every item that [`bind`](#what-a-mod-writes-in-their-configs) passes on. Checkers must
+refuse one that it does not name, as far as can be told: they may let pass what depends on keywords such as
+`anyOf` or `patternProperties`.
+
+The rules in the list hold for definitions too that nothing refers to. They do not hold for values, such as that of
 `default`, which may have fields called as keywords are.
 
 ### Keywords of runtimes

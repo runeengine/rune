@@ -268,20 +268,19 @@ impl Package {
 
     /// Checks that the schema of the mod's config, if it takes one, is
     /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas),
-    /// by the `keywords` of a runtime. What publishes a mod does this, so that
+    /// by the `keywords` of a runtime, and has the items that the mod passes on. What publishes a mod does this, so that
     /// no version with another is ever published.
     #[cfg(feature = "config")]
     pub fn check_config_schema(&self, keywords: crate::Keywords<'_>) -> Result<(), Error> {
         let (Some(schema), Some(config)) = (&self.config_schema, &self.manifest.config) else {
             return Ok(());
         };
-        match crate::config_schema::check(schema, keywords) {
-            Ok(_) => Ok(()),
-            Err(reason) => Err(Error::InvalidConfigSchema {
+        crate::config_schema::check(schema, keywords)
+            .and_then(|schema| crate::fit::check_bound(&self.manifest, &schema))
+            .map_err(|reason| Error::InvalidConfigSchema {
                 path: config.schema.clone(),
                 reason,
-            }),
-        }
+            })
     }
 }
 

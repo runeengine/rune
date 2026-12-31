@@ -144,11 +144,11 @@ A project configures a mod in `config/<alias>.toml`, by the alias it has in `[mo
 UTF-8.
 
 - There must be such a mod, and it must [take a config](rmod.md#config). One that only others depend on has
-  no alias, so there is no file for it, and it gets the JSON of an empty one.
+  no alias, so there is no file for it.
 - Nothing else may be in `config/`. In a project directory, tools must pass over what has a name that
   starts with `.`, `Thumbs.db` and `desktop.ini`, and must not package them.
-- A config must fit the [schema](rmod.md#config-schemas) of the mod, once it is made JSON as below. A
-  file that is missing counts as an empty one.
+- A config must fit the [schema](rmod.md#config-schemas) of the mod, once it is made JSON as below and
+  [what mods write in it](#what-mods-write-in-configs) is added. A file that is missing counts as an empty one.
 - Assets that they name for [a keyword of the runtime](rmod.md#keywords-of-runtimes) must be there.
 - They are not secret: whoever has the rpak can read them.
 
@@ -160,12 +160,31 @@ What is checked by the schema is this JSON:
 | Float | Number. `nan` and `inf` must be refused |
 | Date, time | String, as written in TOML |
 
-The mod gets the same JSON, also when there is no file for it. How it gets it is up to the runtime.
+The mod gets this JSON, also when there is no file for it. How it gets it is up to the runtime.
 
 Values that are missing must not be filled in from `default` in the schema: the mod has to know them.
 
 Whatever makes an archive should check configs by the schemas, and whatever gives them to mods must do so
 before. One that only reads an archive need not.
+
+### What mods write in configs
+
+A mod can write in the configs of those it depends on, with
+[`config` and `bind`](rmod.md#what-a-mod-writes-in-their-configs). The config that a mod gets has what the project
+writes, and what all mods that depend on it do.
+
+- **Each item must have one writer only**: the project or one mod. Two must not write the same, even if the values
+  are equal, or if one is in `bind` and gets no value. Nor may one write what is inside an item of another.
+- An item is any value but a table. A table is not one, and several can write in it, but for what `bind` names,
+  which is one item with all that is in it. An empty table is there if nothing else is in its place.
+- `bind` passes on what the mod is given in the end, by the project and by other mods. An item that has no value,
+  neither there nor in `config`, is left out.
+- A mod that takes no config must not be given one.
+- Mods must not pass items on with `bind` in a circle.
+
+Whatever installs mods should refuse those that cannot be used together. Since each mod can pass something on
+several times, readers must limit how large and how deep configs get. Rune's tools take 32 MiB for all together, and
+100 levels.
 
 ## Assets
 

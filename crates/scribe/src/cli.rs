@@ -365,6 +365,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
                     mods: incompatible,
                 });
             }
+            crate::publish::check_passed(&mods)?;
             if mods.is_empty() {
                 println!("No mods declared");
             }
@@ -434,7 +435,11 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             package
                 .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
                 .map_err(Error::Package)?;
-            let published = signed_in_client(registry)?
+            let client = signed_in_client(registry)?;
+            for warning in crate::publish::check_dependencies(&package, &client)? {
+                eprintln!("warning: {}", printable(&warning));
+            }
+            let published = client
                 .publish(&package.to_archive())
                 .map_err(Error::Registry)?;
             println!(

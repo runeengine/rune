@@ -37,7 +37,7 @@ impl FakeRegistry {
         let package = Package::from_archive(&archive, Limits::default()).unwrap();
         let entry = IndexVersion {
             version: version.parse().unwrap(),
-            dependencies: package.manifest().dependencies.clone(),
+            dependencies: package.manifest().requirements(),
             compat: package.manifest().compat.clone(),
             checksum: Checksum::of(&archive),
             content_hash: package.content_hash(),

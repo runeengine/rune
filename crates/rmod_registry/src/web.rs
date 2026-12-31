@@ -331,10 +331,10 @@ where
             p.muted { "None." }
         } @else {
             table {
-                @for (dependency, requirement) in &shown.manifest.dependencies {
+                @for (name, dependency) in &shown.manifest.dependencies {
                     tr {
-                        td { a href=(mod_path(dependency)) { (dependency) } }
-                        td { code { (display(requirement)) } }
+                        td { a href=(mod_path(name)) { (name) } }
+                        td { code { (display(&dependency.version)) } }
                     }
                 }
             }

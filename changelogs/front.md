@@ -47,6 +47,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   `rune scribe install` pick versions of all that fit together, and say which requirements do not agree if there
   are none. In an rpak they are in `deps/`. Earlier versions of `rune` cannot read such an rpak, nor run such a
   project.
+- Mods can configure the mods they depend on, with `config` and `bind` in `[dependencies.<alias>]` of
+  `rmod.toml`. Two that write the same item cannot be in one project. Earlier versions of `rune` cannot read such
+  an `rmod.toml`.
 
 ### Changed
 
