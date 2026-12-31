@@ -1,6 +1,8 @@
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use rmod::{Checksum, Error, Limits, Package};
+#[cfg(feature = "config")]
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const MANIFEST: &str = r#"
@@ -214,7 +216,7 @@ fn a_config_schema_is_part_of_the_package() {
     write_mod(&dir);
     std::fs::write(dir.join("rmod.toml"), with_config()).unwrap();
     let err = Package::from_mod_dir(&dir).unwrap_err();
-    assert!(matches!(err, Error::MissingConfigSchema { .. }), "{err}");
+    assert!(matches!(err, Error::MissingSchema { .. }), "{err}");
 
     std::fs::create_dir(dir.join("schemas")).unwrap();
     std::fs::write(dir.join("schemas/config.json"), SCHEMA).unwrap();
@@ -269,4 +271,82 @@ fn archives_have_the_schema_exactly_if_the_manifest_names_it() {
 
     let err = Package::new(config, ENTRY.to_vec()).unwrap_err();
     assert!(err.to_string().contains("missing config schema"), "{err}");
+}
+
+#[test]
+fn schemas_of_components_are_part_of_the_package() {
+    let manifest = format!(
+        "{MANIFEST}\n[components.enemy]\nschema = \"enemy.json\"\n\
+         [components.solid]\nschema = \"schemas/solid.json\"\n"
+    );
+    let named = regular("rmod.toml", manifest.as_bytes());
+    let entry = regular("bin/ui.wasm", ENTRY);
+    let enemy = regular("enemy.json", SCHEMA.as_bytes());
+    let solid = regular("schemas/solid.json", b"{}");
+    let package = read(&raw_archive(&[named, entry, enemy, solid])).unwrap();
+    assert_eq!(
+        package.component_schemas(),
+        [("enemy", SCHEMA), ("solid", "{}")].into()
+    );
+    assert_eq!(package.config_schema(), None);
+    assert_eq!(read(&package.to_archive()).unwrap(), package);
+
+    let err = read(&raw_archive(&[named, entry, enemy])).unwrap_err();
+    let expected = "missing schema of component `solid` `schemas/solid.json`";
+    assert!(err.to_string().contains(expected), "{err}");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("ui");
+    package.unpack(&dir).unwrap();
+    assert_eq!(Package::from_mod_dir(&dir).unwrap(), package);
+    std::fs::remove_file(dir.join("enemy.json")).unwrap();
+    let err = Package::from_mod_dir(&dir).unwrap_err();
+    assert!(matches!(err, Error::MissingSchema { .. }), "{err}");
+}
+
+#[cfg(feature = "config")]
+#[test]
+fn schemas_of_components_are_checked_together() {
+    let schema = |more: &str| {
+        format!(
+            "{{ \"$schema\": \"https://json-schema.org/draft/2020-12/schema\", \"type\": \"object\"{more} }}"
+        )
+    };
+    let check = |schemas: &[String]| {
+        let mut manifest = MANIFEST.to_owned();
+        let mut files = BTreeMap::from([("bin/ui.wasm".to_owned(), ENTRY.to_vec())]);
+        for (i, schema) in schemas.iter().enumerate() {
+            manifest += &format!("\n[components.c{i}]\nschema = \"c{i}.json\"\n");
+            files.insert(format!("c{i}.json"), schema.clone().into_bytes());
+        }
+        files.insert("rmod.toml".to_owned(), manifest.into_bytes());
+        let package = Package::from_files(files).unwrap();
+        let checked = package.check_schemas(rmod::Keywords::default());
+        checked.map_err(|e| e.to_string())
+    };
+    let refused = |schemas: &[String], expected: &str| {
+        let err = check(schemas).unwrap_err();
+        assert!(err.contains(expected), "{err}");
+    };
+
+    check(&[schema(""), schema("")]).unwrap();
+    refused(
+        &[schema(""), "{}".to_owned()],
+        "invalid schema of component `c1` `c1.json`: it must have",
+    );
+    let project_only = r#", "properties": { "a": { "x-rmod-project-only": true } }"#;
+    refused(&[schema(project_only)], "is for configs");
+
+    let patterns = |n: usize| {
+        let items: Vec<_> = (0..n).map(|i| format!("\"a{i}\": true")).collect();
+        schema(&format!(
+            ", \"patternProperties\": {{ {} }}",
+            items.join(", ")
+        ))
+    };
+    check(&[patterns(128), patterns(128)]).unwrap();
+    refused(&[patterns(128), patterns(129)], "256 patterns");
+    let large = |n: usize| schema(&format!(", \"title\": \"{}\"", "a".repeat(n)));
+    check(&[large(100 * 1024), large(100 * 1024)]).unwrap();
+    refused(&[large(130 * 1024), large(130 * 1024)], "256 KiB");
 }

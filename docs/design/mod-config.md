@@ -514,7 +514,7 @@ What becomes of dates, and of numbers that JSON does not have, is in the
 
 | Where | What it checks |
 |---|---|
-| `scribe publish`, the registry | The schema itself, by [all that is specified](../../spec/rmod.md#config-schemas) |
+| `scribe publish`, the registry | The schema itself, by [all that is specified](../../spec/rmod.md#config-schemas), and those of [components](placing.md#components-of-a-mod) |
 | The same, for `bind` | That it is [written as it should be](#mods-that-mods-depend-on), and that the mod's own schema has what it names, as far as can be told |
 | `scribe publish` | That the [two schemas of a `bind`](#when-the-two-schemas-differ) fit, in simple cases |
 | `scribe install`, `rune run` and `rune pack` | That no [item has two writers](#one-writer-for-each-item) among them |

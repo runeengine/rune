@@ -12,7 +12,7 @@ use registry_core::{
     UserId,
 };
 use rmod::{Checksum, ContentHash};
-use rmod_registry::{MemoryPackageStore, PackageStore, Registry, VersionRecord, router};
+use rmod_registry::{MemoryPackageStore, PackageStore, Registry, Schemas, VersionRecord, router};
 use semver::Version;
 use std::sync::Arc;
 
@@ -40,15 +40,15 @@ async fn registry() -> (Router, Arc<TestRegistry>) {
 
 /// Publishes `name` at `version` as alice, straight to the store.
 async fn publish(registry: &TestRegistry, name: &str, version: &str, extra: &str) {
-    publish_with_schema(registry, name, version, extra, None).await;
+    publish_with_schemas(registry, name, version, extra, Schemas::default()).await;
 }
 
-async fn publish_with_schema(
+async fn publish_with_schemas(
     registry: &TestRegistry,
     name: &str,
     version: &str,
     extra: &str,
-    config_schema: Option<&str>,
+    schemas: Schemas,
 ) {
     let alice = registry
         .accounts
@@ -76,7 +76,7 @@ async fn publish_with_schema(
     };
     registry
         .packages
-        .publish(record, config_schema.map(str::to_owned), &scope)
+        .publish(record, schemas, &scope)
         .await
         .unwrap();
 }
@@ -312,7 +312,11 @@ async fn a_mod_shows_its_config() {
         },
         "required": ["image"]
     }"##;
-    publish_with_schema(&registry, "@alice/ui", "1.0.0", config, Some(schema)).await;
+    let schemas = Schemas {
+        config: Some(schema.to_owned()),
+        ..Schemas::default()
+    };
+    publish_with_schemas(&registry, "@alice/ui", "1.0.0", config, schemas).await;
     publish(&registry, "@alice/ui", "1.1.0", "").await;
 
     let (_, html) = get(&app, "/mods/@alice/ui/1.0.0").await;
@@ -327,4 +331,33 @@ async fn a_mod_shows_its_config() {
     }
     let (_, html) = get(&app, "/mods/@alice/ui").await;
     assert!(!html.contains("<h2>Config</h2>"), "{html}");
+}
+
+#[tokio::test]
+async fn a_mod_shows_its_components() {
+    let (app, registry) = registry().await;
+    let manifest = "[components.enemy]\nschema = \"enemy.json\"\n\
+                    [components.solid]\nschema = \"solid.json\"\n";
+    let enemy = r#"{ "properties": { "speed": { "type": "number", "default": 2 } } }"#;
+    let schemas = Schemas {
+        config: None,
+        components: [("enemy", enemy), ("solid", "{}")]
+            .map(|(name, schema)| (name.to_owned(), schema.to_owned()))
+            .into(),
+    };
+    publish_with_schemas(&registry, "@alice/ui", "1.0.0", manifest, schemas).await;
+    publish(&registry, "@alice/ui", "1.1.0", "").await;
+
+    let (_, html) = get(&app, "/mods/@alice/ui/1.0.0").await;
+    for part in [
+        "<h2>Components</h2>",
+        "<h3><code>enemy</code></h3>",
+        "number; <code>2</code> by default",
+        "<h3><code>solid</code></h3><p class=\"muted\">None.</p>",
+    ] {
+        assert!(html.contains(part), "{part}: {html}");
+    }
+    assert!(!html.contains("<h2>Config</h2>"), "{html}");
+    let (_, html) = get(&app, "/mods/@alice/ui").await;
+    assert!(!html.contains("<h2>Components</h2>"), "{html}");
 }

@@ -53,10 +53,11 @@ pub use outline::{Inside, Outline, OutlineItem, outline};
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use passing::{Configs, Origin, PassError, Writer};
 pub use rmod_manifest::{
-    Compat, ConfigInfo, Dependency, Error as ManifestError, Item, MANIFEST_FILE_NAME, Manifest,
-    ModInfo, NotForRuntime, RuntimeTables, ScopedRequirement, check_path, config_to_json,
-    inherit_version, invalid_alias, is_valid_bare_name, is_valid_name, is_valid_runtime_name,
-    is_valid_scope, item_key, split_scope,
+    Compat, ComponentInfo, ConfigInfo, Dependency, Error as ManifestError, Item,
+    MANIFEST_FILE_NAME, Manifest, ModInfo, NotForRuntime, RuntimeTables, SchemaOf,
+    ScopedRequirement, check_path, config_to_json, inherit_version, invalid_alias,
+    is_valid_bare_name, is_valid_name, is_valid_runtime_name, is_valid_scope, item_key,
+    split_scope,
 };
 
 use std::fmt;
@@ -74,10 +75,14 @@ pub enum Error {
     Manifest(ManifestError),
     /// A mod directory does not contain the entry its `rmod.toml` names.
     MissingEntry { path: PathBuf },
-    /// A mod directory does not contain the config schema its `rmod.toml` names.
-    MissingConfigSchema { path: PathBuf },
-    /// The schema of a mod's config, at `path` in the mod directory, is not one that can be published.
-    InvalidConfigSchema { path: PathBuf, reason: String },
+    /// A mod directory does not contain a schema its `rmod.toml` names.
+    MissingSchema { of: SchemaOf, path: PathBuf },
+    /// A schema of a mod, at `path` in the mod directory, is not one that can be published.
+    InvalidSchema {
+        of: SchemaOf,
+        path: PathBuf,
+        reason: String,
+    },
     /// An archive is malformed, or holds other files than `rmod.toml` and those it names.
     InvalidArchive(String),
     /// An archive expands to more than the allowed size.
@@ -90,11 +95,11 @@ impl fmt::Display for Error {
             Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Self::Manifest(source) => source.fmt(f),
             Self::MissingEntry { path } => write!(f, "mod entry {} does not exist", path.display()),
-            Self::MissingConfigSchema { path } => {
-                write!(f, "config schema {} does not exist", path.display())
+            Self::MissingSchema { of, path } => {
+                write!(f, "{of} {} does not exist", path.display())
             }
-            Self::InvalidConfigSchema { path, reason } => {
-                write!(f, "invalid config schema `{}`: {reason}", path.display())
+            Self::InvalidSchema { of, path, reason } => {
+                write!(f, "invalid {of} `{}`: {reason}", path.display())
             }
             Self::InvalidArchive(message) => write!(f, "invalid rmod archive: {message}"),
             Self::TooLarge { limit } => {

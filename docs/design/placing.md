@@ -1,6 +1,7 @@
 # Placing what mods define
 
-Status: draft design. Nothing of it is implemented. It follows
+Status: draft design. Implemented is the first of [the steps](#steps): a mod can name its components, but a project
+cannot place them yet. It follows
 [what a mod exposes](mod-config.md), which gives a mod one config for the whole project. This is about single
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
 the door", is [left for later](#connecting), but what is here has to carry it.
@@ -62,9 +63,12 @@ nothing here gets in its way.
 schema = "enemy.schema.json"
 ```
 
-- **The key** is a [bare name](../../spec/rmod.md#names). A mod may have several components.
+- **The key** is a [bare name](../../spec/rmod.md#names). A mod may have several components, up to 64.
 - **The schema** follows the [rules for that of a config](../../spec/rmod.md#config-schemas), and is one of the files
   of the mod. So it is an object at the top. One without values, a marker, has no properties and is written `{}`.
+- **The limits of a schema are for all of a mod's components together**, so that a registry has no more to check, and
+  to keep, for a mod with many. That of the config is apart. What exactly holds is in the
+  [specification](../../spec/rmod.md#schemas-of-components).
 - **`x-rune-asset` works in it** as in configs: each enemy can have its own image.
 - **`x-rmod-project-only` is refused in it.** Only the project writes scenes, so it would say nothing.
 - **Only what is for others to place is named.** What a mod keeps for itself on an entity stays as it is today, a
@@ -233,14 +237,15 @@ JSON [in every run](web.md) of a system.
 
 Each is of use without the next.
 
-1. **Components in mods**: `[components.<name>]` in `rmod.toml`, their schemas in archives and the content hash,
+1. **Components in mods** (done): `[components.<name>]` in `rmod.toml`, their schemas in archives and the content hash,
    checked by `scribe publish` and the registry, and shown on its pages.
 2. **One scene**: `scenes/main.toml`, checked by `rune run` and `rune pack`, in rpaks, and spawned, with
    `rune.transform`, `rune.sprite` and `rune.camera`. `hello_web` places its text in one, as a component of its mod.
-3. **For people**: the schema for editors, and a chapter in the book.
+3. **For people**: the schema for editors, schemas from Rust structs [as for configs](mod-config.md#written-from-code),
+   and a chapter in the book.
 4. **More scenes**: `rune.scene`, and `rune:scene` for mods.
 
-Then connecting, with a design of its own. As for configs, step 1 should be there before a public registry opens: a
+Then connecting, with a design of its own. As for configs, step 1 had to be there before a public registry opens: a
 `scribe` from before refuses a mod with components.
 
 ## Not taken

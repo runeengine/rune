@@ -13,7 +13,7 @@ it says otherwise here.
 - [The mod directory](#the-mod-directory)
 - [The manifest](#the-manifest)
 - [Names](#names), [versions](#versions), [runtimes](#runtimes)
-- [Config schemas](#config-schemas)
+- [Config schemas](#config-schemas), [schemas of components](#schemas-of-components)
 - [Archives](#archives)
 - [The content hash](#the-content-hash)
 - [Not settled](#not-settled)
@@ -24,7 +24,8 @@ A mod is a directory with
 
 - `rmod.toml`, the [manifest](#the-manifest);
 - the entry, a WebAssembly component, which the manifest names;
-- the [schema of its config](#config-schemas), if the manifest names one.
+- the [schema of its config](#config-schemas), if the manifest names one;
+- the [schemas of its components](#schemas-of-components), for those that the manifest names.
 
 These are **the files of the mod**. The directory may have others, such as source code. They are not part
 of the mod, and are neither packaged nor hashed.
@@ -47,6 +48,9 @@ rune = "0.3"
 
 [config]                                      # optional
 schema = "config.schema.json"
+
+[components.enemy]                            # optional
+schema = "enemy.schema.json"
 
 [dependencies]                                # optional
 pathfinding = "@bob/pathfinding@1.2"
@@ -81,6 +85,17 @@ See [runtimes](#runtimes).
 
 Says that the mod takes a config, which the project it is in and mods that depend on it write. `schema`, which is required, is the
 [path](#paths) of its [JSON Schema](#config-schemas).
+
+### `[components.<name>]`
+
+Names a component of the mod that others can give entities, with values for each entity. What the mod itself has on
+entities and is for no one else need not be named.
+
+- `<name>` must be a [bare name](#names). A mod may name at most 64.
+- `schema`, which is required, is the [path](#paths) of the [JSON Schema](#schemas-of-components) of its values.
+
+A component is known by its name and that of the mod. How a mod finds it on entities, and gives it to them, is up
+to the runtime.
 
 ### `[dependencies]`
 
@@ -125,15 +140,15 @@ How the configs of a project are put together is in [the rpak format](rpak.md#wh
 
 ### Paths
 
-`entry` and `schema` are paths of files, relative to the directory of `rmod.toml`. Each
+`entry` and each `schema` are paths of files, relative to the directory of `rmod.toml`. Each
 
 - must have its parts joined with `/`;
 - must not be empty or absolute, or have `.` or `..` as a part;
 - must not have an empty part, `\`, `:` or control characters;
 - must not be `rmod.toml`, nor have it as its first part, in upper or lower case.
 
-The two must not be the same, and neither may be a directory of the other, also when upper and lower case
-are taken as equal.
+No two may be the same, and none may be a directory of another, also when upper and lower case are taken as
+equal.
 
 So a path is written in one way only, and means the same on every system.
 
@@ -274,6 +289,18 @@ string in a config
 - must be the path of a file inside `assets/`, written as [those in the manifest](#paths), and without `#`;
 - must end as its kind says. What is in the file need not be checked;
 - must name a file that is there, in the same case. When an rpak is made, that is one that goes in it.
+
+## Schemas of components
+
+The schema of a component follows all rules for [those of configs](#config-schemas), but
+
+- must not have `x-rmod-project-only`: no other mod decides what a project puts on its entities;
+- shares its limits with the others. The schemas of all components of a mod must be at most 256 KiB together, and
+  must have at most 256 patterns together. That of the config is not counted in.
+
+A component without values has a schema without properties. Its value is an empty object.
+
+To take away a component, or to refuse values that it took, is a breaking change of a mod.
 
 ## Archives
 

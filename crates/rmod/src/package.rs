@@ -26,8 +26,8 @@ impl Default for Limits {
     }
 }
 
-/// A mod held in memory: its `rmod.toml`, the entry component it names, and the schema of its
-/// config if it takes one.
+/// A mod held in memory: its `rmod.toml`, the entry component it names, and the schemas it names, of its
+/// config and components.
 ///
 /// An rmod archive is a gzip-compressed tar holding exactly these files, at the paths they have
 /// in a mod directory. Archives are built deterministically (sorted entries, no
@@ -39,25 +39,24 @@ pub struct Package {
     manifest: Manifest,
     manifest_toml: String,
     entry: Vec<u8>,
-    /// There if the manifest names one.
-    config_schema: Option<String>,
+    /// Exactly those the manifest names, by their paths.
+    schemas: BTreeMap<String, String>,
 }
 
 impl Package {
-    /// Builds the package of a mod that takes no config, from the contents of `rmod.toml` and of
+    /// Builds the package of a mod that names no schemas, from the contents of `rmod.toml` and of
     /// the entry component. For others there is [`from_files`](Self::from_files).
     pub fn new(manifest_toml: String, entry: Vec<u8>) -> Result<Self, Error> {
         let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
-        if let Some(path) = schema_archive_path(&manifest) {
-            return Err(Error::InvalidArchive(format!(
-                "missing config schema `{path}`"
-            )));
+        if let Some((of, path)) = manifest.schemas().next() {
+            let path = path.display();
+            return Err(Error::InvalidArchive(format!("missing {of} `{path}`")));
         }
         Ok(Self {
             manifest,
             manifest_toml,
             entry,
-            config_schema: None,
+            schemas: BTreeMap::new(),
         })
     }
 
@@ -73,14 +72,15 @@ impl Package {
         let entry = files
             .remove(&entry_path)
             .ok_or_else(|| Error::InvalidArchive(format!("missing entry `{entry_path}`")))?;
-        let config_schema = schema_archive_path(&manifest)
-            .map(|path| {
-                files
-                    .remove(&path)
-                    .ok_or_else(|| Error::InvalidArchive(format!("missing config schema `{path}`")))
-                    .and_then(|data| utf8(&path, data))
-            })
-            .transpose()?;
+        let mut schemas = BTreeMap::new();
+        for (of, path) in manifest.schemas() {
+            let path = archived_path(path);
+            let schema = files
+                .remove(&path)
+                .ok_or_else(|| Error::InvalidArchive(format!("missing {of} `{path}`")))
+                .and_then(|data| utf8(&path, data))?;
+            schemas.insert(path, schema);
+        }
         if let Some(path) = files.keys().next() {
             return Err(Error::InvalidArchive(format!("unexpected file `{path}`")));
         }
@@ -88,7 +88,7 @@ impl Package {
             manifest,
             manifest_toml,
             entry,
-            config_schema,
+            schemas,
         })
     }
 
@@ -118,24 +118,20 @@ impl Package {
                 });
             }
         };
-        let config_schema = match &manifest.config {
-            None => None,
-            Some(config) => {
-                let path = dir.join(&config.schema);
-                match std::fs::read_to_string(&path) {
-                    Ok(schema) => Some(schema),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        return Err(Error::MissingConfigSchema { path });
-                    }
-                    Err(source) => return Err(Error::Io { path, source }),
-                }
-            }
-        };
+        let mut schemas = BTreeMap::new();
+        for (of, schema) in manifest.schemas() {
+            let path = dir.join(schema);
+            let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
+                io::ErrorKind::NotFound => Error::MissingSchema { of, path },
+                _ => Error::Io { path, source },
+            })?;
+            schemas.insert(archived_path(schema), text);
+        }
         Ok(Self {
             manifest,
             manifest_toml,
             entry,
-            config_schema,
+            schemas,
         })
     }
 
@@ -232,11 +228,8 @@ impl Package {
             (MANIFEST_FILE_NAME.to_owned(), self.manifest_toml.as_bytes()),
             (entry_archive_path(&self.manifest), self.entry.as_slice()),
         ]);
-        if let (Some(path), Some(schema)) =
-            (schema_archive_path(&self.manifest), &self.config_schema)
-        {
-            files.insert(path, schema.as_bytes());
-        }
+        let schemas = self.schemas.iter();
+        files.extend(schemas.map(|(path, schema)| (path.clone(), schema.as_bytes())));
         files
     }
 
@@ -261,40 +254,59 @@ impl Package {
     }
 
     /// The JSON Schema of the mod's config, if it takes one, as its author wrote it. Reading a
-    /// package does not check it: see `check_config_schema`, with the feature `config`.
+    /// package does not check it: see `check_schemas`, with the feature `config`.
     pub fn config_schema(&self) -> Option<&str> {
-        self.config_schema.as_deref()
+        let config = self.manifest.config.as_ref()?;
+        Some(self.schema(&config.schema))
     }
 
-    /// Checks that the schema of the mod's config, if it takes one, is
-    /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas),
-    /// by the `keywords` of a runtime, and has the items that the mod passes on. What publishes a mod does this, so that
-    /// no version with another is ever published.
+    /// The JSON Schemas of the mod's components, by their names, as `config_schema` gives that of its config.
+    pub fn component_schemas(&self) -> BTreeMap<&str, &str> {
+        let components = self.manifest.components.iter();
+        components
+            .map(|(name, component)| (name.as_str(), self.schema(&component.schema)))
+            .collect()
+    }
+
+    fn schema(&self, path: &Path) -> &str {
+        &self.schemas[&archived_path(path)]
+    }
+
+    /// Checks that the schemas of the mod are
+    /// [ones that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas),
+    /// by the `keywords` of a runtime, and that of its config has the items that the mod passes on. What publishes a
+    /// mod does this, so that no version with others is ever published.
     #[cfg(feature = "config")]
-    pub fn check_config_schema(&self, keywords: crate::Keywords<'_>) -> Result<(), Error> {
-        let (Some(schema), Some(config)) = (&self.config_schema, &self.manifest.config) else {
-            return Ok(());
+    pub fn check_schemas(&self, keywords: crate::Keywords<'_>) -> Result<(), Error> {
+        use crate::{SchemaOf, config_schema};
+
+        let invalid = |of, path: &Path, reason| Error::InvalidSchema {
+            of,
+            path: path.to_path_buf(),
+            reason,
         };
-        crate::config_schema::check(schema, keywords)
-            .and_then(|schema| crate::fit::check_bound(&self.manifest, &schema))
-            .map_err(|reason| Error::InvalidConfigSchema {
-                path: config.schema.clone(),
-                reason,
-            })
+        let mut left = config_schema::ComponentLimits::default();
+        for (of, path) in self.manifest.schemas() {
+            let schema = self.schema(path);
+            let checked = match &of {
+                SchemaOf::Config => config_schema::check(schema, keywords)
+                    .and_then(|schema| crate::fit::check_bound(&self.manifest, &schema)),
+                SchemaOf::Component(_) => {
+                    config_schema::check_component(schema, keywords, &mut left)
+                }
+            };
+            checked.map_err(|reason| invalid(of, path, reason))?;
+        }
+        Ok(())
     }
 }
 
 fn entry_archive_path(manifest: &Manifest) -> String {
-    manifest_path(&manifest.module.entry)
-}
-
-fn schema_archive_path(manifest: &Manifest) -> Option<String> {
-    let config = manifest.config.as_ref()?;
-    Some(manifest_path(&config.schema))
+    archived_path(&manifest.module.entry)
 }
 
 /// `path`, which a manifest names, as it is in an archive: the same, by what manifests check.
-fn manifest_path(path: &Path) -> String {
+fn archived_path(path: &Path) -> String {
     path.to_str().expect("TOML is UTF-8").to_owned()
 }
 

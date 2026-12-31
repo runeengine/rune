@@ -61,6 +61,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - With `"x-rmod-project-only": true` at an item in the schema of its config, a mod leaves that to the project: other
   mods can pass it on, but not decide it. `rune scribe publish`, `rune scribe install`, `rune run` and `rune pack`
   check that. Earlier versions of `rune` ignore it.
+- `rmod.toml` can name components that others can give entities, with `[components.<name>]` and a JSON Schema of their
+  values. `rune scribe publish` checks them. Projects cannot place them yet. Earlier versions of `rune` cannot read such
+  mods.
 
 ### Changed
 

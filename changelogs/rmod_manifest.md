@@ -25,10 +25,13 @@
 - The format of `rmod.toml`: a dependency can be a table, with `config` and `bind` for its config. Earlier
   versions cannot read it. `Dependency` and `Item` have it.
 - `config_to_json`, `item_key` and `Manifest::requirements`.
+- The format of `rmod.toml`: `[components.<name>]`, with the path of a JSON Schema in `schema`, names a component that
+  others can give entities. Earlier versions cannot read it. `Manifest::components` and `ComponentInfo` have it.
+- `Manifest::schemas`, every schema a manifest names, with `SchemaOf`.
 
 ### Changed
 
-- Breaking: `Manifest` has a new field, `config`.
+- Breaking: `Manifest` has new fields, `config` and `components`.
 - `entry` cannot have `\`, `:`, or parts that are `.` or empty, so that it is the same path on every
   system. Earlier versions took them.
 - An entry cannot be named `rmod.toml` in other case, nor be in a directory of that name.

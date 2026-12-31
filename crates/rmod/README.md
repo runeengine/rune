@@ -27,10 +27,10 @@ crate. For Rune, that is in [`rune_manifest`](https://github.com/runeengine/rune
 - **Configs of a project's mods** (`Configs`) are put together of what the project and
   [other mods](https://github.com/runeengine/rune/blob/main/spec/rpak.md#what-mods-write-in-configs) write, with where each
   item is from. Two that write the same item are refused.
-- **Schemas of configs** are checked with the feature `config`: `Package::check_config_schema` says
-  whether a mod has [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas), and `ConfigSchema` checks configs
+- **Schemas of configs and components** are checked with the feature `config`: `Package::check_schemas` says
+  whether a mod has [ones that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas), and `ConfigSchema` checks configs
   by one, and what a mod writes in the configs of those it depends on. Both are given what the keywords start with that a runtime has reserved. Reading a package does
-  not check its schema, so that runtimes need no JSON Schema. `outline` says what a config can have, for
+  not check its schemas, so that runtimes need no JSON Schema. `outline` says what a config can have, for
   people.
 
 ```rust
