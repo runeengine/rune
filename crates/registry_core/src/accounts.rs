@@ -10,7 +10,7 @@
 //! API tokens and browser sessions are apart, in a [`SiteStore`](crate::SiteStore).
 
 use crate::StoreError;
-use crate::scopes::{Scope, ScopeAccess, ScopeMember, ScopeRole};
+use crate::scopes::{Scope, ScopeAccess, ScopeId, ScopeMember, ScopeRole};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -212,6 +212,7 @@ impl AccountDirectory for MemoryAccountStore {
         let state = self.state();
         let scope = state.scopes.iter().find(|s| s.name == name);
         Ok(scope.map(|scope| ScopeAccess {
+            scope: scope.id.clone(),
             login: state.login(user),
             role: scope.role(user),
         }))
@@ -298,6 +299,7 @@ impl AccountStore for MemoryAccountStore {
             return Err(scope_is_login(name));
         }
         state.scopes.push(Scope {
+            id: ScopeId(crate::auth::random_secret()),
             name: name.to_owned(),
             members: vec![ScopeMember {
                 user: creator.clone(),
@@ -446,11 +448,13 @@ pub(crate) async fn exercise_scopes<S: AccountStore>(store: &S) {
     assert_eq!(scope.members, [member(&alice, "alice", Admin)]);
     assert_eq!(scope.role(&alice), Some(Admin));
     assert_eq!(scope.role(&bob), None);
+    assert!(!scope.id.0.is_empty());
     let access = async |name: &str, user: &UserId| store.scope_access(name, user).await.unwrap();
-    let granted = |login: Option<&str>, role| {
-        let login = login.map(Into::into);
-        Some(ScopeAccess { login, role })
+    let granted_in = |scope: &ScopeId, login: Option<&str>, role| {
+        let (scope, login) = (scope.clone(), login.map(Into::into));
+        Some(ScopeAccess { scope, login, role })
     };
+    let granted = |login, role| granted_in(&scope.id, login, role);
     let missing = UserId("missing".into());
     assert_eq!(
         access("alice", &alice).await,
@@ -460,6 +464,8 @@ pub(crate) async fn exercise_scopes<S: AccountStore>(store: &S) {
     assert_eq!(access("alice", &missing).await, granted(None, None));
     assert_eq!(access("other", &alice).await, None);
     store.create_scope("acme", &alice, now).await.unwrap();
+    let acme = store.scope("acme").await.unwrap().unwrap().id;
+    assert_ne!(acme, scope.id);
     for creator in [&alice, &bob] {
         conflict(store.create_scope("acme", creator, now).await, "exists");
         conflict(store.create_scope("alice", creator, now).await, "exists");
@@ -484,7 +490,7 @@ pub(crate) async fn exercise_scopes<S: AccountStore>(store: &S) {
     );
     assert_eq!(
         access("acme", &bob).await,
-        granted(Some("bob"), Some(Member))
+        granted_in(&acme, Some("bob"), Some(Member))
     );
     assert_eq!(members("alice").await, [member(&alice, "alice", Admin)]);
 
@@ -507,6 +513,8 @@ pub(crate) async fn exercise_scopes<S: AccountStore>(store: &S) {
     );
     assert!(store.remove_scope_members("acme", &added).await.unwrap());
     assert_eq!(members("acme").await, [member(&carol, "carol", Admin)]);
+    // It is the same scope, whoever is in it.
+    assert_eq!(store.scope("acme").await.unwrap().unwrap().id, acme);
     // Those who are not in it are ignored.
     assert!(store.remove_scope_members("acme", &added).await.unwrap());
 

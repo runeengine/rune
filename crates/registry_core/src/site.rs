@@ -34,6 +34,8 @@ pub struct ApiToken {
 pub struct Session {
     pub hash: TokenHash,
     pub user: UserId,
+    /// The user's login, to show it without asking who keeps the accounts.
+    pub login: String,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     /// The provider's own session to end when signing out, if it has one.
@@ -351,6 +353,7 @@ pub(crate) async fn exercise<S: SiteStore>(store: &S) {
     let session = Session {
         hash: TokenHash::of("session"),
         user: UserId("alice's id".into()),
+        login: "alice".into(),
         created_at: now,
         expires_at: now + 1.hour(),
         provider_session: Some(ProviderSession {

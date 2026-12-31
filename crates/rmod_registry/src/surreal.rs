@@ -1,10 +1,12 @@
 //! [`PackageStore`] in SurrealDB, and the registry's schema migrations.
 
-use crate::store::{PackageStore, PublishError, SearchPage, VersionRecord, canonical_name};
+use crate::store::{
+    PackageStore, PublishError, SearchPage, VersionRecord, YankError, canonical_name,
+};
 use registry_core::surreal::surrealdb::types::{Datetime, SurrealValue};
 use registry_core::surreal::{Database, Migration};
 use registry_core::surreal::{backend, from_datetime, to_datetime, write_error};
-use registry_core::{StoreError, UserId};
+use registry_core::{ScopeId, StoreError, UserId};
 use semver::{BuildMetadata, Version};
 
 /// Component name under which [`MIGRATIONS`] are recorded.
@@ -44,6 +46,7 @@ impl SurrealPackageStore {
 struct ModRow {
     name: String,
     canonical: String,
+    scope: String,
     created_at: Datetime,
 }
 
@@ -109,6 +112,12 @@ impl TryFrom<VersionRow> for VersionRecord {
 }
 
 #[derive(Debug, Clone, SurrealValue)]
+struct ModScopeRow {
+    name: String,
+    scope: String,
+}
+
+#[derive(Debug, Clone, SurrealValue)]
 struct NameRow {
     name: String,
 }
@@ -151,12 +160,12 @@ impl PackageStore for SurrealPackageStore {
         Ok(versions)
     }
 
-    async fn publish(&self, record: VersionRecord) -> Result<(), PublishError> {
+    async fn publish(&self, record: VersionRecord, scope: &ScopeId) -> Result<(), PublishError> {
         let name = record.name().to_owned();
         let canonical = canonical_name(&name);
-        let existing: Option<String> = self
+        let existing: Option<ModScopeRow> = self
             .db
-            .query("SELECT VALUE name FROM rmod WHERE canonical = $canonical")
+            .query("SELECT name, scope FROM rmod WHERE canonical = $canonical")
             .bind(("canonical", canonical.clone()))
             .await
             .and_then(|r| r.check())
@@ -165,7 +174,10 @@ impl PackageStore for SurrealPackageStore {
             .map_err(backend)?;
         let row = VersionRow::from(&record);
         match existing {
-            Some(existing) if existing != name => Err(PublishError::NameTaken { existing }),
+            Some(existing) if existing.name != name => Err(PublishError::NameTaken {
+                existing: existing.name,
+            }),
+            Some(existing) if existing.scope != scope.0 => Err(PublishError::OtherScope),
             Some(_) => {
                 let result = self
                     .db
@@ -183,6 +195,7 @@ impl PackageStore for SurrealPackageStore {
                 let new_mod = ModRow {
                     name,
                     canonical,
+                    scope: scope.0.clone(),
                     created_at: to_datetime(record.published_at),
                 };
                 // A concurrent publish of the same new mod fails on the unique indexes and
@@ -231,22 +244,33 @@ impl PackageStore for SurrealPackageStore {
         name: &str,
         version: &Version,
         yanked: bool,
-    ) -> Result<bool, StoreError> {
-        let updated: Vec<String> = self
+        scope: &ScopeId,
+    ) -> Result<(), YankError> {
+        let mut response = self
             .db
             .query(
-                "UPDATE rmod_version SET yanked = $yanked
-                 WHERE name = $name AND version = $version RETURN VALUE version",
+                "LET $scopes = SELECT VALUE scope FROM rmod WHERE name = $name;
+                 RETURN $scopes;
+                 UPDATE rmod_version SET yanked = $yanked
+                 WHERE name = $name AND version = $version AND $scopes = [$scope]
+                 RETURN VALUE version;",
             )
             .bind(("yanked", yanked))
             .bind(("name", name.to_owned()))
             .bind(("version", version.to_string()))
+            .bind(("scope", scope.0.clone()))
             .await
             .and_then(|r| r.check())
-            .map_err(backend)?
-            .take(0)
             .map_err(backend)?;
-        Ok(!updated.is_empty())
+        let scopes: Vec<String> = response.take(1).map_err(backend)?;
+        let updated: Vec<String> = response.take(2).map_err(backend)?;
+        if scopes.first().is_some_and(|of| *of != scope.0) {
+            Err(YankError::OtherScope)
+        } else if updated.is_empty() {
+            Err(YankError::NoVersion)
+        } else {
+            Ok(())
+        }
     }
 }
 

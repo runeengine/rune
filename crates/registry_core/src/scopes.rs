@@ -28,9 +28,15 @@ pub fn is_valid_name(name: &str) -> bool {
         && !name.contains("--")
 }
 
+/// Internal identifier of a [`Scope`], made with it. One made later with the same name has another,
+/// so what belongs to a scope is recorded with this rather than with the name alone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ScopeId(pub String);
+
 /// A scope and who is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope {
+    pub id: ScopeId,
     pub name: String,
     /// In the order they were added. At least one is an admin.
     pub members: Vec<ScopeMember>,
@@ -57,6 +63,7 @@ pub enum ScopeRole {
 /// What an account may do in a [`Scope`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopeAccess {
+    pub scope: ScopeId,
     /// The account's login. `None` if it no longer exists.
     pub login: Option<String>,
     /// `None` if it is not in the scope.

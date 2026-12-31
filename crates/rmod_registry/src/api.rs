@@ -1,6 +1,6 @@
 //! HTTP handlers of the registry API (see [`rmod_api`] for the endpoints and bodies).
 
-use crate::store::{PackageStore, PublishError, VersionRecord};
+use crate::store::{PackageStore, PublishError, VersionRecord, YankError};
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
@@ -13,7 +13,8 @@ use jiff::Timestamp;
 use registry_core::web::{WebConfig, WebState};
 use registry_core::{
     AccountDirectory, AccountStore, ApiToken, BlobKey, BlobStore, Permission, RegistryKind,
-    ReservedNames, ScopeAccess, ScopeMember, ScopeRole, SiteStore, StoreError, TokenSecret, UserId,
+    ReservedNames, ScopeAccess, ScopeId, ScopeMember, ScopeRole, SiteStore, StoreError,
+    TokenSecret, UserId, if_available,
 };
 use rmod::{Checksum, Limits, Package};
 use rmod_api::paths;
@@ -198,6 +199,14 @@ impl From<StoreError> for ApiError {
             StoreError::Conflict(message) => {
                 Self::new(StatusCode::CONFLICT, ErrorCode::Other, message)
             }
+            StoreError::Unavailable(_) => {
+                tracing::warn!("{error}");
+                Self::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    ErrorCode::Unavailable,
+                    "the registry cannot do this right now; try again later",
+                )
+            }
             StoreError::Backend(_) => Self::internal(error),
         }
     }
@@ -279,6 +288,7 @@ fn require_permission(token: &ApiToken, permission: Permission, name: &str) -> A
 
 /// A member of a scope.
 struct ScopeUser {
+    scope: ScopeId,
     login: String,
     role: ScopeRole,
 }
@@ -290,14 +300,22 @@ async fn require_member(
     name: &str,
 ) -> ApiResult<ScopeUser> {
     let access = accounts.scope_access(name, user).await?;
-    let ScopeAccess { login, role } = access.ok_or_else(|| no_scope(name))?;
+    let ScopeAccess { scope, login, role } = access.ok_or_else(|| no_scope(name))?;
     let login = login.ok_or_else(unauthorized)?;
     match role {
-        Some(role) => Ok(ScopeUser { login, role }),
+        Some(role) => Ok(ScopeUser { scope, login, role }),
         None => Err(ApiError::forbidden(format!(
             "`{login}` is not a member of the scope `@{name}`"
         ))),
     }
+}
+
+/// The mod `name` was published in a scope which is not the one of that name now.
+fn other_scope(name: &str) -> ApiError {
+    ApiError::forbidden(format!(
+        "`{name}` was published in an earlier scope of the same name, and only its members can \
+         change it"
+    ))
 }
 
 fn no_scope(name: &str) -> ApiError {
@@ -378,7 +396,7 @@ async fn details<A: AccountDirectory, S, P: PackageStore, B>(
 
     let publishers: HashSet<&UserId> = versions.iter().map(|v| &v.published_by).collect();
     let publishers: Vec<UserId> = publishers.into_iter().cloned().collect();
-    let logins = registry.accounts.logins(&publishers).await?;
+    let logins = if_available(registry.accounts.logins(&publishers).await)?;
 
     let description = versions
         .iter()
@@ -391,9 +409,9 @@ async fn details<A: AccountDirectory, S, P: PackageStore, B>(
         versions: versions
             .into_iter()
             .map(|record| VersionDetails {
-                published_by: rmod_api::User {
+                published_by: logins.as_ref().map(|logins| rmod_api::User {
                     login: public_login(logins.get(&record.published_by)),
-                },
+                }),
                 version: record.manifest.module.version,
                 checksum: record.checksum,
                 content_hash: record.content_hash,
@@ -469,7 +487,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
     };
     registry
         .packages
-        .publish(record)
+        .publish(record, &publisher.scope)
         .await
         .map_err(|e| match e {
             PublishError::VersionExists => ApiError::new(
@@ -485,6 +503,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
                 ErrorCode::NameTaken,
                 format!("the name `{name}` is too close to the existing mod `{existing}`"),
             ),
+            PublishError::OtherScope => other_scope(name),
             PublishError::Store(e) => e.into(),
         })?;
 
@@ -550,16 +569,18 @@ async fn set_yanked<A: AccountDirectory, S: SiteStore, P: PackageStore, B>(
     let token = authenticate(&registry.site, &headers).await?;
     require_permission(&token, Permission::Yank, &name)?;
     let scope = rmod::split_scope(&name).0.unwrap_or_default();
-    require_member(&registry.accounts, &token.user, scope).await?;
-    if !registry
+    let member = require_member(&registry.accounts, &token.user, scope).await?;
+    registry
         .packages
-        .set_yanked(&name, &version, yanked)
-        .await?
-    {
-        return Err(ApiError::not_found(format!(
-            "`{name}` has no version {version}"
-        )));
-    }
+        .set_yanked(&name, &version, yanked, &member.scope)
+        .await
+        .map_err(|e| match e {
+            YankError::NoVersion => {
+                ApiError::not_found(format!("`{name}` has no version {version}"))
+            }
+            YankError::OtherScope => other_scope(&name),
+            YankError::Store(e) => e.into(),
+        })?;
     Ok(Json(Success::new()))
 }
 

@@ -1,9 +1,11 @@
 -- Mods, created with their first version. `canonical` is the name with `-` read as `_`,
 -- so that names differing only there cannot both exist. They are published by the members of
--- their scope, which `registry_core` keeps.
+-- their scope, which `registry_core` keeps. `scope` is the identifier of the one that the first
+-- version was published in: another one of the same name must not publish more.
 DEFINE TABLE rmod SCHEMAFULL;
 DEFINE FIELD name ON rmod TYPE string;
 DEFINE FIELD canonical ON rmod TYPE string;
+DEFINE FIELD scope ON rmod TYPE string;
 DEFINE FIELD created_at ON rmod TYPE datetime;
 DEFINE INDEX rmod_name ON rmod FIELDS name UNIQUE;
 DEFINE INDEX rmod_canonical ON rmod FIELDS canonical UNIQUE;

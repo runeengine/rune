@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use maud::html;
 use registry_core::web::{WebConfig, WebResult, WebState, page, signed_in_login};
-use registry_core::{AccountDirectory, AccountStore, RegistryKind, ReservedNames, SiteStore};
+use registry_core::{AccountStore, RegistryKind, ReservedNames, SiteStore};
 use std::sync::Arc;
 
 /// Everything the registry needs to serve requests.
@@ -61,11 +61,11 @@ pub fn router<A: AccountStore + 'static, S: SiteStore + 'static>(
         .merge(registry_core::web::router(registry))
 }
 
-async fn home<A: AccountDirectory, S: SiteStore>(
+async fn home<A, S: SiteStore>(
     State(registry): State<Arc<Registry<A, S>>>,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let login = signed_in_login(&registry.accounts, &registry.site, &headers).await?;
+    let login = signed_in_login(&registry.site, &headers).await?;
     let content = html! {
         h1 { (registry.web.site_name) }
         p { "Rpaks cannot be published here yet." }

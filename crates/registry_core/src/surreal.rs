@@ -14,7 +14,7 @@ use crate::StoreError;
 use crate::accounts::{
     AccountDirectory, AccountStore, Identity, User, UserId, scope_exists, scope_is_login,
 };
-use crate::scopes::{Scope, ScopeAccess, ScopeMember, ScopeRole};
+use crate::scopes::{Scope, ScopeAccess, ScopeId, ScopeMember, ScopeRole};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -288,7 +288,7 @@ impl AccountDirectory for SurrealAccountStore {
         let mut response = self
             .db
             .query(
-                "LET $scopes = SELECT name, members, admins, created_at FROM package_scope
+                "LET $scopes = SELECT uid, name, members, admins, created_at FROM package_scope
                      WHERE name = $name;
                  LET $ids = array::flatten($scopes.members);
                  SELECT * FROM $scopes;
@@ -311,7 +311,7 @@ impl AccountDirectory for SurrealAccountStore {
         let mut response = self
             .db
             .query(
-                "SELECT name, members, admins, created_at FROM package_scope WHERE name = $name;
+                "SELECT uid, name, members, admins, created_at FROM package_scope WHERE name = $name;
                  SELECT uid, login FROM account WHERE uid = $user;",
             )
             .bind(("name", name.to_owned()))
@@ -322,6 +322,7 @@ impl AccountDirectory for SurrealAccountStore {
         let row: Option<ScopeRow> = response.take(0).map_err(backend)?;
         let mut logins = logins(response.take(1).map_err(backend)?);
         Ok(row.map(|row| ScopeAccess {
+            scope: ScopeId(row.uid.clone()),
             role: row.role(&user.0),
             login: logins.remove(user),
         }))
@@ -431,6 +432,7 @@ impl AccountStore for SurrealAccountStore {
             None => "CREATE claimed_name SET name = $row.name RETURN NONE;",
         };
         let row = ScopeRow {
+            uid: new_uid(),
             name: name.to_owned(),
             members: vec![creator.0.clone()],
             admins: vec![creator.0.clone()],
@@ -487,6 +489,7 @@ impl AccountStore for SurrealAccountStore {
 
 #[derive(Debug, Clone, SurrealValue)]
 struct ScopeRow {
+    uid: String,
     name: String,
     members: Vec<String>,
     /// Those of `members` who are admins.
@@ -513,6 +516,7 @@ impl ScopeRow {
             })
         };
         Scope {
+            id: ScopeId(self.uid.clone()),
             members: self.members.iter().filter_map(member).collect(),
             name: self.name,
         }

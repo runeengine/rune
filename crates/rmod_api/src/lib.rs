@@ -85,7 +85,9 @@ pub struct VersionDetails {
     pub size: u64,
     pub yanked: bool,
     pub published_at: Timestamp,
-    pub published_by: User,
+    /// Missing while the registry cannot look up accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_by: Option<User>,
 }
 
 /// A registry account, as shown publicly.
@@ -222,6 +224,9 @@ pub enum ErrorCode {
     VersionExists,
     /// The name is taken by another mod or too close to one, or, for a scope, taken or reserved.
     NameTaken,
+    /// The registry cannot do this for now, such as because it cannot look up accounts. Retrying
+    /// later helps.
+    Unavailable,
     /// The registry failed; retrying may help.
     Internal,
     #[serde(other)]

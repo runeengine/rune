@@ -24,7 +24,7 @@
 //! its own router. Its own pages use [`page`], so that every page has the same header and
 //! style; pages are written with [`maud`], which escapes what they show.
 
-use crate::accounts::{AccountDirectory, AccountStore, UserId};
+use crate::accounts::{AccountStore, User, UserId};
 use crate::auth::{Grant, Permission, RegistryKind, TokenHash, random_secret};
 use crate::scopes::{ReservedNames, is_valid_name};
 use crate::signin::{IdentityProvider, SignedIn};
@@ -261,6 +261,13 @@ impl From<StoreError> for WebError {
     fn from(error: StoreError) -> Self {
         match error {
             StoreError::Conflict(message) => Self::new(StatusCode::CONFLICT, message),
+            StoreError::Unavailable(source) => {
+                tracing::warn!("store cannot be reached: {source}");
+                Self::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "This does not work right now. Try again later.",
+                )
+            }
             StoreError::Backend(source) => {
                 tracing::error!("store failed: {source}");
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
@@ -361,11 +368,10 @@ pub fn page(config: &WebConfig, login: Option<&str>, title: &str, content: Html)
 
 /// The login of the account signed in in the browser making the request, if any.
 pub async fn signed_in_login(
-    accounts: &impl AccountDirectory,
     site: &impl SiteStore,
     headers: &HeaderMap,
 ) -> WebResult<Option<String>> {
-    let signed_in = current_user(accounts, site, headers).await?;
+    let signed_in = current_user(site, headers).await?;
     Ok(signed_in.map(|user| user.login))
 }
 
@@ -433,7 +439,6 @@ struct SignedInUser {
 }
 
 async fn current_user(
-    accounts: &impl AccountDirectory,
     site: &impl SiteStore,
     headers: &HeaderMap,
 ) -> WebResult<Option<SignedInUser>> {
@@ -443,14 +448,9 @@ async fn current_user(
     let Some(session) = site.session(&TokenHash::of(secret), now()).await? else {
         return Ok(None);
     };
-    let id = session.user;
-    let mut logins = accounts.logins(std::slice::from_ref(&id)).await?;
-    let Some(login) = logins.remove(&id) else {
-        return Ok(None);
-    };
     Ok(Some(SignedInUser {
-        id,
-        login,
+        id: session.user,
+        login: session.login,
         csrf: csrf_token(secret),
         provider_session: session.provider_session,
     }))
@@ -462,16 +462,14 @@ async fn require_user<S: WebState>(
     headers: &HeaderMap,
     here: &str,
 ) -> WebResult<Result<SignedInUser, Response>> {
-    Ok(
-        match current_user(state.accounts(), state.site(), headers).await? {
-            Some(user) => Ok(user),
-            None => Err(Redirect::to(&format!(
-                "/login?return_to={}",
-                url::form_urlencoded::byte_serialize(here.as_bytes()).collect::<String>()
-            ))
-            .into_response()),
-        },
-    )
+    Ok(match current_user(state.site(), headers).await? {
+        Some(user) => Ok(user),
+        None => Err(Redirect::to(&format!(
+            "/login?return_to={}",
+            url::form_urlencoded::byte_serialize(here.as_bytes()).collect::<String>()
+        ))
+        .into_response()),
+    })
 }
 
 fn check_csrf(user: &SignedInUser, sent: &str) -> WebResult<()> {
@@ -488,7 +486,7 @@ fn check_csrf(user: &SignedInUser, sent: &str) -> WebResult<()> {
 /// Starts a session for `user` and sends the browser to `return_to`.
 async fn start_session<S: WebState>(
     state: &S,
-    user: UserId,
+    user: User,
     provider_session: Option<ProviderSession>,
     return_to: &str,
 ) -> WebResult {
@@ -499,7 +497,8 @@ async fn start_session<S: WebState>(
         .site()
         .insert_session(Session {
             hash: TokenHash::of(&secret),
-            user,
+            user: user.id,
+            login: user.login,
             created_at,
             expires_at: created_at + lifetime,
             provider_session,
@@ -682,7 +681,7 @@ async fn finish_signin<S: WebState>(
         .user_by_identity(&signed_in.identity)
         .await?
     {
-        return start_session(state, user.id, provider_session, &ticket.return_to).await;
+        return start_session(state, user, provider_session, &ticket.return_to).await;
     }
 
     // First sign-in: the person chooses a login before the account is made.
@@ -819,7 +818,7 @@ async fn signup<S: WebState>(
         .take_ticket(&TokenHash::of(&form.ticket), SIGNUP_TICKET.kind, now())
         .await?;
     let mut response =
-        start_session(&*state, user.id, ticket.provider_session, &ticket.return_to).await?;
+        start_session(&*state, user, ticket.provider_session, &ticket.return_to).await?;
     SIGNUP_TICKET.clear(state.web(), &mut response, &form.ticket);
     Ok(response)
 }
@@ -1005,7 +1004,7 @@ async fn logout<S: WebState>(
 ) -> WebResult {
     let config = state.web();
     let mut next = "/".to_owned();
-    if let Some(user) = current_user(state.accounts(), state.site(), &headers).await? {
+    if let Some(user) = current_user(state.site(), &headers).await? {
         check_csrf(&user, &form.csrf)?;
         // The provider may have been removed from the configuration since.
         if let Some(session) = user.provider_session
@@ -1028,6 +1027,14 @@ async fn logout<S: WebState>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_cannot_be_reached_is_not_a_failure() {
+        let error = StoreError::Unavailable("connection refused".into());
+        let error = WebError::from(error);
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!error.message.contains("refused"));
+    }
 
     #[test]
     fn return_to_stays_on_the_site() {

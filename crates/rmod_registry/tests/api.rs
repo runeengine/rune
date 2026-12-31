@@ -218,7 +218,10 @@ async fn publish_index_download_yank() {
         .map(|v| v.version.to_string())
         .collect();
     assert_eq!(versions, ["1.3.0", "1.2.0"]);
-    assert_eq!(details.versions[1].published_by.login, "alice");
+    assert_eq!(
+        details.versions[1].published_by.as_ref().unwrap().login,
+        "alice"
+    );
     assert_eq!(details.versions[1].size, physics.len() as u64);
 }
 
