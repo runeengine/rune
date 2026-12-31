@@ -27,7 +27,15 @@
 //!
 //! A mod has a bare name, or one in a scope, such as `@alice/minimal_mod`. The keys of
 //! `[dependencies]` are aliases, which nothing outside the manifest sees. `physics = "1.2"` is the
-//! mod whose own name is the bare `physics`.
+//! mod whose own name is the bare `physics`. Written as a table, a dependency can be given a config:
+//!
+//! ```toml
+//! [dependencies.physics]
+//! package = "@alice/physics"
+//! version = "1.2"
+//! config = { gravity = 9.8 }               # what this mod decides
+//! bind = { max_speed = "speed_limit" }     # its item = the item of this mod's own config
+//! ```
 //!
 //! In a mod directory, the version can be that of a `Cargo.toml` or a `package.json`, with
 //! `version = { from = "Cargo.toml" }`. [`Manifest::from_mod_dir`] reads it from there. Packages
@@ -36,18 +44,21 @@
 //! The format is a draft and will change. It is described in `spec/rmod.md`.
 
 mod compat;
+mod dependency;
 mod inherit;
+mod item;
 mod name;
 mod path;
 
 pub use compat::{Compat, NotForRuntime, RuntimeTables, is_valid_runtime_name};
+pub use dependency::Dependency;
 pub use inherit::inherit_version;
+pub use item::{Item, config_to_json, item_key};
 pub use name::{ScopedRequirement, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope};
 pub use path::check_path;
 
 use semver::{Version, VersionReq};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -69,8 +80,8 @@ pub struct Manifest {
     /// What the mod takes from the project, if it takes a config.
     pub config: Option<ConfigInfo>,
     /// Mods this mod depends on, by their own names, not the aliases the manifest gives them.
-    #[serde(default, deserialize_with = "read_dependencies")]
-    pub dependencies: BTreeMap<String, VersionReq>,
+    #[serde(default, deserialize_with = "dependency::read_dependencies")]
+    pub dependencies: BTreeMap<String, Dependency>,
 }
 
 /// The `[mod]` table.
@@ -90,37 +101,6 @@ pub struct ModInfo {
 pub struct ConfigInfo {
     /// JSON Schema of the config, relative to the directory containing `rmod.toml`.
     pub schema: PathBuf,
-}
-
-/// Reads `[dependencies]`, whose keys are the aliases this mod gives the mods it depends on. The
-/// aliases of others differ, so only the mods' own names are kept.
-fn read_dependencies<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<BTreeMap<String, VersionReq>, D::Error> {
-    let mut dependencies = BTreeMap::new();
-    for (alias, requirement) in BTreeMap::<String, String>::deserialize(deserializer)? {
-        if !is_valid_bare_name(&alias) {
-            return Err(D::Error::custom(invalid_alias(&alias)));
-        }
-        let (name, version) = if requirement.starts_with('@') {
-            let requirement: ScopedRequirement = requirement.parse().map_err(D::Error::custom)?;
-            (requirement.name, requirement.version)
-        } else {
-            let version = VersionReq::parse(&requirement).map_err(|e| {
-                D::Error::custom(format!(
-                    "`{requirement}`, for `{alias}`, is not a version requirement: {e}"
-                ))
-            })?;
-            (alias, version)
-        };
-        if dependencies.contains_key(&name) {
-            return Err(D::Error::custom(format!(
-                "`{name}` is given more than once"
-            )));
-        }
-        dependencies.insert(name, version);
-    }
-    Ok(dependencies)
 }
 
 /// Why `alias`, a key of a manifest, cannot be the alias of a mod.
@@ -148,6 +128,14 @@ impl Manifest {
         Self::from_path(dir.as_ref().join(MANIFEST_FILE_NAME))
     }
 
+    /// The mods this mod depends on, by their own names, and the versions of each that will do.
+    pub fn requirements(&self) -> BTreeMap<String, VersionReq> {
+        let dependencies = self.dependencies.iter();
+        dependencies
+            .map(|(name, dependency)| (name.clone(), dependency.version.clone()))
+            .collect()
+    }
+
     fn validate(&self) -> Result<(), Error> {
         let name = &self.module.name;
         if !is_valid_name(name) {
@@ -171,6 +159,15 @@ impl Manifest {
                     schema.display()
                 )));
             }
+        }
+        let mut dependencies = self.dependencies.iter();
+        if self.config.is_none()
+            && let Some((name, _)) = dependencies.find(|(_, d)| !d.bind.is_empty())
+        {
+            return Err(Error::Invalid(format!(
+                "`bind` of `{name}` is for items of the mod's own config, but it takes none: there is \
+                 no [config]"
+            )));
         }
         Ok(())
     }
@@ -238,6 +235,7 @@ impl std::error::Error for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
 
     const MINIMAL: &str = r#"
         [mod]
@@ -283,7 +281,7 @@ mod tests {
             Ok(Some(&VersionReq::parse("0.0.1").unwrap()))
         );
         assert_eq!(
-            manifest.dependencies["physics"],
+            manifest.dependencies["physics"].version,
             VersionReq::parse("1.2").unwrap()
         );
     }
@@ -299,7 +297,7 @@ mod tests {
         let names: Vec<_> = manifest.dependencies.keys().collect();
         assert_eq!(names, ["@alice/physics", "@bob/ui", "bare"]);
         assert_eq!(
-            manifest.dependencies["@bob/ui"],
+            manifest.dependencies["@bob/ui"].version,
             VersionReq::parse(">=1, <3").unwrap()
         );
 
@@ -307,12 +305,82 @@ mod tests {
             ("a = \"@alice/ui@1\"\nb = \"@alice/ui@2\"", "more than once"),
             ("a = \"@alice/ui\"", "which versions"),
             ("a = \"new\"", "not a version requirement"),
+            ("a = 1", "must be a string"),
             ("\"@alice/ui\" = \"1\"", "`ui = \"@alice/ui@1.2\"`"),
             ("\"../a\" = \"1\"", "must only contain"),
         ] {
             let error = parse(dependencies).unwrap_err().to_string();
             assert!(error.contains(expected), "{dependencies}: {error}");
         }
+    }
+
+    #[test]
+    fn dependencies_can_be_given_a_config() {
+        let parse = |dependency: &str| {
+            format!(
+                "{MINIMAL}\n[config]\nschema = \"a.json\"\n[dependencies.physics]\n{dependency}"
+            )
+            .parse::<Manifest>()
+        };
+        let manifest = parse(
+            "package = \"@alice/physics\"\nversion = \"1.2\"\n\
+             config = { steps = 2, layers.water.depth = 1.5, max = 1 }\n\
+             [dependencies.physics.bind]\nmax = \"limits.speed\"\nlayers.water.on = true\n",
+        )
+        .unwrap();
+        let physics = &manifest.dependencies["@alice/physics"];
+        assert_eq!(physics.version, VersionReq::parse("1.2").unwrap());
+        assert_eq!(
+            Value::Object(physics.config.clone()),
+            json!({ "steps": 2, "layers": { "water": { "depth": 1.5 } }, "max": 1 })
+        );
+        let bind = physics.bind.iter();
+        let bind: Vec<_> = bind.map(|(to, from)| format!("{to} = {from}")).collect();
+        assert_eq!(
+            bind,
+            ["layers.water.on = layers.water.on", "max = limits.speed"]
+        );
+
+        let physics = &parse("version = \"1\"").unwrap().dependencies["physics"];
+        assert!(physics.is_config_empty());
+        // What is below a bound item is used if that has no value.
+        parse("version = \"1\"\nconfig.a.b = 1\nbind.a = true").unwrap();
+
+        for (dependency, expected) in [
+            ("", "needs a `version`"),
+            ("version = 1", "`version` of `physics` must be a string"),
+            (
+                "version = \"1\"\npackage = \"@alice/a@1\"",
+                "must be the name",
+            ),
+            ("version = \"1\"\npath = \"a\"", "unknown field `path`"),
+            ("version = \"1\"\nbind = true", "must be a table"),
+            ("version = \"1\"\nconfig.a = nan", "no such number"),
+            ("version = \"1\"\nbind.a = \"a\"", "written `true`"),
+            ("version = \"1\"\nbind.a.b = \"a.b\"", "written `true`"),
+            ("version = \"1\"\nbind.a.b = false", "`a.b` must be `true`"),
+            ("version = \"1\"\nbind.a = [\"b\"]", "`a` must be `true`"),
+            (
+                "version = \"1\"\nbind.a = \"b.\"",
+                "not the name of an item",
+            ),
+            (
+                "version = \"1\"\nconfig.a = 1\nbind.a.b = true",
+                "`a` is no table",
+            ),
+        ] {
+            let error = parse(dependency).unwrap_err().to_string();
+            assert!(error.contains(expected), "{dependency}: {error}");
+        }
+
+        let own = "[dependencies.physics]\nversion = \"1\"\n";
+        format!("{MINIMAL}\n{own}config.a = 1")
+            .parse::<Manifest>()
+            .unwrap();
+        let error = format!("{MINIMAL}\n{own}bind.a = true")
+            .parse::<Manifest>()
+            .unwrap_err();
+        assert!(error.to_string().contains("there is no [config]"));
     }
 
     #[test]

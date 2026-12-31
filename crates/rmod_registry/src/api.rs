@@ -304,8 +304,8 @@ async fn index<A, P: PackageStore, B>(
         versions: versions
             .into_iter()
             .map(|record| IndexVersion {
+                dependencies: record.manifest.requirements(),
                 version: record.manifest.module.version,
-                dependencies: record.manifest.dependencies,
                 compat: record.manifest.compat,
                 checksum: record.checksum,
                 content_hash: record.content_hash,

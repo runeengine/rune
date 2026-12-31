@@ -14,12 +14,13 @@ mod configs;
 mod ignore_file;
 mod package;
 
-pub use configs::{CONFIG_DIR, config_path, config_to_json, read_configs};
+pub use configs::{CONFIG_DIR, config_path, read_configs};
 pub use ignore_file::list_assets;
 pub use package::{
     ARCHIVE_EXTENSION, ASSETS_DIR, DEPENDENCIES_DIR, LOCK_NAME, Limits, MANIFEST_NAME, MODS_DIR,
     Package,
 };
+pub use rmod::config_to_json;
 pub use rpak_manifest::ProjectFiles;
 
 use std::fmt;

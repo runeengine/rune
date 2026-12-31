@@ -164,6 +164,7 @@ impl Project {
 /// Reads the `rmod.toml` of the mod in `dir`, whose version has to match `requirement`, if there is one.
 fn read_local(dir: &Path, requirement: Option<&VersionReq>) -> Result<Fixed, String> {
     let manifest = rmod::Manifest::from_mod_dir(dir).map_err(|e| e.to_string())?;
+    let dependencies = manifest.requirements();
     let rmod::ModInfo { name, version, .. } = manifest.module;
     if let Some(requirement) = requirement.filter(|r| !r.matches(&version)) {
         return Err(format!(
@@ -174,7 +175,7 @@ fn read_local(dir: &Path, requirement: Option<&VersionReq>) -> Result<Fixed, Str
     Ok(Fixed {
         name,
         version,
-        dependencies: manifest.dependencies,
+        dependencies,
     })
 }
 

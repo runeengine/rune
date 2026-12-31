@@ -22,6 +22,9 @@
 - `Compat::versions`, `Compat::runtimes`, `Compat::is_empty`, `NotForRuntime`, `RuntimeTables`,
   `Manifest::runtime` and `is_valid_runtime_name`. `Compat` can be serialized.
 - `check_path`, whether a path can be that of a file in a package.
+- The format of `rmod.toml`: a dependency can be a table, with `config` and `bind` for its config. Earlier
+  versions cannot read it. `Dependency` and `Item` have it.
+- `config_to_json`, `item_key` and `Manifest::requirements`.
 
 ### Changed
 
@@ -32,6 +35,7 @@
 - Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
   runtimes. No runtime is known by name anymore.
 - `is_valid_name` accepts names with a scope, which are two directories deep as a path.
+- Breaking: the values of `Manifest::dependencies` are `Dependency`, no longer version requirements.
 - `Manifest::dependencies` is keyed by the mods' own names, not by the keys of `[dependencies]`,
   which are now aliases. For bare names they are the same.
 

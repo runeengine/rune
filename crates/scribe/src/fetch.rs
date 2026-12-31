@@ -410,7 +410,7 @@ fn download(
         ));
     }
     // What was picked went by the index.
-    if package.manifest().dependencies != entry.dependencies {
+    if package.manifest().requirements() != entry.dependencies {
         return Err(format!(
             "{} {} does not have the dependencies the index lists",
             name, entry.version

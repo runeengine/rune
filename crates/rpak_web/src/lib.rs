@@ -61,10 +61,28 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
         }
     }
 
+    // Whoever packed it checked them by the schemas.
+    let mut configs = Vec::new();
+    for (alias, module) in package.mods() {
+        let file = alias.and_then(|alias| Some((alias, package.configs().get(alias)?)));
+        let file = file.map(|(alias, config)| {
+            config_to_json(config)
+                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(alias))))
+        });
+        let file = file
+            .transpose()?
+            .and_then(|config| config.as_object().cloned());
+        configs.push((module.manifest(), file));
+    }
+    let configs = rmod::Configs::new(configs).map_err(|errors| {
+        let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        JsError::new(&errors.join("\n"))
+    })?;
+
     let mods = Array::new();
     let names = package.mods();
     let names = names.map(|(alias, module)| (alias, module.manifest().module.name.as_str()));
-    for (id, (alias, module)) in rune_manifest::mod_ids(names)
+    for (id, (_, module)) in rune_manifest::mod_ids(names)
         .into_iter()
         .zip(package.mods())
     {
@@ -76,16 +94,9 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
             ("hash", module.content_hash().to_string().into()),
             ("component", Uint8Array::from(module.entry()).into()),
         ];
-        if module.manifest().config.is_some() {
-            // Whoever packed it checked it by the schema.
-            let config = alias.and_then(|alias| package.configs().get(alias));
-            let config = config.map_or("", String::as_str);
-            let json = config_to_json(config)
-                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(&id))))?;
-            let config = object(&[
-                ("mod", (&module.manifest().module.name).into()),
-                ("json", json.to_string().into()),
-            ]);
+        let own_name = &module.manifest().module.name;
+        if let Some(json) = configs.get(own_name) {
+            let config = object(&[("mod", own_name.into()), ("json", json.to_string().into())]);
             fields.push(("config", config.into()));
         }
         mods.push(&object(&fields));

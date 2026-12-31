@@ -206,3 +206,84 @@ fn publish_yank_scopes_and_search() {
     assert_eq!(stdout, "");
     assert!(stderr.contains("of 1 mods"), "{stderr}");
 }
+
+/// Writes a mod that takes a config with `properties`, and with `more` in its `rmod.toml`.
+fn write_configured(dir: &Path, name: &str, properties: &str, more: &str) {
+    write_mod(dir, name, "1.0.0");
+    let manifest = std::fs::read_to_string(dir.join("rmod.toml")).unwrap();
+    let manifest = format!("{manifest}\n[config]\nschema = \"config.schema.json\"\n{more}");
+    std::fs::write(dir.join("rmod.toml"), manifest).unwrap();
+    let schema = format!(
+        "{{ \"$schema\": \"https://json-schema.org/draft/2020-12/schema\", \"type\": \"object\", \
+         \"additionalProperties\": false, \"properties\": {properties} }}"
+    );
+    std::fs::write(dir.join("config.schema.json"), schema).unwrap();
+}
+
+#[test]
+fn what_a_mod_passes_on_is_checked() {
+    let (url, [token, _]) = start_registry();
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let alice = Person {
+        home: &home,
+        registry: &url,
+    };
+    alice.login(&token);
+    alice.succeed(&["scope", "create", "alice"]);
+    let paths = tmp.path().join("paths");
+    let max = r#"{ "max": { "type": "integer", "maximum": 500 }, "on": { "type": "boolean" } }"#;
+    write_configured(&paths, "@alice/paths", max, "");
+    alice.succeed(&["publish", paths.to_str().unwrap()]);
+
+    let dir = tmp.path().join("enemies");
+    let enemies = dir.to_str().unwrap();
+    let write = |limit: &str, passed: &str| {
+        let properties = format!("{{ \"limit\": {limit} }}");
+        let more = format!(
+            "[dependencies.paths]\npackage = \"@alice/paths\"\nversion = \"1\"\n{passed}\n"
+        );
+        write_configured(&dir, "@alice/enemies", &properties, &more);
+    };
+    for (limit, passed, expected) in [
+        (
+            r#"{ "type": "string" }"#,
+            "bind.max = \"limit\"",
+            "it takes integer, not string",
+        ),
+        ("true", "bind.max = \"limits\"", "it has no `limits`"),
+        ("true", "bind.min = \"limit\"", "does not take `min`"),
+        ("true", "config.max = 501", "501 is greater than"),
+    ] {
+        write(limit, passed);
+        let stderr = alice.fail(&["publish", enemies]);
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+    write(r#"{ "type": "integer" }"#, "bind.max = \"limit\"");
+    let (success, _, stderr) = alice.run(&["publish", enemies], "");
+    assert!(success, "{stderr}");
+    let expected = "warning: @alice/paths 1.0.0: `limit` can be more than 500, but is passed to \
+                    `@alice/paths` as `max`\n";
+    assert_eq!(stderr, expected);
+
+    // Two that write the same item are found when they are installed.
+    let others = tmp.path().join("others");
+    write_configured(
+        &others,
+        "others",
+        "{}",
+        "[dependencies.paths]\npackage = \"@alice/paths\"\nversion = \"1\"\nconfig.max = 1\n",
+    );
+    let project = tmp.path().join("game");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(
+        project.join("rune.toml"),
+        "[project]\nname = \"game\"\nversion = \"0.1.0\"\n[mods]\n\
+         enemies = \"@alice/enemies@1\"\nothers = { path = \"../others\" }\n",
+    )
+    .unwrap();
+    let stderr = alice.fail(&["install", "--project", project.to_str().unwrap()]);
+    let expected = "`@alice/enemies` and `others` cannot be used together: both write `max` of \
+                    `@alice/paths`";
+    assert!(stderr.contains(expected), "{stderr}");
+}

@@ -23,6 +23,13 @@
 - The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs. Both are
   given the `Keywords` of a runtime, one of which can say that a string is an asset (`AssetKeyword`).
 - `check_path`, `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
+- The format of rmods: a mod can write in the configs of those it depends on. Earlier versions cannot read
+  such rmods.
+- `Configs`, which puts together the configs of a project's mods and says where each item is from, with `Origin`,
+  `Writer` and `PassError`.
+- With the feature `config`: `ConfigSchema::check_bound`, `ConfigSchema::check_dependency`, and what a
+  `ConfigError` is about. `Package::check_config_schema` refuses a mod that passes on an item it does not have.
+- `Dependency`, `Item`, `item_key` and `config_to_json`, from `runeengine_rmod_manifest`.
 
 ### Changed
 

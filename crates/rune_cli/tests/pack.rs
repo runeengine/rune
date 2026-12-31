@@ -428,3 +428,116 @@ fn mods_that_only_others_need_are_packed_too() {
     let package = read(&project.path("game-0.1.0.rpak"));
     assert!(package.files().contains_key("mods/paths/a.wasm"));
 }
+
+#[test]
+fn mods_configure_those_they_depend_on() {
+    let project = with_config(
+        r##"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "limit": { "type": "integer" },
+                "icon": { "type": "string", "x-rune-asset": "image" },
+                "text": { "type": "string" }
+            }
+        }"##,
+    );
+    let manifest = |name: &str, more: &str| {
+        format!(
+            "[mod]\nname = \"{name}\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+             [config]\nschema = \"config.schema.json\"\n{more}"
+        )
+    };
+    let paths = |more: &str| {
+        let own = "[dependencies.paths]\npackage = \"@bob/paths\"\nversion = \"0.2\"\n";
+        project.write(
+            "ui/rmod.toml",
+            &manifest("@alice/ui", &format!("{own}{more}")),
+        );
+    };
+    project.write("paths/rmod.toml", &manifest("@bob/paths", ""));
+    project.write("paths/ui.wasm", "component");
+    project.write(
+        "paths/config.schema.json",
+        r##"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["max"],
+            "properties": {
+                "max": { "type": "integer", "maximum": 500 },
+                "icon": { "type": "string", "x-rune-asset": "image" },
+                "smooth": { "type": "boolean" }
+            }
+        }"##,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rune"))
+        .args(["scribe", "store", "add", "paths"])
+        .current_dir(project.dir.path())
+        .env("RUNE_HOME", project.path("home"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    project.write("game/assets/a.png", "png");
+
+    let config = |text: &str| project.write("game/config/ui.toml", text);
+    let fails = |expected: &str| {
+        let output = project.pack(&["game"]);
+        assert_fails(&output, expected);
+        let shown = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(shown.trim_end().lines().count(), 1, "{shown}");
+    };
+    // It is said of the item that the project wrote, not of one that it does not know.
+    paths("bind = { max = \"limit\", icon = true }\n");
+    config("limit = 800\n");
+    fails(
+        "config/ui.toml: `limit`: 800 is greater than the maximum of 500, for `@bob/paths`, which \
+         gets it as `max` through `@alice/ui`",
+    );
+    config("");
+    fails("config/ui.toml: `limit` is missing: \"max\" is a required property, for `@bob/paths`");
+    config("limit = 5\nicon = 'b.png'\n");
+    let output = project.pack(&["game"]);
+    assert_fails(
+        &output,
+        "`icon`: there is no file `assets/b.png`, for `@alice/ui`",
+    );
+    assert_fails(
+        &output,
+        "`icon`: there is no file `assets/b.png`, for `@bob/paths`",
+    );
+    config("limit = 5\nicon = 'a.png'\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+
+    config("");
+    paths("config = { max = 900 }\n");
+    fails("`@alice/ui` sets `max` of `@bob/paths`: 900 is greater than");
+    paths("config = { max = 5, sped = 1 }\n");
+    fails("`@alice/ui` sets `sped` of `@bob/paths`: ");
+    for icon in ["a.png", "b.png"] {
+        paths(&format!("config = {{ max = 5, icon = \"{icon}\" }}\n"));
+        fails("`@alice/ui` sets `icon` of `@bob/paths`: a mod cannot name an asset");
+    }
+    paths("config = { smooth = true }\n");
+    fails("`@bob/paths`, which another mod depends on, needs a config: \"max\" is");
+    paths("bind.max = \"limits\"\n");
+    // Anything could be there by the schema, but nothing says so.
+    assert_fails(
+        &project.pack(&["game"]),
+        "it has no `limits`, which `bind` passes to `@bob/paths` as `max`",
+    );
+
+    // The project can write what the mod leaves.
+    paths("config = { max = 5 }\n");
+    let toml = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    project.write(
+        "game/rune.toml",
+        &format!("{toml}paths = \"@bob/paths@0.2\"\n"),
+    );
+    project.write("game/config/paths.toml", "smooth = true\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    project.write("game/config/paths.toml", "max = 5\n");
+    fails("config/paths.toml: `max` is already written by `@alice/ui`");
+}

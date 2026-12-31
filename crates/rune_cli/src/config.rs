@@ -1,7 +1,7 @@
 //! The configs a project gives its mods, `config/<alias>.toml`, read and checked by the schemas of the
 //! mods (see `spec/rpak.md`).
 
-use rmod::ConfigSchema;
+use rmod::{About, ConfigError, ConfigSchema, Configs, Manifest, PassError, Writer};
 use scribe::ResolvedMod;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,86 +24,248 @@ pub struct Config {
     pub value: Value,
 }
 
-/// The configs in `project_dir`, of a project with `mods`, by the ids of the mods, which come with them: one
-/// for each mod that takes a config. A file that is missing counts as an empty one. There can be none for a
-/// mod that the project does not declare.
+/// The configs of a project in `project_dir` with `mods`, by the ids of the mods, which come with them: one
+/// for each mod that takes a config, with what the project and other mods write in it. A file that is missing
+/// counts as an empty one. There can be none for a mod that the project does not declare.
 ///
-/// Fails if a file is for no such mod, or if a config does not fit the schema of its mod or names assets
-/// that are not there for `purpose`, and says all that is wrong with them, not only the first.
+/// Fails if a file is for no such mod, if two write the same item, or if a config does not fit the schema of
+/// its mod or names assets that are not there for `purpose`, and says all that is wrong with them, not only
+/// the first.
 pub fn read(
     project_dir: &Path,
     mods: &[(String, ResolvedMod)],
     purpose: Purpose,
 ) -> Result<BTreeMap<String, Config>, String> {
+    read_all(project_dir, mods, purpose).map_err(|errors| {
+        // They quote files that may come from an rpak, which are not to be read as commands by a
+        // terminal.
+        let is_control = |c: char| c.is_control() && c != '\n';
+        errors.join("\n").replace(is_control, "?")
+    })
+}
+
+fn read_all(
+    project_dir: &Path,
+    mods: &[(String, ResolvedMod)],
+    purpose: Purpose,
+) -> Result<BTreeMap<String, Config>, Vec<String>> {
     let takes_config = mods
         .iter()
         .filter_map(|(_, module)| Some((module.alias.as_deref()?, module.config_schema.is_some())))
         .collect();
-    let files = rpak::read_configs(project_dir, &takes_config).map_err(|e| e.to_string())?;
-    let assets = Arc::new(Assets::new(project_dir, purpose));
-    let mut configs = BTreeMap::new();
+    let files = rpak::read_configs(project_dir, &takes_config).map_err(|e| vec![e.to_string()])?;
     let mut errors = Vec::new();
-    for (id, module) in mods {
-        let Some(schema) = &module.config_schema else {
+    let mut manifests = Vec::new();
+    for (_, module) in mods {
+        let manifest =
+            rmod::Manifest::from_mod_dir(&module.dir).map_err(|e| vec![e.to_string()])?;
+        let alias = module.alias.as_deref();
+        let file = alias.and_then(|alias| Some((alias, files.get(alias)?)));
+        let file = file.and_then(|(alias, text)| match rpak::config_to_json(text) {
+            Ok(Value::Object(config)) => Some(config),
+            Ok(_) => unreachable!("a TOML file is a table"),
+            Err(e) => {
+                errors.push(format!("{}: {e}", rpak::config_path(alias)));
+                None
+            }
+        });
+        manifests.push((manifest, file));
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let has_values = |manifest: &Manifest| {
+        let mut dependencies = manifest.dependencies.values();
+        dependencies.any(|dependency| !dependency.config.is_empty())
+    };
+    let has_values = manifests.iter().any(|(manifest, _)| has_values(manifest));
+    let written = manifests
+        .iter_mut()
+        .map(|(manifest, file)| (&*manifest, file.take()));
+    let configs = Configs::new(written).map_err(|errors| {
+        let errors = errors.iter();
+        errors
+            .map(|e| describe_pass_error(e, mods))
+            .collect::<Vec<_>>()
+    })?;
+    let messages = Messages {
+        configs: &configs,
+        mods,
+        files: &files,
+    };
+    let assets = Arc::new(Assets::new(project_dir, purpose));
+    let mut read = BTreeMap::new();
+    for ((id, module), (manifest, _)) in mods.iter().zip(&manifests) {
+        let (Some(path), Some(value)) = (&module.config_schema, configs.get(&module.name)) else {
             continue;
         };
-        let schema = std::fs::read_to_string(schema)
-            .map_err(|e| format!("{}: {e}", schema.display()))
-            .and_then(|text| {
-                let assets = Arc::clone(&assets);
-                let check = move |kind: &str, path: &str| assets.check(kind, path);
-                ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, check)
-                    .map_err(|e| format!("invalid config schema {}: {e}", schema.display()))
-            });
-        let alias = module.alias.as_deref();
-        let file = alias.and_then(|alias| files.get(alias));
-        let config = schema
-            .map_err(|e| vec![e])
-            .and_then(|schema| read_one(alias, &module.name, file.map(String::as_str), &schema));
-        match config {
-            Ok(value) => {
+        let assets = Arc::clone(&assets);
+        let check = move |kind: &str, path: &str| assets.check(kind, path);
+        match check_one(path, manifest, value, check, has_values, &messages) {
+            Ok(()) => {
                 let name = module.name.clone();
-                configs.insert(id.clone(), Config { name, value });
+                let value = value.clone();
+                read.insert(id.clone(), Config { name, value });
             }
             Err(more) => errors.extend(more),
         }
     }
     if errors.is_empty() {
-        Ok(configs)
+        Ok(read)
     } else {
-        // They quote files that may come from an rpak, which are not to be read as commands by a
-        // terminal.
-        let is_control = |c: char| c.is_control() && c != '\n';
-        Err(errors.join("\n").replace(is_control, "?"))
+        Err(errors)
     }
 }
 
-/// What the mod `name`, which the project calls `alias` if it declares it, gets of `config`, the contents of
-/// its file.
-fn read_one(
-    alias: Option<&str>,
-    name: &str,
-    config: Option<&str>,
-    schema: &ConfigSchema,
-) -> Result<Value, Vec<String>> {
-    let path = alias.map(rpak::config_path);
-    let value = rpak::config_to_json(config.unwrap_or_default())
-        .map_err(|e| vec![format!("{}: {e}", path.as_deref().unwrap_or(name))])?;
-    schema.validate(&value).map_err(|errors| {
-        errors
-            .iter()
-            .map(|e| match (&path, config) {
-                (Some(path), Some(_)) => format!("{path}: {e}, for `{name}`"),
-                (Some(path), None) => format!("{path} is missing: {e}, for `{name}`"),
-                (None, _) => format!(
-                    "`{name}`, which another mod depends on, needs a config: {e}; to write one, \
-                     add the mod to [mods] in {}",
-                    rune_manifest::MANIFEST_FILE_NAME
-                ),
-            })
-            .collect::<Vec<_>>()
-    })?;
-    Ok(value)
+/// Why a mod cannot name an asset by itself.
+const NO_ASSETS: &str =
+    "a mod cannot name an asset, which are those of the project, but only pass one on";
+
+/// Checks `value`, the config of the mod with `manifest`, by the schema in the file `path`. `has_values` says
+/// whether any mod has values for others.
+fn check_one(
+    path: &Path,
+    manifest: &Manifest,
+    value: &Value,
+    check_asset: impl Fn(&str, &str) -> Result<(), String> + Send + Sync + 'static,
+    has_values: bool,
+    messages: &Messages<'_>,
+) -> Result<(), Vec<String>> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| vec![format!("{}: {e}", path.display())])?;
+    let invalid = |e| vec![format!("invalid config schema {}: {e}", path.display())];
+    let schema =
+        ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, check_asset).map_err(invalid)?;
+    schema.check_bound(manifest).map_err(invalid)?;
+
+    let name = &manifest.module.name;
+    let mut found = schema.validate(value).err().unwrap_or_default();
+    if has_values {
+        // Assets are what is refused only when all are.
+        let refuse = |_: &str, _: &str| Err(NO_ASSETS.to_owned());
+        let schema =
+            ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, refuse).map_err(invalid)?;
+        for mut error in schema.validate(value).err().unwrap_or_default() {
+            let origin = messages.configs.origin(name, &error.path);
+            if matches!(origin.writer, Some(Writer::Mod(_))) && !found.contains(&error) {
+                // Whether there is a file of that name does not matter.
+                found.retain(|other| other.path != error.path);
+                NO_ASSETS.clone_into(&mut error.message);
+                found.push(error);
+            }
+        }
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let mut errors = Vec::new();
+    for message in found
+        .iter()
+        .flat_map(|error| messages.describe(name, error))
+    {
+        // An error may be about several items that were written in one place.
+        if !errors.contains(&message) {
+            errors.push(message);
+        }
+    }
+    Err(errors)
+}
+
+fn describe_pass_error(error: &PassError, mods: &[(String, ResolvedMod)]) -> String {
+    if let PassError::TwoWriters {
+        name,
+        item,
+        writers: [Writer::Project, Writer::Mod(by)] | [Writer::Mod(by), Writer::Project],
+    } = error
+        && let Some(alias) = alias(mods, name)
+    {
+        let file = rpak::config_path(alias);
+        return format!("{file}: `{item}` is already written by `{by}`");
+    }
+    error.to_string()
+}
+
+/// What the project calls the mod `name`, if it declares it.
+fn alias<'a>(mods: &'a [(String, ResolvedMod)], name: &str) -> Option<&'a str> {
+    let (_, module) = mods.iter().find(|(_, module)| module.name == name)?;
+    module.alias.as_deref()
+}
+
+/// Says what is wrong with configs so that whoever wrote it finds it, also where a mod passed it on.
+struct Messages<'a> {
+    configs: &'a Configs,
+    mods: &'a [(String, ResolvedMod)],
+    /// Those that the project has, by alias.
+    files: &'a BTreeMap<String, String>,
+}
+
+impl Messages<'_> {
+    /// What to say of `error`, in the config of the mod `name`: a message for each item that it is about.
+    fn describe(&self, name: &str, error: &ConfigError) -> Vec<String> {
+        let with = |field: &String| {
+            let mut path = error.path.clone();
+            path.push(field.clone());
+            path
+        };
+        let paths = match &error.about {
+            About::Value => vec![error.path.clone()],
+            About::Missing(field) => vec![with(field)],
+            About::Unexpected(fields) => fields.iter().map(with).collect(),
+        };
+        let paths = paths.iter();
+        paths
+            .map(|path| self.describe_at(name, error, path))
+            .collect()
+    }
+
+    fn describe_at(&self, name: &str, error: &ConfigError, path: &[String]) -> String {
+        let origin = self.configs.origin(name, path);
+        let item = self.configs.show(&origin.name, &origin.path);
+        let alias = alias(self.mods, &origin.name);
+        let message = &error.message;
+        let passed = if origin.through.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", for `{name}`, which gets it as `{}` through `{}`",
+                self.configs.show(name, path),
+                origin.through.join("`, `")
+            )
+        };
+        let add = || {
+            format!(
+                "to write one, add the mod to [mods] in {}",
+                rune_manifest::MANIFEST_FILE_NAME
+            )
+        };
+        match (&origin.writer, alias.map(rpak::config_path)) {
+            (Some(Writer::Mod(by)), _) => {
+                format!(
+                    "`{by}` sets `{item}` of `{}`: {message}{passed}",
+                    origin.name
+                )
+            }
+            (Some(Writer::Project), Some(file)) if !passed.is_empty() => {
+                format!("{file}: `{item}`: {message}{passed}")
+            }
+            (None, Some(file)) if !passed.is_empty() => {
+                format!("{file}: `{item}` is missing: {message}{passed}")
+            }
+            (_, None) if !passed.is_empty() => format!(
+                "`{}` needs `{item}` in its config: {message}{passed}; {}",
+                origin.name,
+                add()
+            ),
+            (_, Some(file)) if alias.is_some_and(|alias| self.files.contains_key(alias)) => {
+                format!("{file}: {error}, for `{name}`")
+            }
+            (_, Some(file)) => format!("{file} is missing: {error}, for `{name}`"),
+            (_, None) => format!(
+                "`{name}`, which another mod depends on, needs a config: {error}; {}",
+                add()
+            ),
+        }
+    }
 }
 
 /// The paths of the assets in an rpak of the project, and of the files that are left out of one.

@@ -151,3 +151,27 @@ like this yet.
 
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
 with a config and an image.
+
+## Configuring the mods you use
+
+A project with your mod should not have to know which mods yours is made of. Write what those need in your
+`rmod.toml`, in a table for each:
+
+```toml
+[dependencies.pathfinding]
+package = "@bob/pathfinding"
+version = "1.2"
+
+[dependencies.pathfinding.config]      # what you decide
+diagonal = false
+
+[dependencies.pathfinding.bind]        # what the project decides, in the config of your mod
+max_paths = "path_limit"               # its `max_paths` is your `path_limit`
+smooth = true                          # its `smooth` is your `smooth`
+```
+
+- Your schema should allow no more than theirs. `scribe publish` warns of simple cases.
+- Only one may write each item: two mods that both write `max_paths` cannot be in one project. So write only
+  what you need to.
+- If your mod is made for others to use, require nothing in its config, and leave to components what can
+  differ from one entity to the next.

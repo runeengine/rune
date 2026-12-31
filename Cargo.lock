@@ -9207,10 +9207,8 @@ dependencies = [
  "ignore",
  "runeengine_rmod",
  "runeengine_rpak_manifest",
- "serde_json",
  "tar",
  "tempfile",
- "toml",
 ]
 
 [[package]]
@@ -9254,6 +9252,7 @@ version = "0.0.0"
 dependencies = [
  "js-sys",
  "runeengine_manifest",
+ "runeengine_rmod",
  "runeengine_rpak",
  "semver",
  "wasm-bindgen",

@@ -53,7 +53,7 @@ impl StoredMod {
     /// The mods this one depends on, from its `rmod.toml`.
     pub(crate) fn dependencies(&self) -> Result<BTreeMap<String, VersionReq>, String> {
         rmod::Manifest::from_mod_dir(&self.dir)
-            .map(|manifest| manifest.dependencies)
+            .map(|manifest| manifest.requirements())
             .map_err(|e| e.to_string())
     }
 
