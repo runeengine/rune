@@ -1,12 +1,12 @@
 //! Building and reading rmod archives.
 
-use crate::{ContentHash, Error, MANIFEST_FILE_NAME, Manifest, inherit_version};
+use crate::{ContentHash, Error, MANIFEST_FILE_NAME, Manifest, check_path, inherit_version};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{self, Read};
-use std::path::{Component, Path};
+use std::path::Path;
 
 /// File extension of rmod archives, such as `physics-1.2.0.rmod`.
 pub const ARCHIVE_EXTENSION: &str = "rmod";
@@ -168,13 +168,7 @@ impl Package {
                     entry.header().entry_type()
                 )));
             }
-            let path = entry.path().map_err(invalid)?;
-            let path = archive_path(&path).ok_or_else(|| {
-                Error::InvalidArchive(format!(
-                    "path `{}` is not a relative path inside the mod directory",
-                    path.display()
-                ))
-            })?;
+            let path = archive_path(&entry.path_bytes())?;
             if files.contains_key(&path) {
                 return Err(Error::InvalidArchive(format!("duplicate file `{path}`")));
             }
@@ -293,32 +287,33 @@ impl Package {
 }
 
 fn entry_archive_path(manifest: &Manifest) -> String {
-    archive_path(&manifest.module.entry)
-        .expect("the manifest checks that its entry is inside the mod directory")
+    manifest_path(&manifest.module.entry)
 }
 
 fn schema_archive_path(manifest: &Manifest) -> Option<String> {
     let config = manifest.config.as_ref()?;
-    let path = archive_path(&config.schema);
-    Some(path.expect("the manifest checks that its schema is inside the mod directory"))
+    Some(manifest_path(&config.schema))
+}
+
+/// `path`, which a manifest names, as it is in an archive: the same, by what manifests check.
+fn manifest_path(path: &Path) -> String {
+    path.to_str().expect("TOML is UTF-8").to_owned()
 }
 
 fn utf8(path: &str, data: Vec<u8>) -> Result<String, Error> {
     String::from_utf8(data).map_err(|_| Error::InvalidArchive(format!("`{path}` is not UTF-8")))
 }
 
-/// `path` as stored in an archive (components joined with `/`), if it is a relative path
-/// that stays inside the mod directory.
-fn archive_path(path: &Path) -> Option<String> {
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str()?),
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
+/// The path `bytes` of an entry of an archive, if it can be that of a file in a mod. Tools that make
+/// archives of a directory may start it with `./`.
+fn archive_path(bytes: &[u8]) -> Result<String, Error> {
+    let shown = || String::from_utf8_lossy(bytes).into_owned();
+    let invalid = |reason| Error::InvalidArchive(format!("path {:?} {reason}", shown()));
+    let path = std::str::from_utf8(bytes).map_err(|_| invalid("is not UTF-8"))?;
+    let parts: Vec<_> = path.split('/').filter(|part| *part != ".").collect();
+    let path = parts.join("/");
+    check_path(&path).map_err(invalid)?;
+    Ok(path)
 }
 
 /// Reader that fails once more than `remaining` bytes have been read, recording it in

@@ -9,7 +9,7 @@ use rpak_manifest::{Lockfile, Manifest, ProjectFiles};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::path::{Component, Path};
+use std::path::Path;
 
 /// File extension of rpak archives, such as `my_game-1.2.0.rpak`.
 pub const ARCHIVE_EXTENSION: &str = "rpak";
@@ -80,13 +80,7 @@ impl Package {
             }
         }
         check_mods(&manifest, lock.as_ref(), &by_alias)?;
-        for path in assets.keys() {
-            if archive_path(Path::new(path)).as_ref() != Some(path) {
-                return Err(Error::InvalidArchive(format!(
-                    "asset path `{path}` is not a relative path inside the assets directory"
-                )));
-            }
-        }
+        check_assets(&assets)?;
         Ok(Self {
             manifest,
             manifest_toml,
@@ -291,7 +285,7 @@ impl Package {
     /// Path in the archive of the entry component of `module`, which a package has under `alias`.
     pub fn entry_path(alias: &str, module: &rmod::Package) -> String {
         let info = &module.manifest().module;
-        let entry = archive_path(&info.entry).expect("rmod.toml checks that its entry is inside");
+        let entry = info.entry.to_str().expect("TOML is UTF-8");
         format!("{MODS_DIR}/{alias}/{entry}")
     }
 }
@@ -400,13 +394,7 @@ fn read_files(archive: &[u8], limits: Limits) -> Result<BTreeMap<String, Vec<u8>
                 "unsupported entry type {kind:?}"
             )));
         }
-        let path = entry.path().map_err(invalid)?;
-        let path = archive_path(&path).ok_or_else(|| {
-            Error::InvalidArchive(format!(
-                "path `{}` is not a relative path inside the package",
-                path.display()
-            ))
-        })?;
+        let path = archive_path(&entry.path_bytes())?;
         let mut data = Vec::new();
         entry.read_to_end(&mut data).map_err(invalid)?;
         if files.insert(path.clone(), data).is_some() {
@@ -416,18 +404,43 @@ fn read_files(archive: &[u8], limits: Limits) -> Result<BTreeMap<String, Vec<u8>
     Ok(files)
 }
 
-/// `path` as stored in an archive (components joined with `/`), if it is a relative path
-/// that stays inside the package.
-fn archive_path(path: &Path) -> Option<String> {
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str()?),
-            Component::CurDir => {}
-            _ => return None,
+/// Checks the paths of `assets`: that each is one on every system, and that together they can be the
+/// files of one directory, also where upper and lower case are the same.
+fn check_assets(assets: &BTreeMap<String, Vec<u8>>) -> Result<(), Error> {
+    let mut by_lowercase = BTreeMap::new();
+    for path in assets.keys() {
+        rmod::check_path(path)
+            .map_err(|reason| Error::Asset(format!("{ASSETS_DIR}/{path:?} {reason}")))?;
+        if let Some(other) = by_lowercase.insert(path.to_lowercase(), path) {
+            return Err(Error::Asset(format!(
+                "`{ASSETS_DIR}/{other}` and `{ASSETS_DIR}/{path}` differ only in case, which not \
+                 every system tells apart"
+            )));
         }
     }
-    (!parts.is_empty()).then(|| parts.join("/"))
+    for (lowercase, path) in &by_lowercase {
+        for (end, _) in lowercase.match_indices('/') {
+            if let Some(file) = by_lowercase.get(&lowercase[..end]) {
+                return Err(Error::Asset(format!(
+                    "`{ASSETS_DIR}/{file}` is a file, and cannot be the directory of \
+                     `{ASSETS_DIR}/{path}` on every system"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The path `bytes` of an entry of an archive, if it can be that of a file in a package. Tools that make
+/// archives of a directory may start it with `./`.
+fn archive_path(bytes: &[u8]) -> Result<String, Error> {
+    let shown = || String::from_utf8_lossy(bytes).into_owned();
+    let invalid = |reason| Error::InvalidArchive(format!("path {:?} {reason}", shown()));
+    let path = std::str::from_utf8(bytes).map_err(|_| invalid("is not UTF-8"))?;
+    let parts: Vec<_> = path.split('/').filter(|part| *part != ".").collect();
+    let path = parts.join("/");
+    rmod::check_path(&path).map_err(invalid)?;
+    Ok(path)
 }
 
 /// Reader that fails once more than `remaining` bytes have been read, recording it in

@@ -198,14 +198,17 @@ fn mods_must_be_those_locked() {
 #[test]
 fn rejects_files_that_do_not_belong() {
     let regular = tar::EntryType::Regular;
-    let cases: [(&str, tar::EntryType, &str); 8] = [
+    let cases: [(&str, tar::EntryType, &str); 11] = [
         ("run.sh", regular, "unexpected file"),
         // Named so in a project directory, not here.
         ("engine.toml", regular, "unexpected file"),
         ("mods/stray", regular, "unexpected file"),
         ("mods/ui/extra", regular, "unexpected file"),
-        ("assets/../../up", regular, "not a relative path"),
-        ("/abs", regular, "not a relative path"),
+        ("assets/../../up", regular, "relative path"),
+        ("/abs", regular, "relative path"),
+        ("assets/a\\b", regular, "separated with"),
+        ("assets/a//b", regular, "relative path"),
+        ("assets/IMG/A.png", regular, "differ only in case"),
         ("assets/img/a.png", regular, "duplicate file"),
         ("assets/link", tar::EntryType::Symlink, "entry type"),
     ];
@@ -494,4 +497,28 @@ fn configs_are_packed_for_mods_that_take_one() {
     }
     let error = with_config(&[("physics", "")]).unwrap_err().to_string();
     assert!(error.contains("takes no config"), "{error}");
+}
+
+#[test]
+fn assets_have_paths_that_every_system_can_have() {
+    let pack = |paths: &[&str]| {
+        let assets = paths.iter().map(|path| ((*path).to_owned(), Vec::new()));
+        Package::new(PROJECT.to_owned(), None, mods(), assets.collect())
+    };
+    // Directories can be merged.
+    pack(&["img/a", "IMG/b", "imgs", "\u{f6}"]).unwrap();
+    for (paths, expected) in [
+        (&["a\\b"][..], "separated with"),
+        (&["C:/a"], "separated with"),
+        (&["a\nb"], "control characters"),
+        (&["../a"], "relative path"),
+        (&["img/a", "img/A"], "differ only in case"),
+        (&["\u{f6}", "\u{d6}"], "differ only in case"),
+        (&["img", "IMG/a"], "is a file"),
+        (&["img", "img/b/a", "img-2"], "is a file"),
+    ] {
+        let error = pack(paths).unwrap_err();
+        assert!(matches!(error, Error::Asset(_)), "{paths:?}: {error}");
+        assert!(error.to_string().contains(expected), "{paths:?}: {error}");
+    }
 }

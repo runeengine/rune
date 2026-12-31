@@ -38,17 +38,19 @@
 mod compat;
 mod inherit;
 mod name;
+mod path;
 
 pub use compat::{Compat, CompatError, RuntimeTables, is_valid_runtime_name};
 pub use inherit::inherit_version;
 pub use name::{ScopedRequirement, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope};
+pub use path::check_path;
 
 use semver::{Version, VersionReq};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 /// File name of the manifest inside a mod directory.
@@ -161,7 +163,7 @@ impl Manifest {
             // One file, or a file that would have to be a directory too. Without case, since some
             // file systems do not tell names apart by it.
             let [a, b] =
-                [entry, schema].map(|path| PathBuf::from(path.as_os_str().to_ascii_lowercase()));
+                [entry, schema].map(|path| PathBuf::from(path.to_string_lossy().to_lowercase()));
             if a.starts_with(&b) || b.starts_with(&a) {
                 return Err(Error::Invalid(format!(
                     "entry `{}` and config schema `{}` cannot both be files",
@@ -177,22 +179,8 @@ impl Manifest {
 /// Checks `path`, which the manifest names as the mod's `what`: a file of the mod besides
 /// `rmod.toml`.
 fn check_file(what: &str, path: &Path) -> Result<(), Error> {
-    // It must stay inside the mod directory.
-    let inside = path.components().count() > 0
-        && path.components().all(|c| matches!(c, Component::Normal(_)));
-    if !inside {
-        return Err(Error::Invalid(format!(
-            "{what} `{}` must be a relative path inside the mod directory",
-            path.display()
-        )));
-    }
-    // Paths are listed one per line in a package's content hash.
-    if path.to_string_lossy().chars().any(char::is_control) {
-        return Err(Error::Invalid(format!(
-            "{what} `{}` must not contain control characters",
-            path.display()
-        )));
-    }
+    check_path(&path.to_string_lossy())
+        .map_err(|reason| Error::Invalid(format!("{what} {path:?} {reason}")))?;
     let first = path.components().next().expect("it has components");
     if first.as_os_str().eq_ignore_ascii_case(MANIFEST_FILE_NAME) {
         return Err(Error::Invalid(format!(
@@ -361,6 +349,10 @@ mod tests {
             "",
             "rmod.toml",
             "a\nb.wasm",
+            "bin\\ui.wasm",
+            "C:/ui.wasm",
+            "bin//ui.wasm",
+            "bin/./ui.wasm",
         ] {
             let toml = MINIMAL.replace("\"minimal_mod.wasm\"", &format!("{entry:?}"));
             let err = toml.parse::<Manifest>().unwrap_err();
@@ -377,13 +369,14 @@ mod tests {
         assert_eq!(config.schema, Path::new("schemas/config.json"));
 
         for (schema, expected) in [
-            ("../config.json", "inside the mod directory"),
-            ("/config.json", "inside the mod directory"),
-            ("", "inside the mod directory"),
+            ("../config.json", "relative path"),
+            ("/config.json", "relative path"),
+            ("", "relative path"),
             ("a\nb.json", "control characters"),
             ("rmod.toml", "itself"),
             ("Rmod.toml", "itself"),
             ("minimal_mod.wasm", "cannot both be files"),
+            ("a\\b.json", "separated with"),
             ("Minimal_Mod.wasm", "cannot both be files"),
             ("minimal_mod.wasm/config.json", "cannot both be files"),
         ] {

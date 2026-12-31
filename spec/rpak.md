@@ -155,6 +155,10 @@ before. One that only reads an archive need not.
 
 The files in `assets/`, at any depth. What they may be is up to the runtime.
 
+Their paths must be written as [those in the manifest of a mod](rmod.md#paths), without empty parts, `\`, `:`
+or control characters. No two may be the same when upper and lower case are taken as equal, nor may one
+then be a directory of another. Directories may differ in case only.
+
 When a project is packaged, some are left out:
 
 - Those whose names start with `.`, `Thumbs.db` and `desktop.ini`, and what is in directories called so.
@@ -223,5 +227,6 @@ part of this format.
 - **A version of the format.** Nothing in a manifest says which version of this it follows, and an older
   reader ignores a table it does not know at the top level.
 - **Names of runtimes**: who makes sure that two do not take the same one.
-- **Paths that not every system can have**, such as two assets whose names differ only in case. Nothing
-  refuses them when a project is packaged, but such an rpak may not be unpacked everywhere.
+- **Names that some systems do not allow**, such as `con`, or one with a `?`, on Windows, and names that differ
+  only in how Unicode writes a letter, such as `ö`. Rune's tools do not refuse them, but such an rpak may not
+  be unpacked everywhere.

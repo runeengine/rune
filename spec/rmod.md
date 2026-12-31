@@ -91,12 +91,14 @@ The requirement must not be left out. The same mod must not be named twice.
 `entry` and `schema` are paths of files, relative to the directory of `rmod.toml`. Each
 
 - must have its parts joined with `/`;
-- must not be absolute, be empty, or have `.` or `..` as a part;
-- must not have control characters;
+- must not be empty or absolute, or have `.` or `..` as a part;
+- must not have an empty part, `\`, `:` or control characters;
 - must not be `rmod.toml`, nor have it as its first part, in upper or lower case.
 
 The two must not be the same, and neither may be a directory of the other, also when upper and lower case
 are taken as equal.
+
+So a path is written in one way only, and means the same on every system.
 
 ### A version from another file
 
@@ -200,8 +202,8 @@ compressed as a single member of [gzip](https://www.rfc-editor.org/rfc/rfc1952).
 
 - Every entry must be a regular file. Directories and links are refused. The headers that pax and GNU
   tar have for long paths are not entries of their own.
-- Paths must be relative, have their parts joined with `/`, and not have `..` as a part. A `.` counts for
-  nothing.
+- Paths must be written as [those in the manifest](#paths), but a reader must pass over parts that are `.`,
+  as other tools write `./rmod.toml`.
 - The same path must not come twice.
 - `rmod.toml` must be as its author wrote it, but for a [version from another
   file](#a-version-from-another-file).
@@ -246,7 +248,5 @@ c92fb4365ebe7ea441ad1b32313be25d01625b1f928a9969f7c9788a9ec0ad8e
 
 - **A version of the format.** Nothing in a manifest says which version of this it follows, so an older
   reader can only refuse what it does not know.
-- **`\` in paths.** Rune's tools take it for a separator on Windows and for part of a name elsewhere, and
-  do not refuse it. A mod should not have it.
-- **Paths not written plainly.** Rune's tools take `a//b` and `a/./b` in a manifest for `a/b`, which is also
-  what they hash, instead of refusing them.
+- **Names that some systems do not allow**, such as `con`, or one with a `?`, on Windows. Rune's tools do not
+  refuse them, so a mod should not have them.

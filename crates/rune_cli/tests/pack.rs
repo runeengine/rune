@@ -232,14 +232,18 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
     );
     let manifest = "[project]\nname = \"a\"\ntitle = \"a\\u001b[2Jb\"\nversion = \"0.1.0\"\n\
                     description = \"one\\nrune: ^9\\u009b1m\"\n[mods]\nui = \"0.2\"\n";
-    let assets = [("a\u{1b}[1m".to_owned(), Vec::new())].into();
-    let package = Package::new(
-        manifest.to_owned(),
-        Some(lock),
-        [("ui".to_owned(), module)],
-        assets,
-    )
-    .unwrap();
+    let package = |asset: &str| {
+        Package::new(
+            manifest.to_owned(),
+            Some(lock.clone()),
+            [("ui".to_owned(), module.clone())],
+            [(asset.to_owned(), Vec::new())].into(),
+        )
+    };
+    // Paths cannot have any, and the error does not either.
+    let error = package("a\u{1b}[1m").unwrap_err().to_string();
+    assert!(!error.contains(char::is_control), "{error:?}");
+    let package = package("a").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.rpak");
     fs::write(&path, package.to_archive()).unwrap();
@@ -251,7 +255,7 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
     assert_eq!(shown[2], "one?rune: ^9?1m");
     assert_eq!(shown[3], "rune:    any version (none is declared)");
     assert!(shown[7].contains("registry+https://example.com/?[2K"));
-    assert!(shown.contains(&"  assets/a?[1m  0 B"));
+    assert!(shown.contains(&"  assets/a  0 B"));
     let controls = |line: &&str| line.contains(char::is_control);
     assert!(!shown.iter().any(controls), "{shown:?}");
 }

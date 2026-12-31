@@ -40,8 +40,8 @@ pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
     Compat, CompatError, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo,
-    RuntimeTables, ScopedRequirement, inherit_version, invalid_alias, is_valid_bare_name,
-    is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
+    RuntimeTables, ScopedRequirement, check_path, inherit_version, invalid_alias,
+    is_valid_bare_name, is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
 };
 
 use std::fmt;

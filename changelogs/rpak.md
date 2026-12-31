@@ -15,3 +15,5 @@
   `Package::configs`, `read_configs` and `config_path`.
 - `ProjectFiles`, what a runtime calls the manifest and lockfile in a project directory.
 - `.rpakignore`, which leaves assets out.
+- Assets whose paths not every system can have, such as two that differ only in case, are refused, with
+  `Error::Asset`.
