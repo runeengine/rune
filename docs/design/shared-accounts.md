@@ -94,10 +94,29 @@ The cost is that someone looking for a leaked token has to look in each registry
 
 A change to a scope counts in every registry, so a registry's token must not allow it. The permission
 to manage scopes leaves the tokens of the registries. The accounts server has pages and an API for it,
-and tokens of its own, with a prefix of their own.
+and tokens of its own, which start with `account_`.
 
 `scribe scope` calls the accounts server. The registry tells it where that is, so that people still
-configure only the registry. Those who use both publishing and `scribe scope` need two tokens.
+configure only the registry. Those who use both publishing and `scribe scope` need two tokens, which
+`scribe` can get by itself.
+
+### `scribe` gets its tokens from the browser
+
+`scribe login` reads a token that was made on the account page. It gets a second way, the default at a
+terminal, which leaves nothing to copy:
+
+1. `scribe` listens on a free port of `127.0.0.1` and opens a page of the registry, with a `state`, a
+   PKCE challenge and the permissions it asks for.
+2. The person signs in there, if they are not already, and is shown what asks for the token and what
+   it will allow. Nothing is made until they agree, as any program or link can open that page.
+3. The registry sends the browser to that port with a code, which works once, for about a minute.
+4. `scribe` exchanges the code and its PKCE verifier for the token, and saves it as it does now.
+
+- The token is an ordinary one: it expires, and is listed and revoked on the account page.
+- The code is sent to `127.0.0.1` only, whatever port. No other address is accepted.
+- The accounts server has the same page for its `account_` tokens. `scribe scope` opens it the first
+  time it needs one, so that those who never manage scopes have no such token.
+- Reading a token from standard input stays, for CI and for machines without a browser.
 
 ## Signing in to a site
 
@@ -204,6 +223,7 @@ Each is a pull request:
    move here.
 5. Manage scopes there, with `scribe scope`.
 6. Its Worker, the move of rmod.io, and instructions for both.
+7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it.
 
 The rpak registry has no publishing yet, and is made this way from the start.
 
@@ -235,8 +255,3 @@ The rpak registry has no publishing yet, and is made this way from the start.
 - **Keeping the login at WorkOS**, in the user's metadata. Nothing there makes it unique, and scopes
   would need a place too.
 - **One server for everything.** Services would no longer be released and hosted each on its own.
-
-## Open questions
-
-- What is the prefix of the accounts server's tokens?
-- Should `scribe` get its tokens by signing in with the browser, so that needing two is not noticed?
