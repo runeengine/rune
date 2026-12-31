@@ -10,7 +10,9 @@ use axum::response::IntoResponse;
 use blobs::R2BlobStore;
 use registry_core::ReservedNames;
 use registry_core::signin::WorkOsProvider;
-use registry_core::surreal::{Credentials, Database, HttpDatabase, SurrealAccountStore};
+use registry_core::surreal::{
+    Credentials, Database, HttpDatabase, SurrealAccountStore, SurrealSiteStore,
+};
 use registry_core::web::WebConfig;
 use rmod_registry::{Registry, SurrealPackageStore, router};
 use std::sync::{Arc, OnceLock};
@@ -53,7 +55,9 @@ async fn fetch(
 /// The registry, for one request.
 ///
 /// The database's schema has to be up to date already (`rmod_registry migrate`).
-fn registry(env: &Env) -> Result<Registry<SurrealAccountStore, SurrealPackageStore, R2BlobStore>> {
+fn registry(
+    env: &Env,
+) -> Result<Registry<SurrealAccountStore, SurrealSiteStore, SurrealPackageStore, R2BlobStore>> {
     let db = match DATABASE.get() {
         Some(db) => db.clone(),
         None => {
@@ -63,6 +67,7 @@ fn registry(env: &Env) -> Result<Registry<SurrealAccountStore, SurrealPackageSto
     };
     let mut registry = Registry::new(
         SurrealAccountStore::new(db.clone()),
+        SurrealSiteStore::new(db.clone()),
         SurrealPackageStore::new(db),
         R2BlobStore::new(env.bucket("ARCHIVES")?),
     );

@@ -1,0 +1,339 @@
+# Running web exports of other engines
+
+Status: draft design, nothing of it is implemented or tried. What is said here of other engines and
+hosts is from [their documentation](#sources), read in December 2026; what is not in there is
+[listed to be tried](#to-be-tried).
+
+How an rpak can hold a game that another engine exported for the web, such as Godot, Unity or
+GDevelop, and how that is run. It is not [Rune in a browser](web.md), which runs Rune projects.
+
+## Goal
+
+Engines that export for the web all make the same thing: a directory with an `index.html`, which a
+browser runs. A runtime that does no more than open such a directory runs the games of all of
+them, without knowing any.
+
+[The manifest of an rpak](rpak-format.md) can name other runtimes than Rune already. This adds the
+first one, called `web`.
+
+What it gives a game is what comes with an rpak: one file with a name and version, that is shared, and
+later published, installed and started as any other.
+
+**What it does not give**: such a game is a closed box. It has no mods, its assets cannot be
+replaced, and [what mods expose to projects](mod-config.md) means nothing to it. This is for having
+more to run in the rpak app, not a second way to make Rune projects.
+
+## In short
+
+```toml
+# rune.toml, which is rpak.toml in the archive
+[project]
+name = "@alice/platformer"
+title = "Platformer"
+version = "1.0.0"
+
+[compat]
+web = "1"
+
+[runtime.web]                  # optional, as is each field
+entry = "index.html"           # in assets; this is the default
+cross-origin-isolated = false  # true for games with threads
+network = false                # true for games that go online
+```
+
+```text
+rune.toml
+assets/index.html              what the engine exported, as it is
+assets/game.wasm
+assets/game.pck
+```
+
+`rune run` serves `assets` at an address that only this game has, and opens it in the browser.
+`rune pack` makes an rpak of it. Neither needs a toolchain of Rune.
+
+## The version
+
+`web = "1"` is the version of [what the host promises](#what-the-host-provides), which this document
+defines. It is not that of a browser or an engine.
+
+- **1.1 adds** something a game can ask for. A game that needs it says `web = "1.1"`, and a host that
+  only has 1.0 refuses it.
+- **2.0 takes something away**, or changes it.
+
+Which browser features a game needs, such as WebGPU, is not covered: a host cannot promise what
+the browser of the user has, and exports check that themselves.
+
+## The manifest
+
+| Field of `[runtime.web]` | Default | |
+|---|---|---|
+| `entry` | `"index.html"` | The page to open: a relative path inside `assets` |
+| `cross-origin-isolated` | `false` | Whether to send the headers that [threads](#threads) need |
+| `network` | `false` | Whether the game may [connect to other sites](#network) |
+
+- **`[compat]` has to name `web`** for `rune run` to use it. Without `[compat]` any runtime will do
+  by the rules of the format, and `rune` goes on taking that to be itself.
+- **`[mods]` has to be empty**. Nothing would load them, and leaving them out in silence would run
+  something else than the author made.
+- **With both `rune` and `web`**, `rune run` uses `rune`.
+- **`rune pack` refuses fields it does not know** in `[runtime.web]`, so that a misspelled one is
+  noticed. When running they are ignored: `[compat]` says whether the host is new enough.
+
+There is no field for the engine. Nothing would act on it, and a wrong one would go unnoticed.
+
+## What the host provides
+
+Whatever runs these games, be it `rune run`, the rpak app or a site, does all of this. It is version 1.0.
+
+### Files
+
+- Every file in `assets` is at its path from the root of the origin: `assets/game.wasm` at
+  `/game.wasm`. The page that is opened is at the path of `entry`, so relative addresses work as in
+  the export.
+- Paths are case-sensitive, on Windows too: otherwise a game that works for its author fails
+  elsewhere. A query is ignored. Anything else is a 404, directories included.
+- Only `GET` and `HEAD`. `Range` is supported for files without a `Content-Encoding`, since browsers
+  ask for parts of audio and video.
+- Files that configure servers, such as `.htaccess`, do nothing.
+
+`Content-Type` goes by the extension, and is `application/octet-stream` for those not known.
+`.wasm` has to be `application/wasm`, or browsers cannot compile it while it downloads.
+
+**Files that are compressed already** are sent with the encoding their last extension names, and the
+type of the one before it:
+
+| File | `Content-Encoding` | `Content-Type` |
+|---|---|---|
+| `game.wasm.br` | `br` | `application/wasm` |
+| `game.framework.js.gz` | `gzip` | `text/javascript` |
+| `game.data.unityweb` | None | `application/octet-stream` |
+
+Unity compresses release builds with gzip by default and needs these headers. With its
+"Decompression Fallback" it names files `.unityweb` and unpacks them itself, which works without.
+itch.io does much the same, so exports made for it should fit.
+
+### An origin of its own
+
+Each game has an origin that no other game, and no page of ours, ever has. Saves are in the
+browser's storage (IndexedDB, `localStorage`), which belongs to the origin, so this decides both that a
+game finds its saves again and that others cannot read them.
+
+- **The same game has the same origin** each time, in every version of it, or an update would lose
+  the saves.
+- **It is a secure context**: HTTPS, or an address of this machine that browsers treat so.
+
+Which games are the same is up to [the identity](#identity).
+
+### Threads
+
+With `cross-origin-isolated = true` every response has:
+
+```text
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+Browsers only give a page shared memory, and so threads in wasm, with these. They are not always
+sent, because the page then cannot load what other sites do not explicitly allow. Godot has made
+exports without threads by default since 4.3, so most games need nothing here.
+
+### Network
+
+With `network = false`, a `Content-Security-Policy` keeps the page to its own origin, along with
+`blob:` and `data:` addresses. Inline scripts, `eval` and compiling wasm are allowed: exports use
+them, and all of the code is the game's own anyway.
+
+With `network = true` it can connect to any site that allows it, over HTTPS and WebSocket.
+
+- **What it is for**: people can be told that a game goes online before they start it, and one
+  that says it does not fails when it tries.
+- **What it is not**: a wall. A page can still give something away by going to another address, for
+  example. It must not be shown as "this game cannot send anything".
+- **Strict from the start**: allowing more later breaks no game, allowing less would.
+
+### Not provided
+
+- **Service workers**: the request for the script of one, which has the header `Service-Worker`, gets
+  a 403. One would go on answering with the files of an old version after an update. Godot can export
+  one, to work offline and to add the headers for threads: the host does both.
+- **Camera, microphone, location and the like**: denied with `Permissions-Policy`. Fullscreen,
+  capturing the pointer, gamepads and sound work as on any page. Games can get fields for the
+  others when one needs them.
+- **An API of ours**: a game cannot tell that it runs from an rpak. Accounts or saves kept online
+  would be a later version.
+
+## `rune run`
+
+The front reads `[compat]` before it looks for a toolchain:
+
+| `[compat]` | |
+|---|---|
+| Has `rune`, or is empty or missing | As today |
+| Has `web` and not `rune` | The web host, if it fits the version |
+| Only others | Refused, as today |
+
+The web host is part of `rune`, not of a toolchain. It is small, no release of the runtime changes
+it, and somebody who only plays such games has no use for a runtime of tens of MB.
+
+1. Unpack the rpak to the cache, as today. A project directory is used as it is.
+2. List the files in `assets`. Only what is in that list is ever served, so no address leads out of
+   it, and case is compared exactly.
+3. Serve them on this machine only, and open the page in the user's browser.
+4. Run until Ctrl+C.
+
+`--web` changes nothing for such a project. `--minimal`, a toolchain (`+dev`) and arguments for the
+project are refused, as none can have an effect.
+
+**The game is the page itself**, not a frame in one of ours. Storage in frames of other sites is
+restricted by browsers, and fullscreen and threads need permission from the page around them.
+
+### The address
+
+```text
+http://<id>.localhost:<port>/index.html
+```
+
+- **`<id>`** is the first 32 hexadecimal digits of the SHA-256 of the [identity](#identity). Two
+  games never share an origin, whatever their ports.
+- **`<port>`** follows from the same hash, within a fixed range. The port is part of the origin, so
+  it has to be the same each time, and several games can run at once.
+- **If the port is taken, it fails**, and says so. `rune run --web` takes any other port then, where
+  only compiled mods are missing. Here all saves would seem gone, and new ones would be lost.
+- **Requests with another `Host` are refused**, as `rune-web-server` does, so that a site cannot point
+  its own name here and read the game.
+- **`Cross-Origin-Resource-Policy: same-origin`** on every response, so that other pages the user has
+  open cannot embed its files.
+
+### Identity
+
+| Where it comes from | Identity |
+|---|---|
+| A registry | The registry and the project's name |
+| An `.rpak` file | "file" and the project's name |
+| A project directory | "directory" and its absolute path |
+
+The name in a file is [only a claim](rpak-format.md#names). An rpak from anywhere can call itself
+`@alice/platformer`, and must not get at the saves of the one a registry has checked. Between files of
+the same name nothing can tell an update from a fake. The saves are shared then, which is the price
+of keeping them across updates.
+
+## `rune pack` and `rune rpak inspect`
+
+`rune pack` packs for `web` when `rune run` would run it so, and checks that:
+
+- `[mods]` is empty,
+- `entry` is in what is packed, and is an `.html` file,
+- `[runtime.web]` has only fields that are known, of the right types.
+
+It no longer warns that it does not know the runtime `web`. Hidden files stay
+[left out](../../spec/rpak.md#assets), and it lists them as today.
+
+`rune rpak inspect` has a line `rune:` for the versions that will do. It would show each runtime of
+`[compat]` instead, and for `web` whether the game goes online.
+
+The archive format does not change. Its limit of 1 GiB unpacked is above what itch.io takes, which
+is 500 MB and 1,000 files.
+
+## Trust
+
+`rune run` trusts a Rune project as it does any program. A web export needs less trust: the browser
+holds it in, as it does every page.
+
+- **It cannot** read files of the user, start programs, or read what other games or sites stored.
+- **It can** use the processor, fill the storage the browser gives it, look like something else, and,
+  as said, get around `network = false`.
+- **It is at an address of this machine**, but browsers do not let it read from other local servers
+  unless those allow it.
+
+Whether an export may be passed on is between its author and the makers of the engine, whose code
+is in it. A registry should say so where games are published.
+
+## In the rpak app and on sites
+
+Later, since [the app](../../crates/rpak_app) and [the registry](../../crates/rpak_registry) do not run
+or serve anything yet. They keep to the same contract.
+
+**The app** can show the page in a web view of its own window. That takes a separate data directory
+for each game, and the engine is that of the system, which differs between systems.
+
+**A site** needs an origin for each game too:
+
+- **Its own domain**, not one below that of the registry: `<id>.<domain for games>`. A game on a
+  subdomain of the registry could set cookies for it.
+- **On the [Public Suffix List](https://publicsuffix.org)**, so that browsers take each game for a site of
+  its own.
+- **Opened as a page**, not in a frame, for the reasons [above](#rune-run). A frame could come later
+  for games without threads.
+- **Files served one by one**: the blobs and index of
+  [Downloading only what changed](rpak-downloads.md) have what that takes.
+
+## In the code
+
+| Where | What |
+|---|---|
+| `rmod_manifest` | `RuntimeTables` keeps only names today; it has to give the contents of one table too |
+| `rpak_site`, new | The contract, without a server: from a path and `[runtime.web]` to a file, a status and headers |
+| `rune_cli` | Choosing the runtime, the server (`tiny_http`, as in `rune_web_server`), the checks when packing |
+
+The contract is a crate of its own so that `rune`, the app and a registry on Workers cannot come to
+differ. It has no dependencies that a Worker cannot have.
+
+## Why not
+
+- **A runtime for each engine** (`godot`, `unity`): it could share the engine between games, and run
+  them natively. But each engine needs work of its own, for every version of it, and Unity's
+  player is not ours to pass on. `web` does not stand in the way of a `godot` later.
+- **A mod that runs such games** inside Rune: mods can only reach Bevy's entities and components. It
+  would also mean writing the other engine again.
+- **Another file format**, such as the zip itch.io takes: it has no name, version or runtime in it, so
+  registries and the app would have two kinds of package.
+- **A frame with `sandbox` and without `allow-same-origin`**, which needs no origin for each game: the page
+  is then of no origin at all, and browsers can refuse it storage. Games could not save.
+- **One origin and a path for each game**: they could read and overwrite each other's saves.
+- **`blob:` addresses** made by a page of ours: relative addresses do not work from them, so every
+  export would have to be rewritten.
+- **A service worker** that unpacks the rpak in the browser: it needs an origin for each game all the
+  same, and a server that has one can as well serve the files.
+
+## Steps
+
+1. `rpak_site`, and `rune run` for a project directory. Try it with an export of each engine, which
+   answers [what is not known yet](#to-be-tried).
+2. `rune pack`, and running the rpak.
+3. A page in the book for authors: export to `assets`, write `rune.toml`, pack.
+4. The app and the registry, with their own designs.
+
+Nothing should be published with `web = "1"` before the first two are done: until then the contract
+can still change.
+
+### To be tried
+
+| | If not |
+|---|---|
+| `<id>.localhost` leads to this machine in Chromium, Firefox and Safari, and is a secure context there | `127.0.0.1` with only the port to tell games apart |
+| Godot's export starts with its service worker refused, with and without threads | Serve one that does nothing |
+| Godot's `user://`, Unity's `PlayerPrefs` and GDevelop's storage are kept after a restart and an update | |
+| The exports work with the `Content-Security-Policy` | Allow what they need |
+| Unity's exports with gzip, Brotli and the fallback all start | |
+
+Known already: projects in C# cannot be exported for the web with Godot 4.
+
+## Open questions
+
+- **The name `web`**: `rune run --web` and [the web prototype](web.md) mean Rune in a browser, which is
+  `rune` in `[compat]`. `html` would be harder to confuse, but says less.
+- **Saves of rpaks from files**: whether sharing them by name alone is right, or whether to ask when
+  the file is not the one that was run before.
+- **Removing a game's saves**: they are in the user's browser, where `rune` cannot reach them.
+- **Knowing when a game is closed**: `rune run` stays until Ctrl+C. A web view would solve it.
+- **`network` by site**: a list of sites in place of `true` tells people more, but authors have to know
+  what the engine and its extensions connect to.
+
+## Sources
+
+- Godot: [Exporting for the Web](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html)
+- Unity: [Deploy a Web application](https://docs.unity3d.com/Manual/webgl-deploying.html)
+- GDevelop: [HTML5 game in a local folder](https://wiki.gdevelop.io/gdevelop5/publishing/html5_game_in_a_local_folder/)
+  (only a summary of it was read)
+- itch.io: [Uploading HTML5 games](https://itch.io/docs/creators/html5)
+- MDN: [`<iframe>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)

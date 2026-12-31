@@ -13,11 +13,13 @@
 use clap::{Args, Parser, Subcommand};
 use registry_core::scopes::is_valid_name;
 use registry_core::signin::{GitHubProvider, OidcProvider, WorkOsProvider};
-use registry_core::surreal::{Credentials, Database, SurrealAccountStore, connect};
+use registry_core::surreal::{
+    Credentials, Database, SurrealAccountStore, SurrealSiteStore, connect,
+};
 use registry_core::web::WebConfig;
 use registry_core::{
-    AccountStore, FsBlobStore, Grant, Identity, RegistryKind, ReservedNames, TokenId, User,
-    issue_token,
+    AccountStore, FsBlobStore, Grant, Identity, RegistryKind, ReservedNames, SiteStore, TokenId,
+    User, issue_token,
 };
 use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
 use std::net::SocketAddr;
@@ -383,6 +385,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             let blobs = FsBlobStore::new(storage);
             let mut registry = Registry::new(
                 SurrealAccountStore::new(db.clone()),
+                SurrealSiteStore::new(db.clone()),
                 SurrealPackageStore::new(db),
                 blobs,
             );
@@ -433,7 +436,9 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                 )
                 .into());
             }
-            let accounts = SurrealAccountStore::new(open(&db).await?);
+            let db = open(&db).await?;
+            let accounts = SurrealAccountStore::new(db.clone());
+            let site = SurrealSiteStore::new(db);
             // An account made before the name was reserved can still get tokens.
             if names.reserved_names.contains(&login)
                 && accounts.user_by_login(&login).await?.is_none()
@@ -452,7 +457,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             };
             let user = accounts.sign_in(identity, login, now).await?;
             let (_, secret) = issue_token(
-                &accounts,
+                &site,
                 &user.id,
                 name,
                 Grant::full(RegistryKind::Rmod),
@@ -470,7 +475,9 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
         Command::Token {
             command: TokenCommand::List { db, login },
         } => {
-            let accounts = SurrealAccountStore::new(open(&db).await?);
+            let db = open(&db).await?;
+            let accounts = SurrealAccountStore::new(db.clone());
+            let site = SurrealSiteStore::new(db);
             let users = match login {
                 Some(login) => vec![user_named(&accounts, &login).await?],
                 None => accounts.users().await?,
@@ -481,7 +488,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                 "ID", "LOGIN", "FOR", "CREATED", "LAST USED"
             );
             for user in users {
-                for token in accounts.tokens(&user.id).await? {
+                for token in site.tokens(&user.id).await? {
                     println!(
                         "{:<32}  {:<20}  {:<4}  {:<20}  {:<20}  {}",
                         token.id.0,
@@ -499,12 +506,11 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
         Command::Token {
             command: TokenCommand::Revoke { db, login, id },
         } => {
-            let accounts = SurrealAccountStore::new(open(&db).await?);
+            let db = open(&db).await?;
+            let accounts = SurrealAccountStore::new(db.clone());
+            let site = SurrealSiteStore::new(db);
             let user = user_named(&accounts, &login).await?;
-            if !accounts
-                .revoke_token(&user.id, &TokenId(id.clone()))
-                .await?
-            {
+            if !site.revoke_token(&user.id, &TokenId(id.clone())).await? {
                 return Err(format!("`{login}` has no token with the id `{id}`").into());
             }
             eprintln!("Revoked the token `{id}` of `{login}`.");

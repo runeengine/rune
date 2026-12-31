@@ -40,6 +40,8 @@ pub struct Scope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopeMember {
     pub user: UserId,
+    /// `None` if the account no longer exists.
+    pub login: Option<String>,
     pub role: ScopeRole,
 }
 
@@ -50,6 +52,15 @@ pub enum ScopeRole {
     Member,
     /// That, and add and remove members.
     Admin,
+}
+
+/// What an account may do in a [`Scope`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopeAccess {
+    /// The account's login. `None` if it no longer exists.
+    pub login: Option<String>,
+    /// `None` if it is not in the scope.
+    pub role: Option<ScopeRole>,
 }
 
 impl Scope {

@@ -1,7 +1,8 @@
 //! The client against a real registry server, over HTTP on a local port.
 
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, RegistryKind, issue_token,
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore,
+    RegistryKind, issue_token,
 };
 use rmod::{Checksum, Package};
 use rmod_api::{ErrorCode, Role, SearchQuery};
@@ -19,6 +20,7 @@ fn start_registry() -> (String, String) {
         runtime.block_on(async move {
             let registry = Registry::new(
                 MemoryAccountStore::new(),
+                MemorySiteStore::new(),
                 MemoryPackageStore::new(),
                 MemoryBlobStore::new(),
             );
@@ -33,7 +35,7 @@ fn start_registry() -> (String, String) {
             let user = sign_in("alice").await.unwrap();
             sign_in("bob").await.unwrap();
             let (_, secret) = issue_token(
-                &registry.accounts,
+                &registry.site,
                 &user.id,
                 "test".into(),
                 Grant::full(RegistryKind::Rmod),

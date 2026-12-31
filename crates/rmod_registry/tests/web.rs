@@ -7,17 +7,21 @@ use http_body_util::BodyExt;
 use jiff::Timestamp;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
 use registry_core::web::WebConfig;
-use registry_core::{AccountStore, Identity, MemoryAccountStore, MemoryBlobStore, UserId};
+use registry_core::{
+    AccountStore, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore, UserId,
+};
 use rmod::{Checksum, ContentHash};
 use rmod_registry::{MemoryPackageStore, PackageStore, Registry, VersionRecord, router};
 use semver::Version;
 use std::sync::Arc;
 
-type TestRegistry = Registry<MemoryAccountStore, MemoryPackageStore, MemoryBlobStore>;
+type TestRegistry =
+    Registry<MemoryAccountStore, MemorySiteStore, MemoryPackageStore, MemoryBlobStore>;
 
 async fn registry() -> (Router, Arc<TestRegistry>) {
     let registry = Arc::new(Registry::new(
         MemoryAccountStore::new(),
+        MemorySiteStore::new(),
         MemoryPackageStore::new(),
         MemoryBlobStore::new(),
     ));

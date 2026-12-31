@@ -12,7 +12,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use registry_core::signin::{GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider};
 use registry_core::web::{WebConfig, WebState, router};
 use registry_core::{
-    AccountStore, MemoryAccountStore, RegistryKind, ReservedNames, TokenSecret, authenticate,
+    AccountStore, MemoryAccountStore, MemorySiteStore, RegistryKind, ReservedNames, SiteStore,
+    TokenSecret, authenticate,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -92,15 +93,21 @@ async fn oidc_issuer(subject: &'static str) -> String {
 
 struct TestRegistry {
     accounts: MemoryAccountStore,
+    site: MemorySiteStore,
     web: WebConfig,
     reserved: ReservedNames,
 }
 
 impl WebState for TestRegistry {
     type Accounts = MemoryAccountStore;
+    type Site = MemorySiteStore;
 
     fn accounts(&self) -> &MemoryAccountStore {
         &self.accounts
+    }
+
+    fn site(&self) -> &MemorySiteStore {
+        &self.site
     }
 
     fn web(&self) -> &WebConfig {
@@ -212,6 +219,7 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert_eq!(provider.provider_id(), issuer);
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
+        site: MemorySiteStore::new(),
         web: WebConfig::new("http://registry.test", "test registry").with_provider(provider),
         reserved: ReservedNames::default(),
     });
@@ -280,8 +288,8 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let start = html.find("rmod_").unwrap();
     let secret = TokenSecret::parse(&html[start..start + 69]).unwrap();
-    let (_, token) = authenticate(
-        &registry.accounts,
+    let token = authenticate(
+        &registry.site,
         RegistryKind::Rmod,
         &secret,
         jiff::Timestamp::now(),
@@ -306,7 +314,7 @@ async fn sign_up_sign_in_and_manage_tokens() {
     )
     .await;
     assert_eq!(location(&response), "/account");
-    assert!(registry.accounts.tokens(&user.id).await.unwrap().is_empty());
+    assert!(registry.site.tokens(&user.id).await.unwrap().is_empty());
 
     // Signing in again goes straight back, with a new session.
     let response = sign_in(&app, true).await;
@@ -329,6 +337,7 @@ async fn bad_sign_ins_are_refused() {
         .unwrap();
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
+        site: MemorySiteStore::new(),
         web: WebConfig::new("http://registry.test", "test registry").with_provider(provider),
         reserved: ReservedNames::default(),
     });
@@ -515,6 +524,7 @@ async fn signing_out_ends_the_workos_session() {
     let (url, provider) = workos("client_default").await;
     let registry = Arc::new(TestRegistry {
         accounts: MemoryAccountStore::new(),
+        site: MemorySiteStore::new(),
         reserved: ReservedNames::default(),
         web: WebConfig::new("http://registry.test", "test registry").with_provider(provider),
     });

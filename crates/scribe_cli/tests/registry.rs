@@ -1,7 +1,8 @@
 //! The commands that talk to a registry, against a real server on a local port.
 
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, RegistryKind, issue_token,
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore,
+    RegistryKind, issue_token,
 };
 use rmod_registry::{MemoryPackageStore, Registry, router};
 use std::io::Write;
@@ -18,6 +19,7 @@ fn start_registry() -> (String, [String; 2]) {
         runtime.block_on(async move {
             let registry = Registry::new(
                 MemoryAccountStore::new(),
+                MemorySiteStore::new(),
                 MemoryPackageStore::new(),
                 MemoryBlobStore::new(),
             );
@@ -30,7 +32,7 @@ fn start_registry() -> (String, [String; 2]) {
                 };
                 let user = accounts.sign_in(identity, login.into(), now).await.unwrap();
                 let grant = Grant::full(RegistryKind::Rmod);
-                let issued = issue_token(accounts, &user.id, "test".into(), grant, now, None);
+                let issued = issue_token(&registry.site, &user.id, "test".into(), grant, now, None);
                 issued.await.unwrap().1.as_str().to_owned()
             };
             let tokens = [token("alice").await, token("bob").await];
