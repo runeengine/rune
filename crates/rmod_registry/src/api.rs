@@ -12,8 +12,8 @@ use axum::routing::{get, put};
 use jiff::Timestamp;
 use registry_core::web::{WebConfig, WebState};
 use registry_core::{
-    AccountStore, ApiToken, BlobKey, BlobStore, Permission, ReservedNames, Scope, ScopeRole,
-    StoreError, TokenSecret, User, UserId,
+    AccountStore, ApiToken, BlobKey, BlobStore, Permission, RegistryKind, ReservedNames, Scope,
+    ScopeRole, StoreError, TokenSecret, User, UserId,
 };
 use rmod::{Checksum, Limits, Package};
 use rmod_api::paths;
@@ -76,6 +76,10 @@ where
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rmod
     }
 
     fn reserved_names(&self) -> &ReservedNames {
@@ -237,7 +241,7 @@ async fn authenticate<A: AccountStore>(
         ApiError::new(
             StatusCode::UNAUTHORIZED,
             ErrorCode::Unauthorized,
-            "this needs a valid API token, sent as `Authorization: Bearer <token>`",
+            "this needs a valid API token of this registry, sent as `Authorization: Bearer <token>`",
         )
     };
     let secret = headers
@@ -245,7 +249,7 @@ async fn authenticate<A: AccountStore>(
         .and_then(|value| value.to_str().ok())
         .and_then(TokenSecret::from_authorization)
         .ok_or_else(unauthorized)?;
-    registry_core::authenticate(accounts, &secret, Timestamp::now())
+    registry_core::authenticate(accounts, RegistryKind::Rmod, &secret, Timestamp::now())
         .await?
         .ok_or_else(unauthorized)
 }
@@ -405,9 +409,6 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
         .map_err(|e| ApiError::invalid_package(e.to_string()))?;
     let manifest = package.manifest();
     let name = &manifest.module.name;
-    // Other runtimes know themselves how their versions are written.
-    rune_manifest::check_compat(&manifest.compat)
-        .map_err(|e| ApiError::invalid_package(format!("`{name}` {e}")))?;
     let Some(scope) = rmod::split_scope(name).0 else {
         return Err(ApiError::invalid_package(format!(
             "mods in a registry are named in a scope, as in `@{}/{name}`",

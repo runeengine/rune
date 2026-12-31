@@ -21,6 +21,6 @@ a project has to.
 use rpak_manifest::{Lockfile, Manifest};
 
 let manifest = Manifest::from_path("path/to/project/engine.toml")?;
-let versions = manifest.versions_of("engine")?;
+let versions = manifest.compat.versions("engine")?;
 let lock: Option<Lockfile> = Lockfile::from_path("path/to/project/engine.lock")?;
 ```

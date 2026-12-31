@@ -6,12 +6,12 @@ routes and pages are those of the server; what differs is where things are kept:
 
 | | `rmod_registry` | this |
 |---|---|---|
-| Database | embedded SurrealDB, or a SurrealDB server | a SurrealDB server over HTTPS, such as [SurrealDB Earth](https://surrealdb.com/docs/operate/instances/earth) |
+| Database | a SurrealDB server, or embedded SurrealDB with the feature `embedded` | a SurrealDB server over HTTPS, such as [SurrealDB Earth](https://surrealdb.com/docs/operate/instances/earth) |
 | Archives | a directory | an R2 bucket |
 
-To host a registry of your own, use the server: it needs nothing else running.
+To host a registry of your own, use the server: with the feature `embedded`, it needs nothing else running.
 
-Status: a prototype, which only runs locally.
+Status: a prototype, deployed to <https://rmod.io> to try it.
 
 ## Running locally
 
@@ -36,6 +36,8 @@ It needs Node.js, `worker-build` (`cargo install worker-build`), the Rust target
    server, though not all of them:
 
    ```sh
+   # Instead of https://rmod.io, from wrangler.toml
+   RMOD_REGISTRY_PUBLIC_URL=http://127.0.0.1:8080
    RMOD_REGISTRY_DB=https://<instance>.surrealdb.earth
    RMOD_REGISTRY_DB_USERNAME=registry
    RMOD_REGISTRY_DB_PASSWORD=...
@@ -45,6 +47,17 @@ It needs Node.js, `worker-build` (`cargo install worker-build`), the Rust target
    ```
 
 4. `npx wrangler dev`, in this directory. R2 is simulated on this machine.
+
+## Deploying
+
+By hand for now, with an API token of the account in `wrangler.toml` that may edit Workers scripts,
+and Workers routes of the zone `rmod.io`:
+
+1. Bring the schema up to date, as in step 2 above.
+2. `CLOUDFLARE_API_TOKEN=... npx wrangler deploy`, in this directory.
+3. The first time, give the Worker the settings of `.dev.vars`, except the public URL, each with
+   `npx wrangler secret put <name>`. Until it has those of the database, it answers every request
+   with 503.
 
 ## Limits
 

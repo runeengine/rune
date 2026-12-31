@@ -19,7 +19,7 @@ server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/r
 | `GET`    | `/api/v1/me`                                      | → `User`                 |
 
 - Bodies are JSON, except archives, sent and received as raw bytes.
-- The index lists every version of a mod with its dependencies, supported Rune versions,
+- The index lists every version of a mod with its dependencies, the runtimes it works with,
   archive checksum, content hash and yanked flag: what scribe needs to resolve. The archive
   checksum checks a download before it is unpacked; the content hash (of `rmod.toml` and the
   files it names) identifies the mod and is what lockfiles record. It is outside `/api/v1` so

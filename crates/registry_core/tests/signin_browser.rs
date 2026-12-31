@@ -8,7 +8,7 @@ use axum::response::Response;
 use http_body_util::BodyExt;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
 use registry_core::web::{SESSION_COOKIE, WebConfig, WebState, router};
-use registry_core::{AccountStore, Identity, MemoryAccountStore, ReservedNames};
+use registry_core::{AccountStore, Identity, MemoryAccountStore, RegistryKind, ReservedNames};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tower::ServiceExt;
@@ -106,6 +106,10 @@ impl WebState for TestRegistry {
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rmod
     }
 
     fn reserved_names(&self) -> &ReservedNames {
