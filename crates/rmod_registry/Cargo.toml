@@ -35,8 +35,9 @@ clap = { workspace = true, features = ["derive", "env"], optional = true }
 jiff.workspace = true
 maud.workspace = true
 registry_core = { workspace = true, features = ["surrealdb", "web", "workos"] }
-rmod.workspace = true
+rmod = { workspace = true, features = ["config"] }
 rmod_api.workspace = true
+rune_manifest.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true

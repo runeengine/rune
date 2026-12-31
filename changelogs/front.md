@@ -23,6 +23,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - Mods can have a scope in their name, as in `@alice/physics`. `rune.toml` calls them by an alias:
   `physics = "@alice/physics@1.2"`. `[dependencies]` in `rmod.toml` is written the same way. Earlier
   versions of `rune` cannot read either.
+- `rmod.toml` can name a JSON Schema of the mod's config, with `[config]`. `rune scribe publish`
+  checks it. A project writes the config in `config/<alias>.toml`, which `rune run` and `rune pack`
+  check by the schema, and rpaks hold. Mods do not get it yet. Earlier versions of `rune` cannot read such
+  mods.
 - `rune scribe scope create`, `list`, `add` and `remove`, for the scopes that mods in a registry are
   named in, and who publishes the mods in them.
 - A mod given by `path` can have another name in its `rmod.toml` than in `rune.toml`.

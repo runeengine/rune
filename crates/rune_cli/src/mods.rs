@@ -2,7 +2,7 @@
 //! mod list (see "Resolving mods" in `docs/design/toolchains.md`): runtimes never read
 //! `rune.lock`, so its format can change with the front alone.
 
-use rune_manifest::{LOCK_FILE_NAME, Lockfile, Manifest};
+use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
 use semver::VersionReq;
@@ -33,15 +33,15 @@ pub enum Build {
 ///
 /// [`REGISTRY_ENV`]: scribe::cli::REGISTRY_ENV
 pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModList, String> {
-    let manifest = Manifest::from_project_dir(project_dir).map_err(|e| e.to_string())?;
-    let requirement = manifest.rune().map_err(|e| e.to_string())?;
+    let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
+    let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
-        return Ok(ModList::default());
+        return list(project_dir, requirement, Vec::new());
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
         .mod_store();
-    let lock = Lockfile::from_project_dir(project_dir).map_err(|e| e.to_string())?;
+    let lock = rune_manifest::read_lockfile(project_dir).map_err(|e| e.to_string())?;
     let registry = std::env::var(scribe::cli::REGISTRY_ENV)
         .ok()
         .filter(|url| !url.trim().is_empty());
@@ -75,7 +75,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
             );
         }
         if lock.as_ref() != Some(&installed.lockfile)
-            && let Err(e) = installed.lockfile.write_to_project_dir(project_dir)
+            && let Err(e) = rune_manifest::write_lockfile(project_dir, &installed.lockfile)
         {
             eprintln!("warning: could not update {LOCK_FILE_NAME}: {e}");
         }
@@ -86,7 +86,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
     }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(requirement, resolved)
+    list(project_dir, requirement, resolved)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
@@ -123,8 +123,10 @@ fn build_mods(
     Ok(())
 }
 
-/// The mod list of `resolved`, the mods of a project with `requirement`, if all of them fit it.
+/// The mod list of `resolved`, the mods of the project in `project_dir` with `requirement`, if all
+/// of them fit it, and the project's configs fit them.
 pub fn list(
+    project_dir: &Path,
     requirement: Option<&VersionReq>,
     resolved: Vec<ResolvedMod>,
 ) -> Result<ModList, String> {
@@ -136,6 +138,7 @@ pub fn list(
         }
         .to_string());
     }
+    crate::config::check(project_dir, &resolved)?;
     let mods = resolved
         .into_iter()
         .map(|module| LaunchMod {

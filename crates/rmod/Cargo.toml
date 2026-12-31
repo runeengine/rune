@@ -15,10 +15,17 @@ name = "rmod"
 
 [dependencies]
 flate2.workspace = true
+jsonschema = { workspace = true, optional = true }
 rmod_manifest.workspace = true
 serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, optional = true }
 sha2.workspace = true
 tar.workspace = true
+
+[features]
+# Checking the schemas of configs, and configs by them, for what publishes mods and runs projects.
+# Apart, since runtimes only pass configs on.
+config = ["dep:jsonschema", "dep:serde_json"]
 
 [dev-dependencies]
 tempfile.workspace = true

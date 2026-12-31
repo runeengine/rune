@@ -217,10 +217,8 @@ fn resolves_what_rune_lock_pins() {
         resolve_project(&project, &store).unwrap()[0].version,
         Version::new(1, 1, 0)
     );
-    Lockfile::new([older.locked()])
-        .unwrap()
-        .write_to_project_dir(&project)
-        .unwrap();
+    let lock = Lockfile::new([older.locked()]).unwrap();
+    rune_manifest::write_lockfile(&project, &lock).unwrap();
     assert_eq!(
         resolve_project(&project, &store).unwrap()[0].version,
         Version::new(1, 0, 0)
@@ -319,10 +317,8 @@ fn projects_give_mods_aliases() {
     let mods = "physics = \"@alice/physics@1.2\"\nphysics2 = \"@bob/physics@>=1.2, <2\"\n\
                 my_mod = { path = \"mods/mine\" }\n";
     write_project(&project, mods);
-    Lockfile::new([locked.locked()])
-        .unwrap()
-        .write_to_project_dir(&project)
-        .unwrap();
+    let lock = Lockfile::new([locked.locked()]).unwrap();
+    rune_manifest::write_lockfile(&project, &lock).unwrap();
 
     let resolved: Vec<_> = resolve_project(&project, &store)
         .unwrap()
@@ -405,4 +401,41 @@ fn finds_mods_whose_compat_does_not_contain_the_project_requirement() {
     assert_eq!(names(Some(">=0.3")), ["old", "wide"]);
     // A project without a requirement may run with any version.
     assert_eq!(names(None), ["old", "wide"]);
+}
+
+#[test]
+fn the_schema_of_a_config_is_stored_and_has_to_be_there() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let src = write_mod(&tmp.path().join("ui"), "ui", "0.3.0", "");
+    let manifest = fs::read_to_string(src.join("rmod.toml")).unwrap();
+    let name_schema = |file: &str| {
+        let manifest = format!("{manifest}\n[config]\nschema = \"{file}\"\n");
+        fs::write(src.join("rmod.toml"), manifest).unwrap();
+    };
+    name_schema("config.schema.json");
+
+    let project = tmp.path().join("project");
+    write_project(&project, "ui = { path = \"../ui\" }\n");
+    assert_eq!(
+        unresolved_names(resolve_project(&project, &store).unwrap_err()),
+        ["ui"]
+    );
+    let error = store.add(&src, false).unwrap_err().to_string();
+    assert!(
+        error.contains("config.schema.json does not exist"),
+        "{error}"
+    );
+
+    fs::write(src.join("config.schema.json"), "{}").unwrap();
+    resolve_project(&project, &store).unwrap();
+    let stored = store.add(&src, false).unwrap();
+    let schema = fs::read_to_string(stored.dir.join("config.schema.json")).unwrap();
+    assert_eq!(schema, "{}");
+
+    // The store's own record is in the same directory.
+    name_schema(".rune-store.toml");
+    fs::write(src.join(".rune-store.toml"), "{}").unwrap();
+    let error = store.add(&src, true).unwrap_err().to_string();
+    assert!(error.contains("can be named"), "{error}");
 }

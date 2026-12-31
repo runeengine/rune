@@ -196,3 +196,77 @@ fn content_hash_does_not_depend_on_the_archive() {
     let changed = Package::new(MANIFEST.to_owned(), b"\0asm other".to_vec()).unwrap();
     assert_ne!(changed.content_hash(), package.content_hash());
 }
+
+const SCHEMA: &str = r#"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object"
+}
+"#;
+
+fn with_config() -> String {
+    format!("{MANIFEST}\n[config]\nschema = \"schemas/config.json\"\n")
+}
+
+#[test]
+fn a_config_schema_is_part_of_the_package() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("src");
+    write_mod(&dir);
+    std::fs::write(dir.join("rmod.toml"), with_config()).unwrap();
+    let err = Package::from_mod_dir(&dir).unwrap_err();
+    assert!(matches!(err, Error::MissingConfigSchema { .. }), "{err}");
+
+    std::fs::create_dir(dir.join("schemas")).unwrap();
+    std::fs::write(dir.join("schemas/config.json"), SCHEMA).unwrap();
+    let package = Package::from_mod_dir(&dir).unwrap();
+    assert_eq!(package.config_schema(), Some(SCHEMA));
+    let paths: Vec<_> = package.files().into_keys().collect();
+    assert_eq!(paths, ["bin/ui.wasm", "rmod.toml", "schemas/config.json"]);
+    assert_eq!(read(&package.to_archive()).unwrap(), package);
+
+    let out = tmp.path().join("out");
+    package.unpack(&out).unwrap();
+    assert!(!out.join("notes.txt").exists());
+    assert_eq!(Package::from_mod_dir(&out).unwrap(), package);
+
+    std::fs::write(out.join("schemas/config.json"), format!("{SCHEMA} ")).unwrap();
+    let changed = Package::from_mod_dir(&out).unwrap();
+    assert_ne!(changed.content_hash(), package.content_hash());
+}
+
+#[test]
+fn mods_without_a_config_keep_their_hash() {
+    // printf 'a' > ui.wasm, and the manifest below as rmod.toml, then:
+    // sha256sum rmod.toml ui.wasm | sort -k 2 | sha256sum
+    let manifest = "[mod]\nname = \"ui\"\nversion = \"1.0.0\"\nentry = \"ui.wasm\"\n";
+    let package = Package::new(manifest.to_owned(), b"a".to_vec()).unwrap();
+    assert_eq!(package.config_schema(), None);
+    assert_eq!(
+        package.content_hash().to_string(),
+        "3d540dbfaa251d5ba5993eb86569a8bbc781b552b10e41468b8e27462906dd6a"
+    );
+}
+
+#[test]
+fn archives_have_the_schema_exactly_if_the_manifest_names_it() {
+    let config = with_config();
+    let named = regular("rmod.toml", config.as_bytes());
+    let not_named = regular("rmod.toml", MANIFEST.as_bytes());
+    let entry = regular("bin/ui.wasm", ENTRY);
+    let schema = regular("schemas/config.json", SCHEMA.as_bytes());
+    read(&raw_archive(&[named, entry, schema])).unwrap();
+    for (files, expected) in [
+        (vec![named, entry], "missing config schema"),
+        (vec![not_named, entry, schema], "unexpected file"),
+        (
+            vec![named, entry, regular("schemas/config.json", b"\xff")],
+            "not UTF-8",
+        ),
+    ] {
+        let err = read(&raw_archive(&files)).unwrap_err().to_string();
+        assert!(err.contains(expected), "{err}");
+    }
+
+    let err = Package::new(config, ENTRY.to_vec()).unwrap_err();
+    assert!(err.to_string().contains("missing config schema"), "{err}");
+}

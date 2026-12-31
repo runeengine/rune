@@ -15,12 +15,17 @@
 - The format of `rune.toml`: `[compat]` has the runtimes a project works with, `[runtime.<name>]`
   settings for one, and `title` in `[project]` what people see. Every value in `[compat]` has to be a
   version requirement. Earlier versions ignore all three.
-- `Manifest::rune`, `Manifest::compat`, `Manifest::runtime`, `Project::title`,
-  `Project::display_name`, `check_top_level`, `invalid_name`, `rune_versions`,
-  `RUNTIME_NAME` and `Error::NotForRune`.
+- `Manifest::compat`, `Manifest::runtime`, `Project::title`,
+  `Project::display_name`, `check_top_level`, `invalid_name` and `Error::NotForRuntime`.
+- What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `RESERVED_KEYWORDS`,
+  `PROJECT_FILES`, `project_versions` and `rune_versions`.
 
 ### Changed
 
+- Breaking: the types of the manifest and lockfile are those of `runeengine_rpak_manifest`, which
+  knows no runtime. `read_manifest`, `read_lockfile` and `write_lockfile` replace
+  `Manifest::from_project_dir`, `Lockfile::from_project_dir` and `Lockfile::write_to_project_dir`.
+- The first line of `rune.lock`, a comment, no longer names scribe and `rune.toml`.
 - Breaking: names of projects are written as those of mods, and can have a scope
   (`@alice/my_game`). Others are refused.
 - Breaking: the new variant of `Error` has to be handled where it is matched exhaustively.

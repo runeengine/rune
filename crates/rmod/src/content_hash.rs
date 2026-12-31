@@ -8,7 +8,7 @@ use std::str::FromStr;
 /// SHA-256 of a mod's files, which identifies the mod in lockfiles and the store.
 ///
 /// Unlike an archive's [`Checksum`], it does not depend on how the files are archived or
-/// compressed: the same `rmod.toml` and entry give the same hash, so the archive format can
+/// compressed: the same files give the same hash, so the archive format can
 /// change and copies of a mod from different registries are recognized as the same.
 ///
 /// It is the SHA-256 of one line per file, sorted by path, each holding the file's SHA-256

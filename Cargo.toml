@@ -25,6 +25,7 @@ rmod_manifest = { package = "runeengine_rmod_manifest", version = "0.1.0", path 
 rmod_client = { package = "runeengine_rmod_client", version = "0.1.1", path = "crates/rmod_client" }
 rmod_registry = { package = "runeengine_rmod_registry", path = "crates/rmod_registry" }
 rpak = { package = "runeengine_rpak", version = "0.0.1", path = "crates/rpak" }
+rpak_manifest = { package = "runeengine_rpak_manifest", version = "0.1.0", path = "crates/rpak_manifest" }
 rune = { package = "runeengine", version = "0.0.3", path = "crates/rune" }
 rune_manifest = { package = "runeengine_manifest", version = "0.1.0", path = "crates/rune_manifest" }
 rune_toolchain = { package = "runeengine_toolchain", version = "0.1.1", path = "crates/rune_toolchain" }
@@ -55,6 +56,8 @@ brotli = "9.1.6"
 flate2 = "1.1.11"
 ignore = "0.4"
 jiff = "1.1.1"
+# The default features fetch what a schema refers to, over HTTP and from files.
+jsonschema = { version = "0.68.0", default-features = false }
 minisign = "0.11.0"
 minisign-verify = "0.3.2"
 regex = "1"

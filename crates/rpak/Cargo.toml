@@ -1,6 +1,6 @@
 [package]
 name = "runeengine_rpak"
-description = "The rpak package format for Rune projects"
+description = "The rpak package format for projects, such as games"
 version = "0.0.1"
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ name = "rpak"
 flate2.workspace = true
 ignore.workspace = true
 rmod.workspace = true
-rune_manifest.workspace = true
+rpak_manifest.workspace = true
 tar.workspace = true
 
 [dev-dependencies]

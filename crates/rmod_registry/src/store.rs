@@ -19,7 +19,7 @@ pub struct VersionRecord {
     pub manifest: Manifest,
     /// Checksum of the archive, under which it is stored.
     pub checksum: Checksum,
-    /// Content hash of `rmod.toml` and the entry, which identifies the mod.
+    /// Content hash of `rmod.toml` and the files it names, which identifies the mod.
     pub content_hash: ContentHash,
     /// Size of the archive, in bytes.
     pub size: u64,

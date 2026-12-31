@@ -117,7 +117,7 @@ pub fn install<S: ModSource>(
     connect: impl Fn(&str) -> S,
 ) -> Result<Installed, Error> {
     let registry_source = registry.map(Source::registry);
-    let rune = manifest.rune().map_err(Error::ProjectManifest)?;
+    let rune = rune_manifest::project_versions(manifest).map_err(Error::ProjectManifest)?;
     let mut locked = Vec::new();
     let mut downloaded = Vec::new();
     let mut unresolved = Vec::new();

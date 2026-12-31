@@ -1,0 +1,227 @@
+# The rpak format
+
+Status: draft. It can change without notice until Rune 0.1.0.
+
+An rpak is a packaged project, such as a game: its manifest, every mod it uses, their configs and its
+assets. This says what an rpak has to be, for whoever writes a project or a tool that makes or reads
+them. It is for any runtime. Why it is so is in the [design documents](../docs/design).
+
+The mods in it are as in [the rmod format](rmod.md), which also defines [names](rmod.md#names),
+[versions](rmod.md#versions) and [runtimes](rmod.md#runtimes). "Must", "must not", "should" and "may"
+are meant as there.
+
+- [The project directory](#the-project-directory)
+- [The manifest](#the-manifest)
+- [The lockfile](#the-lockfile)
+- [Configs](#configs)
+- [Assets](#assets)
+- [Archives](#archives)
+- [Running one](#running-one)
+- [Not settled](#not-settled)
+
+## The project directory
+
+A project is a directory with
+
+| | In a directory | In an [archive](#archives) |
+|---|---|---|
+| The [manifest](#the-manifest) | Named by the runtime | `rpak.toml` |
+| The [lockfile](#the-lockfile), optional | Named by the runtime | `rpak.lock` |
+| [Configs](#configs) of mods, optional | `config/<alias>.toml` | The same |
+| [Assets](#assets), optional | `assets/` | The same |
+| The mods | Anywhere | `mods/<alias>/` |
+| What is left out of the assets, optional | `.rpakignore` | None |
+
+Each runtime has its own names for the manifest and lockfile in a directory. For Rune they are
+`rune.toml` and `rune.lock`. In an archive they are the same for every runtime. What is in the files does
+not differ.
+
+## The manifest
+
+[TOML](https://toml.io) in UTF-8:
+
+```toml
+[project]
+name = "@alice/my_game"
+version = "0.1.0"
+title = "My Game"                        # optional
+description = "A game about enemies"     # optional
+
+[compat]                                 # optional
+rune = "0.3"
+
+[mods]                                   # optional
+enemies = "@alice/enemies@0.1"
+ui = "0.3"
+level = { path = "mods/level" }
+
+[runtime.rune]                           # optional
+```
+
+The top level is reserved for the format: a manifest must have no table or key there but these four.
+Whatever makes an archive must refuse others. A reader ignores them, and keys it does not know in
+`[project]` and in the tables of mods.
+
+### `[project]`
+
+| Key | | |
+|---|---|---|
+| `name` | Required | Which project it is, written as the [name](rmod.md#names) of a mod |
+| `version` | Required | Its [version](rmod.md#versions) |
+| `title` | Optional | What people see, in any characters |
+| `description` | Optional | Text for people |
+
+- Where a project has no `title`, its name is shown.
+- `title` and `description` come from whoever made the project. Whatever shows them must not let them be
+  read as anything but text, such as commands to a terminal.
+- A name in a scope does not prove who made the project. It must not be shown as if it did, unless a
+  registry has checked it.
+
+### `[compat]` and `[runtime.<name>]`
+
+By [the same rules](rmod.md#runtimes) as for mods.
+
+### `[mods]`
+
+The mods of the project. Each key is an alias: what the project calls the mod, in the whole of an rpak.
+It must be a [bare name](rmod.md#names). Each value says which mod it is:
+
+| Written | The mod |
+|---|---|
+| `alias = "@scope/name@<requirement>"` | `@scope/name` |
+| `name = "<requirement>"` | The one whose own name is `name`, without a scope |
+| `name = { version = "<requirement>" }` | The same |
+| `alias = { path = "<directory>" }` | The one in that directory, relative to the manifest |
+
+- With a `path` there may be a `version` too, which the mod in the directory must match.
+- The same mod must not be there twice, under two aliases.
+- Mods that others [depend on](rmod.md#dependencies) must be there as well.
+- In an archive, a `path` is where the mod was for the project's author. A reader must not use it.
+
+## The lockfile
+
+Says exactly which mods a project was resolved to, so that every machine gets the same. It is written by
+tools, in TOML:
+
+```toml
+version = 1
+
+[[mod]]
+name = "@alice/enemies"
+version = "0.1.2"
+source = "registry+https://mods.example.com"
+content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517"
+```
+
+`version` is that of the format of the file. A reader must refuse one it does not know. There is one
+`[[mod]]` for each mod, with all of these and nothing else:
+
+| Key | |
+|---|---|
+| `name` | The mod's own [name](rmod.md#names), not its alias. No two may be the same |
+| `version` | Its [version](rmod.md#versions) |
+| `source` | `registry+<base URL>`, where a `/` at the end does not matter, or `local` for one that was added to the store of a machine by hand |
+| `content_hash` | Its [content hash](rmod.md#the-content-hash) |
+
+- Mods with a `path` must not be locked by whatever writes the file: they are the project's own.
+- Where an rpak says its mods came from is only the word of whoever made it.
+
+## Configs
+
+A project configures a mod in `config/<alias>.toml`, by the alias it has in `[mods]`. The file is TOML in
+UTF-8.
+
+- There must be such a mod, and it must [take a config](rmod.md#config).
+- Nothing else may be in `config/`. In a project directory, tools must pass over what has a name that
+  starts with `.`, `Thumbs.db` and `desktop.ini`, and must not package them.
+- A config must fit the [schema](rmod.md#config-schemas) of the mod, once it is made JSON as below. A
+  file that is missing counts as an empty one.
+- They are not secret: whoever has the rpak can read them.
+
+What is checked by the schema is this JSON:
+
+| TOML | JSON |
+|---|---|
+| Table, array, string, boolean, integer | The same |
+| Float | Number. `nan` and `inf` must be refused |
+| Date, time | String, as written in TOML |
+
+Values that are missing must not be filled in from `default` in the schema.
+
+Whatever makes an archive should check configs by the schemas, and whatever gives them to mods must do so
+before. One that only reads an archive need not.
+
+## Assets
+
+The files in `assets/`, at any depth. What they may be is up to the runtime.
+
+When a project is packaged, some are left out:
+
+- Those whose names start with `.`, `Thumbs.db` and `desktop.ini`, and what is in directories called so.
+- Those that `.rpakignore`, next to the manifest, leaves out. It is written as a
+  [`.gitignore`](https://git-scm.com/docs/gitignore), with paths from the project directory, and can take
+  back what would be left out without it:
+
+```gitignore
+# What assets are made from
+*.psd
+/assets/raw/
+!/assets/.keep
+```
+
+It is only about assets. `.gitignore` itself must not be read, since assets that are built may not be in
+Git. Whatever packages a project should tell its author what was left out.
+
+## Archives
+
+An archive is a compressed tar file, by [the same rules](rmod.md#archives) for entries and paths as those
+of mods. It holds
+
+```text
+rpak.toml                      the manifest
+rpak.lock                      the lockfile, if there is one
+mods/<alias>/rmod.toml         the files of each mod
+mods/<alias>/<entry>
+mods/<alias>/<schema>          if the mod takes a config
+config/<alias>.toml            configs
+assets/...                     assets
+```
+
+and nothing else. A reader must refuse any other file.
+
+- The manifest, lockfile and configs must be as their author wrote them, comments too.
+- Every mod in `[mods]` must be there, and no other. In `mods/<alias>/` must be exactly the
+  [files of the mod](rmod.md#the-mod-directory), so running an rpak needs no registry.
+
+A reader must check that the mods are those that the manifest means:
+
+- The name of each is the one `[mods]` says, where it says one, and no two have the same.
+- The version of each matches the requirement in `[mods]`, if there is one.
+- Every mod that one [depends on](rmod.md#dependencies) is there, at a version that will do.
+- The content hash of each is the one in the lockfile, if that has the mod. This is not checked for
+  mods with a `path`.
+
+Archives come from anyone, so a reader must limit how much one may expand to. Rune's tools take at most
+1 GiB, with the headers.
+
+An archive should be called `<name>-<version>.rpak`, or `<scope>-<name>-<version>.rpak` for a name in a
+scope. Two projects can get the same file name that way: what an rpak is comes from its manifest, never
+from its file name.
+
+## Running one
+
+A runtime runs an rpak only if the project and every mod in it [work with it](rmod.md#runtimes).
+
+To run one from a directory, it is unpacked with the manifest and lockfile named as the runtime names
+them, and the mods in `mods/<alias>/`.
+
+What mods can call, and which assets can be loaded, is up to each runtime and version of it, and is not
+part of this format.
+
+## Not settled
+
+- **A version of the format.** Nothing in a manifest says which version of this it follows, and an older
+  reader ignores a table it does not know at the top level.
+- **Names of runtimes**: who makes sure that two do not take the same one.
+- **Paths that not every system can have**, such as two assets whose names differ only in case. Nothing
+  refuses them when a project is packaged, but such an rpak may not be unpacked everywhere.

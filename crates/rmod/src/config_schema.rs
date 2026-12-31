@@ -1,0 +1,506 @@
+//! The JSON Schema of a mod's config: checking it when the mod is published, and configs by it
+//! before a project runs.
+//!
+//! Published versions are never replaced, so what is let through here has to be read for good.
+//! When in doubt it is refused: to allow more later breaks nothing.
+
+use jsonschema::{Draft, PatternOptions, Validator};
+use serde_json::{Map, Value, json};
+use std::fmt;
+
+/// The only draft, so that every tool reads a schema the same way.
+const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
+
+/// Limits, since schemas come from anyone and are checked by registries.
+const MAX_SIZE: usize = 256 * 1024;
+const MAX_DEPTH: usize = 64;
+const MAX_PATTERNS: usize = 256;
+/// Most bytes a compiled pattern may take.
+const MAX_PATTERN_SIZE: usize = 1024 * 1024;
+
+/// Keywords whose value is a schema.
+const SCHEMA: [&str; 11] = [
+    "additionalProperties",
+    "contains",
+    "contentSchema",
+    "else",
+    "if",
+    "items",
+    "not",
+    "propertyNames",
+    "then",
+    "unevaluatedItems",
+    "unevaluatedProperties",
+];
+/// Keywords whose value is a list of schemas.
+const SCHEMA_LIST: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
+/// Keywords whose value has schemas by names of the author's.
+const SCHEMA_MAP: [&str; 4] = [
+    "$defs",
+    "dependentSchemas",
+    "patternProperties",
+    "properties",
+];
+
+/// Most characters of a message about a config: it may quote a whole table.
+const MAX_MESSAGE: usize = 300;
+
+/// The JSON Schema of a mod's config, which configs are checked by.
+#[derive(Debug)]
+pub struct ConfigSchema(Validator);
+
+/// What is wrong with a config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    /// The item it is about, such as `layers.water.depth` or `enemies[2]`. Empty for the config
+    /// itself, as when an item is missing at its top.
+    pub item: String,
+    pub message: String,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.item.is_empty() {
+            f.write_str(&self.message)
+        } else {
+            write!(f, "`{}`: {}", self.item, self.message)
+        }
+    }
+}
+
+impl ConfigSchema {
+    /// Reads a schema, or says why it is not
+    /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas).
+    ///
+    /// Keywords that start with one of `reserved` are refused. A runtime with keywords of its own
+    /// gives how they start, so that new ones can get a meaning without changing that of schemas
+    /// that are published.
+    pub fn parse(schema: &str, reserved: &[&str]) -> Result<Self, String> {
+        let schema = check(schema, reserved)?;
+        validator(&schema).map(Self).map_err(|e| e.to_string())
+    }
+
+    /// Checks `config`, a config as the mod would get it. Defaults of the schema are not put in.
+    pub fn validate(&self, config: &Value) -> Result<(), Vec<ConfigError>> {
+        let errors: Vec<_> = self
+            .0
+            .iter_errors(config)
+            .map(|e| ConfigError {
+                item: item(config, e.instance_path().as_str()),
+                message: shortened(&e.to_string()),
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+/// `message` on one line, of a limited length. It has text of the config and of the schema, which
+/// is not to be read as commands by a terminal.
+fn shortened(message: &str) -> String {
+    let mut chars = message.chars();
+    let mut short: String = chars.by_ref().take(MAX_MESSAGE).collect();
+    if chars.next().is_some() {
+        short += "...";
+    }
+    short.replace(char::is_control, "?")
+}
+
+/// What the JSON pointer `pointer` leads to in `config`, written as people do in TOML.
+fn item(config: &Value, pointer: &str) -> String {
+    let mut item = String::new();
+    let mut value = Some(config);
+    for part in pointer.split('/').skip(1) {
+        let part = part.replace("~1", "/").replace("~0", "~");
+        if let Some(Value::Array(items)) = value {
+            item += &format!("[{part}]");
+            value = part.parse().ok().and_then(|index: usize| items.get(index));
+            continue;
+        }
+        if !item.is_empty() {
+            item.push('.');
+        }
+        let is_bare = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        if !part.is_empty() && part.chars().all(is_bare) {
+            item += &part;
+        } else {
+            item += &format!("{part:?}");
+        }
+        value = value.and_then(|value| value.get(&part));
+    }
+    item
+}
+
+/// Checks that `schema` is one of a config, without keywords that start with one of `reserved`, and
+/// returns it, or says why it is not.
+pub fn check(schema: &str, reserved: &[&str]) -> Result<Value, String> {
+    if schema.len() > MAX_SIZE {
+        return Err(format!("it is larger than {} KiB", MAX_SIZE / 1024));
+    }
+    let schema: Value = serde_json::from_str(schema).map_err(|e| format!("not JSON: {e}"))?;
+    if depth(&schema) > MAX_DEPTH {
+        return Err(format!("it is nested deeper than {MAX_DEPTH} levels"));
+    }
+    let Value::Object(top) = &schema else {
+        return Err("it must be an object".to_owned());
+    };
+    if top.get("$schema").and_then(Value::as_str) != Some(DRAFT) {
+        return Err(format!("it must have `\"$schema\": \"{DRAFT}\"`"));
+    }
+    if top.get("type").and_then(Value::as_str) != Some("object") {
+        return Err("it must have `\"type\": \"object\"` at the top, as a TOML file is one".into());
+    }
+    jsonschema::draft202012::meta::validate(&schema)
+        .map_err(|e| format!("{e}{}", at(e.instance_path().as_str())))?;
+
+    let mut walk = Walk {
+        reserved,
+        patterns: 0,
+        definitions: Vec::new(),
+    };
+    walk.schema(&schema, "")?;
+    if walk.patterns > MAX_PATTERNS {
+        return Err(format!("it has more than {MAX_PATTERNS} patterns"));
+    }
+    check_all(top, &walk.definitions)?;
+    Ok(schema)
+}
+
+/// Builds a validator of all of the schema, which finds what the meta-schema does not say: references that lead
+/// nowhere, and patterns that are not regular expressions.
+fn check_all(top: &Map<String, Value>, definitions: &[String]) -> Result<(), String> {
+    // Definitions that nothing refers to are not looked at, so refer to all of them.
+    let mut schema = top.clone();
+    if !definitions.is_empty() {
+        let all_of = schema.entry("allOf").or_insert_with(|| json!([]));
+        let all_of = all_of.as_array_mut().expect("the meta-schema says so");
+        all_of.extend(
+            definitions
+                .iter()
+                .map(|pointer| json!({ "$ref": format!("#{}", fragment(pointer)) })),
+        );
+    }
+    validator(&Value::Object(schema)).map(|_| ()).map_err(|e| {
+        let path = e.instance_path().as_str();
+        if path.ends_with("/pattern") || path.contains("/patternProperties") {
+            format!(
+                "{e}{}: patterns must be regular expressions without look-around or \
+                     backreferences, and not too large",
+                at(path)
+            )
+        } else {
+            format!("{e}{}", at(path))
+        }
+    })
+}
+
+fn validator(schema: &Value) -> Result<Validator, jsonschema::ValidationError<'static>> {
+    // An engine whose time is linear in the text, whatever the pattern. It has no look-around and
+    // no backreferences.
+    let patterns = PatternOptions::regex().size_limit(MAX_PATTERN_SIZE);
+    jsonschema::options()
+        .with_draft(Draft::Draft202012)
+        .with_pattern_options(patterns)
+        .build(schema)
+}
+
+/// Where in the schema an error is, to put after it. `pointer` is a JSON pointer.
+fn at(pointer: &str) -> String {
+    if pointer.is_empty() {
+        String::new()
+    } else {
+        format!(", at `{pointer}`")
+    }
+}
+
+/// `pointer` with everything escaped that a URI fragment cannot have.
+fn fragment(pointer: &str) -> String {
+    let mut fragment = String::new();
+    for byte in pointer.bytes() {
+        match byte {
+            b'/' | b'~' | b'-' | b'_' | b'.' => fragment.push(byte.into()),
+            _ if byte.is_ascii_alphanumeric() => fragment.push(byte.into()),
+            _ => fragment += &format!("%{byte:02X}"),
+        }
+    }
+    fragment
+}
+
+/// How many levels of lists and objects `value` has. The parser allows 128 at most.
+fn depth(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
+        Value::Object(fields) => 1 + fields.values().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// Goes through every schema in a schema, but not through values, such as those of `default`,
+/// which may have fields called as keywords are.
+struct Walk<'a> {
+    /// What keywords cannot start with.
+    reserved: &'a [&'a str],
+    patterns: usize,
+    /// JSON pointers to the schemas in `$defs`.
+    definitions: Vec<String>,
+}
+
+impl Walk<'_> {
+    /// Checks `schema`, which is at the JSON pointer `path` and fits the meta-schema.
+    fn schema(&mut self, schema: &Value, path: &str) -> Result<(), String> {
+        // Otherwise it is `true` or `false`.
+        let Value::Object(schema) = schema else {
+            return Ok(());
+        };
+        for (keyword, value) in schema {
+            let here = format!("{path}/{}", escape(keyword));
+            match keyword.as_str() {
+                "$ref" | "$dynamicRef" if !value.as_str().is_some_and(|r| r.starts_with('#')) => {
+                    return Err(format!(
+                        "{value} is not in the file: `{keyword}` must start with `#`{}",
+                        at(&here)
+                    ));
+                }
+                // They would change what `#` means below them, or the draft.
+                "$id" | "$schema" if !path.is_empty() => {
+                    return Err(format!("`{keyword}` can only be at the top{}", at(&here)));
+                }
+                "pattern" => self.patterns += 1,
+                // Of older drafts, which the validator does not read.
+                "definitions" | "dependencies" | "$recursiveRef" | "$recursiveAnchor" => {
+                    return Err(format!(
+                        "`{keyword}` is of an older draft of JSON Schema{}",
+                        at(&here)
+                    ));
+                }
+                _ if let Some(start) = self.reserved.iter().find(|r| keyword.starts_with(**r)) => {
+                    return Err(format!(
+                        "there is no keyword `{keyword}`; those that start with `{start}` are \
+                         reserved{}",
+                        at(&here)
+                    ));
+                }
+                name if SCHEMA.contains(&name) => self.schema(value, &here)?,
+                name if SCHEMA_LIST.contains(&name) => {
+                    for (index, item) in value.as_array().into_iter().flatten().enumerate() {
+                        self.schema(item, &format!("{here}/{index}"))?;
+                    }
+                }
+                name if SCHEMA_MAP.contains(&name) => {
+                    for (key, item) in value.as_object().into_iter().flatten() {
+                        let here = format!("{here}/{}", escape(key));
+                        self.schema(item, &here)?;
+                        match name {
+                            "$defs" => self.definitions.push(here),
+                            "patternProperties" => self.patterns += 1,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `name` as a part of a JSON pointer.
+fn escape(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RESERVED: &[&str] = &["x-other-", "x-engine-"];
+
+    /// A schema with `extra` besides what every one needs.
+    fn schema(extra: &Value) -> String {
+        let mut schema = json!({ "$schema": DRAFT, "type": "object" });
+        let fields = extra.as_object().unwrap().clone();
+        schema.as_object_mut().unwrap().extend(fields);
+        schema.to_string()
+    }
+
+    #[test]
+    fn accepts_what_a_config_needs() {
+        for extra in [
+            json!({}),
+            json!({
+                "$id": "https://example.com/config.json",
+                "title": "Spinner",
+                "additionalProperties": false,
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string", "pattern": "^\\w+$" },
+                    "speed": { "type": "number", "minimum": 0, "default": 1.2 },
+                    "layers": {
+                        "type": "object",
+                        "additionalProperties": { "$ref": "#/$defs/a%20layer~1%25" }
+                    }
+                },
+                "$defs": { "a layer/%": { "type": "object" } }
+            }),
+            // Names and values that look like keywords.
+            json!({
+                "properties": { "$ref": { "type": "string" }, "x-engine-a": true, "$id": true },
+                "default": { "$ref": "https://example.com", "pattern": "(" }
+            }),
+            // Schemas that hold themselves.
+            json!({
+                "properties": { "child": { "$ref": "#" } },
+                "allOf": [{ "$ref": "#/$defs/a" }],
+                "$defs": { "a": { "$ref": "#/$defs/b" }, "b": { "$ref": "#/$defs/a" } }
+            }),
+        ] {
+            assert!(
+                check(&schema(&extra), RESERVED).is_ok(),
+                "{extra}: {:?}",
+                check(&schema(&extra), RESERVED)
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_schema_of_a_config() {
+        let draft_7 = "http://json-schema.org/draft-07/schema#";
+        for (text, expected) in [
+            ("{".to_owned(), "not JSON"),
+            ("[]".to_owned(), "must be an object"),
+            ("true".to_owned(), "must be an object"),
+            (r#"{ "type": "object" }"#.to_owned(), "$schema"),
+            (schema(&json!({ "$schema": draft_7 })), "$schema"),
+            (
+                schema(&json!({ "type": "string" })),
+                "`\"type\": \"object\"`",
+            ),
+            (schema(&json!({ "required": "text" })), "/required"),
+            (
+                schema(&json!({ "properties": { "a": { "type": "strin" } } })),
+                "/properties/a/type",
+            ),
+        ] {
+            let error = check(&text, RESERVED).unwrap_err();
+            assert!(error.contains(expected), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn refuses_what_is_wrong_wherever_it_is() {
+        for (wrong, expected) in [
+            (
+                json!({ "$ref": "https://example.com/a.json" }),
+                "not in the file",
+            ),
+            (json!({ "$ref": "file:///etc/passwd" }), "not in the file"),
+            (json!({ "$ref": "other.json" }), "not in the file"),
+            (json!({ "$ref": DRAFT }), "not in the file"),
+            (json!({ "$dynamicRef": "other.json#a" }), "not in the file"),
+            (json!({ "$ref": "#/$defs/missing" }), "missing"),
+            (json!({ "$id": "a.json" }), "only be at the top"),
+            (json!({ "$schema": DRAFT }), "only be at the top"),
+            (json!({ "definitions": {} }), "older draft"),
+            (json!({ "x-engine-asset": "image" }), "reserved"),
+            (json!({ "pattern": "(" }), "regular expressions"),
+            (json!({ "pattern": "(?=a)" }), "look-around"),
+            (json!({ "pattern": "((a{999}){999}){999}" }), "too large"),
+            (
+                json!({ "patternProperties": { "(": true } }),
+                "regular expressions",
+            ),
+        ] {
+            for extra in [
+                json!({ "properties": { "a": wrong } }),
+                json!({ "additionalProperties": { "items": wrong } }),
+                json!({ "anyOf": [true, { "not": wrong }] }),
+                // Nothing refers to these.
+                json!({ "$defs": { "a/ %": wrong } }),
+                json!({ "$defs": { "a": { "$defs": { "b": { "if": wrong } } } } }),
+            ] {
+                let error = check(&schema(&extra), RESERVED).unwrap_err();
+                assert!(error.contains(expected), "{extra}: {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_keywords_given_are_reserved() {
+        let schema = schema(&json!({ "x-engine-asset": "image" }));
+        assert!(check(&schema, &[]).is_ok());
+        assert!(check(&schema, &["x-other-"]).is_ok());
+        check(&schema, RESERVED).unwrap_err();
+    }
+
+    #[test]
+    fn a_reference_cannot_reach_out_through_an_unknown_keyword() {
+        let hidden = json!({ "a": { "$ref": "https://example.com/a.json" }, "$ref": "#/a" });
+        check(&schema(&hidden), RESERVED).unwrap_err();
+    }
+
+    #[test]
+    fn schemas_are_limited() {
+        let mut deep = json!({});
+        for _ in 0..MAX_DEPTH {
+            deep = json!({ "not": deep });
+        }
+        let patterns: Vec<_> = (0..=MAX_PATTERNS)
+            .map(|i| json!({ "pattern": format!("a{i}") }))
+            .collect();
+        for (extra, expected) in [
+            (
+                json!({ "description": "a".repeat(MAX_SIZE) }),
+                "larger than",
+            ),
+            (deep, "deeper than"),
+            (json!({ "anyOf": patterns }), "patterns"),
+        ] {
+            let error = check(&schema(&extra), RESERVED).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn configs_are_checked() {
+        let schema = schema(&json!({
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+                "text": { "type": "string" },
+                "speed": { "type": "number", "minimum": 0, "default": 1.2 },
+                "layers": { "additionalProperties": { "$ref": "#/$defs/layer" } }
+            },
+            // Not what the config itself has to be.
+            "$defs": { "layer": { "type": "array", "items": { "required": ["depth"] } } }
+        }));
+        let schema = ConfigSchema::parse(&schema, RESERVED).unwrap();
+        for config in [
+            json!({ "text": "a" }),
+            json!({ "text": "a", "speed": 2, "layers": { "sea": [{ "depth": 1 }] } }),
+        ] {
+            assert_eq!(schema.validate(&config), Ok(()), "{config}");
+        }
+
+        let errors = |config: Value| -> Vec<String> {
+            let errors = schema.validate(&config).unwrap_err();
+            errors.iter().map(ToString::to_string).collect()
+        };
+        assert_eq!(errors(json!({})), ["\"text\" is a required property"]);
+        let both = errors(json!({ "text": 1, "speed": "fast" }));
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both.contains(&"`speed`: \"fast\" is not of type \"number\"".to_owned()));
+        let nested = errors(json!({ "text": "a", "layers": { "a b": [{ "depth": 1 }, {}] } }));
+        assert_eq!(
+            nested,
+            ["`layers.\"a b\"[1]`: \"depth\" is a required property"]
+        );
+        let unknown = errors(json!({ "text": "a", "sped\u{1b}": 1 }));
+        assert!(unknown[0].contains("sped"), "{unknown:?}");
+        assert!(!unknown[0].contains(char::is_control), "{unknown:?}");
+        let long = errors(json!({ "text": "a", "speed": "a".repeat(1000) }));
+        assert!(long[0].len() < 400, "{long:?}");
+    }
+}

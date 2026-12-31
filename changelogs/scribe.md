@@ -17,12 +17,14 @@
 - `ResolvedMod::alias`, what the project calls the mod.
 - The commands `scope create`, `scope list`, `scope add` and `scope remove`, as
   `cli::ScopeCommand`, and `Error::NoScope`.
+- Mods that take a config: their schema is stored, and `publish` checks it.
+  `ResolvedMod::config_schema` has its path.
 
 ### Changed
 
 - Breaking: the new variants of `cli::ScribeCommand` and `Error` have to be handled where they
   are matched exhaustively.
-- Breaking: `ResolvedMod` has a new field, `alias`. `ResolvedMod::name` is the mod's own name, which
+- Breaking: `ResolvedMod` has new fields, `alias` and `config_schema`. `ResolvedMod::name` is the mod's own name, which
   can have a scope: `alias` is what can name it in the runtime.
 - Breaking: `ResolvedMod::compat`, `StoredMod::compat` and `Incompatible::compat`, with every runtime
   a mod works with, replace `ResolvedMod::rune_compat`, `StoredMod::rune_compat` and the requirement

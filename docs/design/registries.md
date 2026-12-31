@@ -147,7 +147,7 @@ registry can do so without its source or running it:
 - **What it asks of the game**: its imports. Which of them reach outside the game, such as files or
   the network, is worth showing before a mod is installed.
 - **What it offers**: its exports, with their documentation where the component still has it.
-- **Its README**, which archives cannot hold yet: they are only `rmod.toml` and the entry. The
+- **Its README**, which archives cannot hold yet: they are only `rmod.toml` and the files it names. The
   content hash covers the files of an archive, so whether a README is one of them, and changes the
   hash, has to be settled first.
 
@@ -202,8 +202,8 @@ one may turn them off.
 
 - **The rpak registry**: tokens from CI, provenance, archiving and limits are not about mods, and
   would go in `registry_core` for both.
-- Accounts and scopes of the official rmod and rpak registries are to be shared: see
-  [One set of accounts](shared-accounts.md).
+- Accounts and scopes of the official registries are to move to an accounts server that they share:
+  see [One set of accounts](shared-accounts.md).
 
 ## Sources
 

@@ -28,6 +28,8 @@ pub struct ResolvedMod {
     pub dir: PathBuf,
     /// Absolute path of the wasm component to load.
     pub entry: PathBuf,
+    /// Absolute path of the JSON Schema of the mod's config, if it takes one.
+    pub config_schema: Option<PathBuf>,
     /// For a store mod, what pins it: its source and content hash.
     pub locked: Option<LockedMod>,
     /// The runtimes the mod works with, from its `rmod.toml`.
@@ -51,8 +53,8 @@ impl fmt::Display for Unresolved {
 /// Reads `rune.toml` and, if there is one, `rune.lock` in `project_dir`, and resolves the
 /// mods they declare.
 pub fn resolve_project(project_dir: &Path, store: &ModStore) -> Result<Vec<ResolvedMod>, Error> {
-    let manifest = Manifest::from_project_dir(project_dir).map_err(Error::ProjectManifest)?;
-    let lock = Lockfile::from_project_dir(project_dir).map_err(Error::Lockfile)?;
+    let manifest = rune_manifest::read_manifest(project_dir).map_err(Error::ProjectManifest)?;
+    let lock = rune_manifest::read_lockfile(project_dir).map_err(Error::Lockfile)?;
     resolve(&manifest, project_dir, store, lock.as_ref())
 }
 
@@ -75,7 +77,7 @@ pub fn resolve(
         source,
     })?;
 
-    let rune = manifest.rune().map_err(Error::ProjectManifest)?;
+    let rune = rune_manifest::project_versions(manifest).map_err(Error::ProjectManifest)?;
     let mut resolved = Vec::new();
     let mut manifests = Vec::new();
     let mut unresolved = Vec::new();
@@ -255,6 +257,13 @@ fn resolve_dir(
     if !entry.is_file() {
         return Err(format!("entry {} does not exist", entry.display()));
     }
+    let config_schema = mod_manifest
+        .config
+        .as_ref()
+        .map(|config| dir.join(&config.schema));
+    if let Some(schema) = config_schema.as_ref().filter(|schema| !schema.is_file()) {
+        return Err(format!("config schema {} does not exist", schema.display()));
+    }
 
     let module = ResolvedMod {
         alias: alias.to_owned(),
@@ -263,6 +272,7 @@ fn resolve_dir(
         origin,
         dir,
         entry,
+        config_schema,
         locked,
         compat: mod_manifest.compat.clone(),
     };

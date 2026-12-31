@@ -1,6 +1,7 @@
 # rmod (`runeengine_rmod`)
 
-The rmod package format.
+The rmod package format, as
+[specified in `spec/rmod.md`](https://github.com/runeengine/rune/blob/main/spec/rmod.md).
 
 An rmod is a packaged mod: a WebAssembly component and its manifest. It is published to the rmod
 registry and declared as a dependency in a project's manifest, where [scribe](https://github.com/runeengine/rune/tree/main/crates/scribe) resolves it.
@@ -11,39 +12,22 @@ This crate owns the package format: building and unpacking archives. The mod man
 manifests without the packaging dependencies. Like [`rpak`](https://github.com/runeengine/rune/tree/main/crates/rpak), this crate must stay
 free of server, network and UI dependencies.
 
-## Archives
+It also knows no runtime: what is a runtime's own, such as its name, is given by whoever uses this
+crate. For Rune, that is in [`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest).
 
-An rmod archive (`<name>-<version>.rmod`) is a gzip-compressed tar holding exactly two
-regular files, at the paths they have in a mod directory: `rmod.toml` and the entry component
-it names. Other files in a mod directory are not packaged. A version that `rmod.toml` takes from
-one of them (`version = { from = "Cargo.toml" }`) is replaced by the version itself.
+## What it does
 
-- Archives are built deterministically (sorted entries, no timestamps, owners or OS marker),
-  so packing the same mod twice with the same build of this crate gives the same bytes.
-  Another compressor may give other bytes for the same files.
-- A mod is identified by its content hash (`ContentHash`): the SHA-256 of its files, not of
-  an archive, so it stays the same if archives are built otherwise or the archive format
-  changes, and copies from different registries are recognized as the same mod. Lockfiles
-  and the store record it; clients check it after unpacking.
-- An archive's own SHA-256 (`Checksum`) is listed by the registry index so that clients can
-  check a download before unpacking it.
-- Both are 64 lowercase hex digits.
-- Reading an archive accepts only `rmod.toml` and its entry, as regular files with relative
-  paths, and caps how much it may expand to (`Limits`), since archives come from anyone.
-
-### Content hash
-
-The content hash is the SHA-256 of one line per file (`rmod.toml` and the entry), sorted by
-path, each `<sha256 of the file>  <path>` (two spaces, components joined with `/`) ending in a
-line feed: the output of `sha256sum` sorted by path. In a mod directory whose entry is
-`ui.wasm`:
-
-```sh
-sha256sum rmod.toml ui.wasm | sort -k 2 | sha256sum
-```
-
-(Where `sha256sum` writes ` *` instead of two spaces, as on Windows, the lines differ.) Entry
-paths cannot hold control characters, so every listing is unambiguous.
+- **Packages** (`Package`) are read from mod directories and [archives](https://github.com/runeengine/rune/blob/main/spec/rmod.md#archives), and written
+  as both. They are built deterministically, so packing the same mod twice with the same build of this
+  crate gives the same bytes. Reading an archive caps how much it may expand to (`Limits`).
+- **Content hashes** (`ContentHash`) [identify a mod](https://github.com/runeengine/rune/blob/main/spec/rmod.md#the-content-hash), whatever archive it is
+  in. Lockfiles and the store record them; clients check them after unpacking.
+- **Checksums** (`Checksum`) are the SHA-256 of an archive. The registry index lists them, so that clients
+  can check a download before unpacking it.
+- **Schemas of configs** are checked with the feature `config`: `Package::check_config_schema` says
+  whether a mod has [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas), and `ConfigSchema` checks configs
+  by one. Both are given what the keywords start with that a runtime has reserved. Reading a package does
+  not check its schema, so that runtimes need no JSON Schema.
 
 ```rust
 use rmod::{Checksum, Limits, Package};
@@ -62,4 +46,5 @@ package.unpack("store/physics/1.2.0")?;
 
 - Implemented: reading packages from mod directories and archives, writing both, archive
   checksums and content hashes.
-- Not yet: packaging files other than the entry (such as assets).
+- Implemented: checking the schemas of configs, and configs by them. Nothing gives a mod its config yet.
+- Not yet: packaging other files (such as assets).

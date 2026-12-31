@@ -1,10 +1,11 @@
 //! Building and reading rpak archives.
 
+use crate::configs::{self, CONFIG_DIR, config_path, read_configs};
 use crate::ignore_file::read_assets;
 use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
-use rune_manifest::{LOCK_FILE_NAME, Lockfile, MANIFEST_FILE_NAME, Manifest};
+use rpak_manifest::{Lockfile, Manifest, ProjectFiles};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -14,17 +15,17 @@ use std::path::{Component, Path};
 pub const ARCHIVE_EXTENSION: &str = "rpak";
 
 /// Directory of an archive that holds the bundled mods, each in a directory named by
-/// the alias `rune.toml` gives it.
+/// the alias the manifest gives it.
 pub const MODS_DIR: &str = "mods";
 
 /// Directory of an archive that holds the project's assets, as in a project directory.
 pub const ASSETS_DIR: &str = "assets";
 
-/// The project's manifest in an archive: its `rune.toml`, under a name that is the same whatever
+/// The project's manifest in an archive, under a name that is the same whatever
 /// runtime the rpak is for.
 pub const MANIFEST_NAME: &str = "rpak.toml";
 
-/// The project's lockfile in an archive: its `rune.lock`.
+/// The project's lockfile in an archive.
 pub const LOCK_NAME: &str = "rpak.lock";
 
 /// Limits applied when reading an archive, which may come from anyone.
@@ -51,12 +52,14 @@ pub struct Package {
     lock_toml: Option<String>,
     /// The bundled mods, by their aliases: exactly those the manifest declares.
     mods: BTreeMap<String, rmod::Package>,
+    /// The configs of mods, in TOML, by the aliases of the mods.
+    configs: BTreeMap<String, String>,
     /// The assets, by path inside [`ASSETS_DIR`].
     assets: BTreeMap<String, Vec<u8>>,
 }
 
 impl Package {
-    /// Builds a package from the contents of `rune.toml` and `rune.lock`, the project's
+    /// Builds a package from the contents of the manifest and lockfile, the project's
     /// resolved mods by their aliases, and its assets by path inside the assets directory.
     pub fn new(
         manifest_toml: String,
@@ -90,16 +93,30 @@ impl Package {
             lock,
             lock_toml,
             mods: by_alias,
+            configs: BTreeMap::new(),
             assets,
         })
     }
 
-    /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
-    /// assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
-    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of `rune.toml` may only
+    /// The package with `configs`, the contents of the files the project configures its mods with,
+    /// by the aliases of the mods. All of them have to take a config; whether the files fit the
+    /// schemas is not checked.
+    pub fn with_configs(mut self, configs: BTreeMap<String, String>) -> Result<Self, Error> {
+        let takes_config = takes_config(&self.mods);
+        for alias in configs.keys() {
+            configs::check_alias(alias, takes_config.get(alias.as_str()).copied())?;
+        }
+        self.configs = configs;
+        Ok(self)
+    }
+
+    /// Builds a package from the project directory `dir`: its manifest and lockfile, called as `names` says,
+    /// configs and assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
+    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of the manifest may only
     /// have what the format does.
     pub fn from_project_dir(
         dir: impl AsRef<Path>,
+        names: ProjectFiles<'_>,
         mods: impl IntoIterator<Item = (String, rmod::Package)>,
     ) -> Result<(Self, Vec<Excluded>), Error> {
         let dir = dir.as_ref();
@@ -107,14 +124,16 @@ impl Package {
             let path = dir.join(name);
             std::fs::read_to_string(&path).map_err(|source| Error::Io { path, source })
         };
-        let manifest_toml = read(MANIFEST_FILE_NAME)?;
-        rune_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
-        let lock_toml = match read(LOCK_FILE_NAME) {
+        let manifest_toml = read(names.manifest)?;
+        rpak_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
+        let lock_toml = match read(names.lock) {
             Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
             lock => Some(lock?),
         };
         let (assets, excluded) = read_assets(dir)?;
         let package = Self::new(manifest_toml, lock_toml, mods, assets)?;
+        let configs = read_configs(dir, &takes_config(&package.mods))?;
+        let package = package.with_configs(configs)?;
         Ok((package, excluded))
     }
 
@@ -133,11 +152,16 @@ impl Package {
             .transpose()?;
 
         let mut assets = BTreeMap::new();
+        let mut configs = BTreeMap::new();
         let mut mod_files: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
         for (path, data) in files {
             match path.split_once('/') {
                 Some((ASSETS_DIR, inner)) => {
                     assets.insert(inner.to_owned(), data);
+                }
+                Some((CONFIG_DIR, inner)) => {
+                    let data = utf8(&path, data)?;
+                    configs.insert(configs::alias(inner)?.to_owned(), data);
                 }
                 Some((MODS_DIR, inner)) if inner.contains('/') => {
                     let (name, inner) = inner.split_once('/').expect("it holds a `/`");
@@ -151,9 +175,15 @@ impl Package {
         }
         let mods = mod_files
             .into_iter()
-            .map(|(alias, files)| read_mod(&alias, files).map(|module| (alias, module)))
+            .map(|(alias, files)| match rmod::Package::from_files(files) {
+                Ok(module) => Ok((alias, module)),
+                Err(source) => Err(Error::Mod {
+                    name: alias,
+                    source,
+                }),
+            })
             .collect::<Result<Vec<_>, _>>()?;
-        Self::new(manifest_toml, lock_toml, mods, assets)
+        Self::new(manifest_toml, lock_toml, mods, assets)?.with_configs(configs)
     }
 
     /// Builds the package's archive.
@@ -189,11 +219,12 @@ impl Package {
             files.insert(LOCK_NAME.to_owned(), lock.as_bytes());
         }
         for (name, module) in &self.mods {
-            files.insert(
-                format!("{MODS_DIR}/{name}/{}", rmod::MANIFEST_FILE_NAME),
-                module.manifest_toml().as_bytes(),
-            );
-            files.insert(Self::entry_path(name, module), module.entry());
+            for (path, data) in module.files() {
+                files.insert(format!("{MODS_DIR}/{name}/{path}"), data);
+            }
+        }
+        for (alias, config) in &self.configs {
+            files.insert(config_path(alias), config.as_bytes());
         }
         for (path, data) in &self.assets {
             files.insert(format!("{ASSETS_DIR}/{path}"), data);
@@ -202,9 +233,9 @@ impl Package {
     }
 
     /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
-    /// out as in an archive, but with the manifest and lockfile named `rune.toml` and `rune.lock`: a
+    /// out as in an archive, but with the manifest and lockfile named as `names` says: a
     /// project directory with its mods in [`MODS_DIR`]. An [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
-    pub fn unpack(&self, dir: impl AsRef<Path>) -> Result<(), Error> {
+    pub fn unpack(&self, dir: impl AsRef<Path>, names: ProjectFiles<'_>) -> Result<(), Error> {
         let dir = dir.as_ref();
         let error = |path: &Path, source| Error::Io {
             path: path.to_owned(),
@@ -216,8 +247,8 @@ impl Package {
         std::fs::create_dir(dir).map_err(|e| error(dir, e))?;
         for (path, data) in self.files() {
             let path = dir.join(match path.as_str() {
-                MANIFEST_NAME => MANIFEST_FILE_NAME,
-                LOCK_NAME => LOCK_FILE_NAME,
+                MANIFEST_NAME => names.manifest,
+                LOCK_NAME => names.lock,
                 path => path,
             });
             let parent = path.parent().expect("it is inside `dir`");
@@ -252,12 +283,24 @@ impl Package {
             .map(|(alias, module)| (alias.as_str(), module))
     }
 
+    /// The configs the project gives its mods, in TOML, by the aliases of the mods.
+    pub fn configs(&self) -> &BTreeMap<String, String> {
+        &self.configs
+    }
+
     /// Path in the archive of the entry component of `module`, which a package has under `alias`.
     pub fn entry_path(alias: &str, module: &rmod::Package) -> String {
         let info = &module.manifest().module;
         let entry = archive_path(&info.entry).expect("rmod.toml checks that its entry is inside");
         format!("{MODS_DIR}/{alias}/{entry}")
     }
+}
+
+/// The aliases of `mods`, and whether each takes a config.
+fn takes_config(mods: &BTreeMap<String, rmod::Package>) -> BTreeMap<&str, bool> {
+    mods.iter()
+        .map(|(alias, module)| (alias.as_str(), module.config_schema().is_some()))
+        .collect()
 }
 
 /// Checks that `mods` are exactly those `manifest` declares, at versions that fit it, `lock`
@@ -324,34 +367,6 @@ fn check_mods(
         }
     }
     Ok(())
-}
-
-/// The mod in the directory `name` of an archive, from its `files`.
-fn read_mod(name: &str, mut files: BTreeMap<String, Vec<u8>>) -> Result<rmod::Package, Error> {
-    let missing = |path: &str| Error::InvalidArchive(format!("mod `{name}` has no `{path}`"));
-    let manifest_name = rmod::MANIFEST_FILE_NAME;
-    let toml = files
-        .remove(manifest_name)
-        .ok_or_else(|| missing(manifest_name))?;
-    let toml = utf8(&format!("{MODS_DIR}/{name}/{manifest_name}"), toml)?;
-    let mod_error = |source| Error::Mod {
-        name: name.to_owned(),
-        source,
-    };
-    let manifest: rmod::Manifest = toml
-        .parse()
-        .map_err(|e| mod_error(rmod::Error::Manifest(e)))?;
-    let entry_path =
-        archive_path(&manifest.module.entry).expect("rmod.toml checks that its entry is inside");
-    let entry = files
-        .remove(&entry_path)
-        .ok_or_else(|| missing(&entry_path))?;
-    if let Some(path) = files.keys().next() {
-        return Err(Error::InvalidArchive(format!(
-            "unexpected file `{MODS_DIR}/{name}/{path}`"
-        )));
-    }
-    rmod::Package::new(toml, entry).map_err(mod_error)
 }
 
 fn utf8(path: &str, data: Vec<u8>) -> Result<String, Error> {

@@ -1,21 +1,24 @@
 //! The rpak package format.
 //!
-//! An rpak is a packaged Rune project (a game or an application) that can be published to
-//! the rpak registry, downloaded and run by the rpak app. It bundles the project's
-//! `rune.toml` and `rune.lock`, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets and
-//! every mod it declares, so that running it needs neither a registry nor a mod store.
+//! An rpak is a packaged project (a game or an application) of a runtime, such as Rune, that can
+//! be published to the rpak registry, downloaded and run by the rpak app. It bundles the project's
+//! manifest and lockfile, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets, every mod
+//! it declares and the configs it gives them, so that running it needs neither a registry nor a
+//! mod store.
 //!
-//! A [`Package`] is held in memory: this crate is also used where there is no file system,
-//! such as in a browser. Only
-//! [`Package::from_project_dir`] and [`Package::unpack`] use files. The format is a draft and
-//! will change.
+//! A [`Package`] is held in memory: this crate is also used where there is no file system, such as
+//! in a browser. Only [`Package::from_project_dir`], [`read_configs`] and [`Package::unpack`] use
+//! files. The format is a draft and will change.
 
+mod configs;
 mod ignore_file;
 mod package;
 
+pub use configs::{CONFIG_DIR, config_path, read_configs};
 pub use package::{
     ARCHIVE_EXTENSION, ASSETS_DIR, LOCK_NAME, Limits, MANIFEST_NAME, MODS_DIR, Package,
 };
+pub use rpak_manifest::ProjectFiles;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -43,13 +46,15 @@ pub enum Error {
     /// The project's `.rpakignore` is invalid.
     Ignore(String),
     /// The package's manifest is invalid.
-    Manifest(rune_manifest::Error),
+    Manifest(rpak_manifest::Error),
     /// The package's lockfile is invalid.
-    Lockfile(rune_manifest::LockError),
+    Lockfile(rpak_manifest::LockError),
     /// A bundled mod is invalid.
     Mod { name: String, source: rmod::Error },
     /// The bundled mods are not those the project declares.
     Mods(String),
+    /// There is a config for something that is not a mod taking one.
+    Config(String),
     /// An archive is malformed or holds files that do not belong in one.
     InvalidArchive(String),
     /// An archive expands to more than the allowed size.
@@ -64,7 +69,7 @@ impl fmt::Display for Error {
             Self::Manifest(source) => source.fmt(f),
             Self::Lockfile(source) => source.fmt(f),
             Self::Mod { name, source } => write!(f, "mod `{name}`: {source}"),
-            Self::Mods(message) => f.write_str(message),
+            Self::Mods(message) | Self::Config(message) => f.write_str(message),
             Self::InvalidArchive(message) => write!(f, "invalid rpak archive: {message}"),
             Self::TooLarge { limit } => {
                 write!(f, "rpak archive expands to more than {limit} bytes")

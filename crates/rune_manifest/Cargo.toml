@@ -1,6 +1,6 @@
 [package]
 name = "runeengine_manifest"
-description = "Parsing and data model for rune.toml project manifests"
+description = "The manifest and lockfile of Rune projects, rune.toml and rune.lock"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -14,11 +14,12 @@ release = "own"
 name = "rune_manifest"
 
 [dependencies]
-# `std` is needed to deserialize paths.
-serde = { workspace = true, features = ["derive", "std"] }
-semver = { workspace = true, features = ["serde"] }
-toml.workspace = true
 rmod.workspace = true
+rpak_manifest.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

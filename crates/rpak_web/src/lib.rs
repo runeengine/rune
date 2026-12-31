@@ -34,7 +34,11 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     let version: Option<Version> = version.map(|version| version.parse()).transpose()?;
     let package = Package::from_archive(archive, Limits::default())?;
     let project = &package.manifest().project;
-    check("the project", package.manifest().rune()?, version.as_ref())?;
+    check(
+        "the project",
+        rune_manifest::project_versions(package.manifest())?,
+        version.as_ref(),
+    )?;
 
     let entries: Vec<String> = package
         .mods()

@@ -1,10 +1,12 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design, nothing of it is implemented. Decided are that a mod takes one config and
-gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML only, that a mod
-passes values on to the mods it depends on without the project seeing those, and that only one may
-write each item of a config. The rest is a proposal. What manifests hold today is in
-[`rmod_manifest`](../../crates/rmod_manifest) and [`rune_manifest`](../../crates/rune_manifest).
+Status: draft design. Implemented are steps 2 and 3 of [the steps](#steps): mods have schemas, and
+the configs of projects are checked by them, but not given to mods yet. Decided are that a mod takes
+one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
+only, that a mod passes values on to the mods it depends on without the project seeing those, and
+that only one may write each item of a config. The rest is a proposal. What is implemented,
+and has to be followed today, is in the specifications of [rmods](../../spec/rmod.md) and
+[rpaks](../../spec/rpak.md). This is why it is so, and what is to come.
 
 What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. None of it has been run.
 
@@ -87,6 +89,18 @@ changed about the mod. Several files for one mod were considered, and
   checking one that anyone published must not make requests.
 - **The top is an object**, since a TOML file is one.
 
+What is accepted exactly is in the [specification](../../spec/rmod.md#config-schemas). Where
+the above left room, it is the stricter of two ways, as published versions stay for good and more can
+be allowed later:
+
+- **`$schema` is required**, so that editors read the file as Rune does.
+- **Patterns have no look-around or backreferences.** Without them, checking takes time linear in the
+  text, so no published pattern can make a check hang.
+- **Keywords that a runtime has reserved are refused until they mean something.** Otherwise mods
+  published before could have one with a mistake in it. The format of rmods knows no runtime, so `rmod`
+  is given what they start with: `x-rune-` by the tools of Rune, which refuse `x-rune-asset` too, for
+  now. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
+
 ### Written from code
 
 An author should not write a value down twice, in the schema and in the code that reads it. In Rust,
@@ -115,11 +129,10 @@ always be written by hand.
 
 ### In packages
 
-An rmod holds exactly `rmod.toml` and the entry today, and this adds the schema:
+An rmod held exactly `rmod.toml` and the entry before, and this adds the schema:
 
-- Archives take the file that `[config]` names, and still no other.
-- The content hash covers it, as one line more in the list of files that is hashed. **Mods without
-  one keep their hash.** What a mod passes to its dependencies is in `rmod.toml`, which is hashed
+- The content hash covers it, as [one file more](../../spec/rmod.md#the-content-hash). **Mods without one
+  keep their hash.** What a mod passes to its dependencies is in `rmod.toml`, which is hashed
   already.
 - In an rpak it is in `mods/<alias>/`, as in the mod's directory, so a project can still be checked
   offline.
@@ -167,7 +180,7 @@ physics2 = "@bob/physics@>=1.2, <2"     # config/physics2.toml
   [placing](#later-placing-and-connecting).
 - **They are not secret**: they are in the rpak, and every mod can read them.
 
-rpaks take `config/` next to `assets/`, with only the files that mods have a schema for.
+How the files are written and packed is in the [specification](../../spec/rpak.md#configs).
 
 ### Mods that mods depend on
 
@@ -424,7 +437,8 @@ is between `rune` and the project's author, so **a mod has no say in it**. Shoul
 allowed for every mod and the project's author picks: a mod that required it would make projects mix
 formats by which mods they use.
 
-From TOML to JSON, dates become strings, and `nan` and `inf`, which JSON does not have, are errors.
+What becomes of dates, and of numbers that JSON does not have, is in the
+[specification](../../spec/rpak.md#configs).
 
 ### Checking
 
@@ -439,15 +453,18 @@ From TOML to JSON, dates become strings, and `nan` and `inf`, which JSON does no
 | An editor | Each value, as it is typed |
 
 A file for an alias that is not in `[mods]`, or for a mod that takes no config, is an error too:
-most likely its name is mistyped. Errors name the file, the value and the mod:
+most likely its name is mistyped. So is anything else in `config/`, such as `spinner.yaml`, but for what
+systems leave behind.
+Errors name the file, the value and the mod:
 
 ```text
-error: config/spinner.toml: `speed` is "fast", but `@alice/spinner` takes a number
+error: config/spinner.toml: `speed`: "fast" is not of type "number", for `@alice/spinner`
 ```
 
 The [`jsonschema`](https://docs.rs/jsonschema) crate checks draft 2020-12. Its default features fetch
-`$ref`s over HTTP and from files, and have to be off. Schemas come from anyone, so their size, their
-depth and the time their `pattern`s take need limits, as unpacking archives has.
+`$ref`s over HTTP and from files, and are off. It does not look at definitions that nothing refers to,
+so `rmod` refers to all of them. Schemas come from anyone, so their size, their depth and the time
+their `pattern`s take need limits, as unpacking archives has.
 
 ### Writing one
 
@@ -634,9 +651,10 @@ once there are several.
 Each is of use without the next.
 
 1. **Try the codec**: a mod that shows a `Sprite` from a path, natively and in a browser.
-2. **A schema in mods**: `[config]` in `rmod.toml`, and the schema in archives and the content hash.
-3. **Configs in projects**: `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
-   that hold them.
+2. **A schema in mods** (done): `[config]` in `rmod.toml`, and the schema in archives and the content
+   hash, checked by `scribe publish` and the registry.
+3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
+   that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
 4. **Pass**: the list of mods, the entities, and `hello_web` with its text and speed in a config.
 5. **Assets**: `x-rune-asset`, with the codec of step 1.
 6. **Dependencies of mods**, picked by scribe without being in `[mods]`. This is a change of its own,

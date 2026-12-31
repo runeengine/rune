@@ -2,7 +2,7 @@
 //! matches the project's requirement, after looking for a newer matching release and
 //! installing it (see "Newer releases" in `docs/design/toolchains.md`).
 
-use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
+use rune_manifest::MANIFEST_FILE_NAME;
 use rune_toolchain::{
     Archive, CachedIndex, Dist, Error, Index, IndexSource, IndexVersion, Launch, Reason, Request,
     Selection, TARGET, Toolchain, Toolchains,
@@ -103,8 +103,10 @@ pub fn pick(
     launch: &Launch,
     offline: bool,
 ) -> Result<Option<Toolchain>, String> {
-    let manifest = Manifest::from_project_dir(&launch.project_dir).map_err(|e| e.to_string())?;
-    let requirement = manifest.rune().map_err(|e| e.to_string())?.cloned();
+    let manifest = rune_manifest::read_manifest(&launch.project_dir).map_err(|e| e.to_string())?;
+    let requirement = rune_manifest::project_versions(&manifest)
+        .map_err(|e| e.to_string())?
+        .cloned();
     let policy = InstallPolicy::from_env()?;
     let wanted = match &requirement {
         Some(requirement) => format!("{requirement} (from {MANIFEST_FILE_NAME})"),
