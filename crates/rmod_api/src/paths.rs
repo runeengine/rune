@@ -23,6 +23,7 @@ pub const YANK_ROUTE: &str = "/api/v1/mods/{scope}/{name}/{version}/yank";
 pub const UNYANK_ROUTE: &str = "/api/v1/mods/{scope}/{name}/{version}/unyank";
 pub const SCOPE_ROUTE: &str = "/api/v1/scopes/{scope}";
 pub const SCOPE_MEMBERS_ROUTE: &str = "/api/v1/scopes/{scope}/members";
+pub const INFO_ROUTE: &str = "/api/v1/info";
 pub const ME_ROUTE: &str = "/api/v1/me";
 
 // Mod names are restricted to `[a-z0-9_-]`, with an `@` before the scope and a `/` after it (see
@@ -67,6 +68,11 @@ pub fn scope_members(scope: &str) -> String {
     format!("{API_PREFIX}/scopes/{scope}/members")
 }
 
+/// The [`RegistryInfo`](crate::RegistryInfo).
+pub fn info() -> String {
+    INFO_ROUTE.to_owned()
+}
+
 /// The [`User`](crate::User) the request's token belongs to.
 pub fn me() -> String {
     ME_ROUTE.to_owned()
@@ -94,6 +100,7 @@ mod tests {
         assert_eq!(unyank(ui, &v), fill(UNYANK_ROUTE));
         assert_eq!(scope("alice"), fill(SCOPE_ROUTE));
         assert_eq!(scope_members("alice"), fill(SCOPE_MEMBERS_ROUTE));
+        assert_eq!(info(), INFO_ROUTE);
         assert!(MODS_ROUTE.starts_with(API_PREFIX));
     }
 }

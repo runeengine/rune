@@ -21,6 +21,7 @@ clap.workspace = true
 scribe = { workspace = true, features = ["cli"] }
 
 [dev-dependencies]
+accounts_server = { workspace = true, default-features = false }
 axum = { workspace = true, features = ["http1", "tokio"] }
 jiff.workspace = true
 registry_core.workspace = true

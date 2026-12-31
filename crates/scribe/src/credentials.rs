@@ -10,7 +10,13 @@ use std::path::{Path, PathBuf};
 /// ```toml
 /// [registries."https://mods.example.com"]
 /// token = "rmod_…"
+///
+/// [accounts."https://accounts.example.com"]
+/// token = "account_…"
 /// ```
+///
+/// Those under `accounts` manage scopes, at the server that keeps the accounts of a registry. That
+/// can be the registry itself, which then has both.
 ///
 /// The file is only readable by its owner on Unix. Tokens are secrets: anyone who reads the
 /// file can act as the user on those registries until the tokens are revoked.
@@ -24,6 +30,8 @@ pub struct Credentials {
 struct CredentialsFile {
     #[serde(default)]
     registries: BTreeMap<String, RegistryCredentials>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    accounts: BTreeMap<String, RegistryCredentials>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +85,29 @@ impl Credentials {
         self.file.registries.remove(&key(registry)).is_some()
     }
 
+    /// The token to manage scopes at `server`, which keeps the accounts of registries.
+    pub fn account_token(&self, server: &str) -> Option<&str> {
+        let saved = self.file.accounts.get(&key(server));
+        saved.map(|r| r.token.as_str())
+    }
+
+    /// Sets the token to manage scopes at `server`, in memory.
+    pub fn set_account_token(&mut self, server: &str, token: impl Into<String>) {
+        let token = token.into();
+        let accounts = &mut self.file.accounts;
+        accounts.insert(key(server), RegistryCredentials { token });
+    }
+
+    /// Forgets the token to manage scopes at `server`, in memory. Returns whether there was one.
+    pub fn remove_account(&mut self, server: &str) -> bool {
+        self.file.accounts.remove(&key(server)).is_some()
+    }
+
+    /// Whether there is a token to manage scopes anywhere.
+    pub fn has_account_tokens(&self) -> bool {
+        !self.file.accounts.is_empty()
+    }
+
     /// Writes the credentials, replacing the file whole.
     pub fn save(&self) -> Result<(), Error> {
         let io = |path: &Path| {
@@ -120,11 +151,22 @@ mod tests {
 
         credentials.set_token("https://mods.example.com/", "rmod_a");
         credentials.set_token("http://localhost:8080", "rmod_b");
+        // A server can have both.
+        credentials.set_account_token("http://localhost:8080/", "account_c");
         credentials.save().unwrap();
         let mut loaded = Credentials::load(&path).unwrap();
         assert_eq!(loaded, credentials);
         assert_eq!(loaded.token("https://mods.example.com"), Some("rmod_a"));
 
+        assert_eq!(loaded.token("http://localhost:8080"), Some("rmod_b"));
+        assert_eq!(
+            loaded.account_token("http://localhost:8080"),
+            Some("account_c")
+        );
+        assert_eq!(loaded.account_token("https://mods.example.com"), None);
+
+        assert!(loaded.remove_account("http://localhost:8080"));
+        assert!(!loaded.has_account_tokens());
         assert!(loaded.remove("http://localhost:8080/"));
         assert!(!loaded.remove("http://localhost:8080"));
         loaded.save().unwrap();

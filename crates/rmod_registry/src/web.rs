@@ -8,7 +8,7 @@
 //! | `GET /mods/@{scope}/{name}` | a mod at its newest version that is not yanked |
 //! | `GET /mods/@{scope}/{name}/{version}` | a mod at a given version |
 
-use crate::api::{Registry, public_login};
+use crate::api::Registry;
 use crate::store::{PackageStore, VersionRecord};
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jiff::Timestamp;
 use maud::{Html, display, html};
+use registry_core::api::public_login;
 use registry_core::web::{WebResult, page, signed_in_login};
 use registry_core::{AccountDirectory, SiteStore, StoreError, if_available};
 use rmod::{Inside, OutlineItem};

@@ -1,6 +1,6 @@
 # One set of accounts for the official services
 
-Status: decided; steps 1 to 4 of the [order of work](#order-of-work) are done. The official rmod
+Status: decided; steps 1 to 5 of the [order of work](#order-of-work) are done. The official rmod
 and rpak registries, and services added later, share accounts, logins and scopes by asking an
 accounts server, which alone has them in its database. Someone who hosts a registry can still run it
 as one server with one database.
@@ -99,6 +99,11 @@ and tokens of its own, which start with `account_`.
 `scribe scope` calls the accounts server. The registry tells it where that is, so that people still
 configure only the registry. Those who use both publishing and `scribe scope` need two tokens, which
 `scribe` can get by itself.
+
+- The registry names the accounts server at `/api/v1/info`. `scribe` sends a token there only over
+  HTTPS, unless the registry itself is asked over plain HTTP.
+- The API is the one registries have for scopes. What registries ask is apart from it, under
+  `/api/v1/directory`, as it needs a key and has internal ids.
 
 ### `scribe` gets its tokens from the browser
 
@@ -235,7 +240,8 @@ Each is a pull request:
 3. Give scopes an internal id, and have the registry work without the accounts it asks for. Done.
 4. The accounts server: its API, the client for registries, and signing in with a code. Reserved names
    move here. Done, but for its Worker and the binding, which are step 6.
-5. Manage scopes there, with `scribe scope`.
+5. Manage scopes there, with `scribe scope`. Done, but that `scribe` gets its token by itself, which is
+   step 7.
 6. Its Worker, the move of rmod.io, and instructions for both.
 7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it.
 

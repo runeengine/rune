@@ -6,42 +6,58 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
-/// One of the registries that share this crate. They may also share accounts (see
-/// `docs/design/shared-accounts.md`), so a [`Grant`] says which of them a token is for.
+/// What an API token is for: one of the servers built on this crate. Any other refuses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RegistryKind {
-    /// Of mods.
+pub enum TokenKind {
+    /// Managing scopes, at the server that keeps the accounts: an accounts server, or a registry
+    /// that keeps its own. No other token can, as a change to a scope counts in every registry with
+    /// the same accounts.
+    Account,
+    /// A registry of mods.
     Rmod,
-    /// Of rpaks.
+    /// A registry of rpaks.
     Rpak,
 }
 
-impl RegistryKind {
-    pub const ALL: [Self; 2] = [Self::Rmod, Self::Rpak];
+impl TokenKind {
+    pub const ALL: [Self; 3] = [Self::Account, Self::Rmod, Self::Rpak];
 
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Account => "account",
             Self::Rmod => "rmod",
             Self::Rpak => "rpak",
         }
     }
+
+    /// What tokens of this kind can be allowed to do.
+    pub const fn permissions(self) -> &'static [Permission] {
+        match self {
+            Self::Account => &[Permission::ManageScopes],
+            Self::Rmod | Self::Rpak => &[
+                Permission::PublishNew,
+                Permission::PublishUpdate,
+                Permission::Yank,
+            ],
+        }
+    }
 }
 
-impl fmt::Display for RegistryKind {
+impl fmt::Display for TokenKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())
     }
 }
 
-impl FromStr for RegistryKind {
+impl FromStr for TokenKind {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut kinds = Self::ALL.into_iter();
         kinds
             .find(|kind| kind.name() == s)
-            .ok_or_else(|| format!("`{s}` is not a registry"))
+            .ok_or_else(|| format!("`{s}` is not a kind of token"))
     }
 }
 
@@ -50,7 +66,7 @@ const TOKEN_BYTES: usize = 32;
 
 /// An API token in clear, as given to its user once and sent by clients.
 ///
-/// It starts with the name of the registry it is for, as in `rmod_` and 64 hexadecimal digits, so
+/// It starts with the name of what it is for, as in `rmod_` and 64 hexadecimal digits, so
 /// that leaked tokens are easy to recognize, for example by secret scanners. `rmod_rpak_` is kept
 /// for tokens that are for both, which cannot be made yet.
 ///
@@ -60,16 +76,16 @@ const TOKEN_BYTES: usize = 32;
 pub struct TokenSecret(String);
 
 impl TokenSecret {
-    /// A new random token for `registry`.
-    pub fn generate(registry: RegistryKind) -> Self {
-        Self(format!("{registry}_{}", random_secret()))
+    /// A new random token of `kind`.
+    pub fn generate(kind: TokenKind) -> Self {
+        Self(format!("{kind}_{}", random_secret()))
     }
 
     /// Parses a token sent by a client. Returns `None` for anything that cannot be a token,
     /// so that it is rejected without a lookup.
     pub fn parse(s: &str) -> Option<Self> {
-        let (registry, digits) = s.split_once('_')?;
-        registry.parse::<RegistryKind>().ok()?;
+        let (kind, digits) = s.split_once('_')?;
+        kind.parse::<TokenKind>().ok()?;
         let well_formed = digits.len() == TOKEN_BYTES * 2
             && digits
                 .bytes()
@@ -90,10 +106,10 @@ impl TokenSecret {
         &self.0
     }
 
-    /// The registry it says it is for. What it is good for is in its [`Grant`].
-    pub fn registry(&self) -> RegistryKind {
-        let (registry, _) = self.0.split_once('_').expect("a token has a prefix");
-        registry.parse().expect("the prefix is a registry")
+    /// The kind it says it is of. What it is good for is in its [`Grant`].
+    pub fn kind(&self) -> TokenKind {
+        let (kind, _) = self.0.split_once('_').expect("a token has a prefix");
+        kind.parse().expect("the prefix is a kind")
     }
 
     pub fn hash(&self) -> TokenHash {
@@ -194,36 +210,26 @@ pub enum Permission {
     ManageScopes,
 }
 
-/// What a token allows: some permissions in one registry, on every package its user may change or
+/// What a token allows: some permissions at one kind of server, on every package its user may change or
 /// only on some.
 ///
 /// Whether its user may is checked separately: a grant never allows acting on a scope the user
 /// is not in, nor on its packages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
-    /// The registry the token is for: any other refuses it, even one with the same accounts.
-    ///
-    /// Scopes belong to the accounts, so where these are shared, changing the members of one
-    /// changes who may publish in the other registry too.
-    pub registry: RegistryKind,
+    /// What the token is for: any other server refuses it, even one with the same accounts.
+    pub kind: TokenKind,
     pub permissions: BTreeSet<Permission>,
-    /// Packages the token is limited to, or `None` for all. One that is limited cannot manage
-    /// scopes, which are not packages.
+    /// Packages the token is limited to, or `None` for all.
     pub packages: Option<BTreeSet<String>>,
 }
 
 impl Grant {
-    /// Every permission on every package of `registry`.
-    pub fn full(registry: RegistryKind) -> Self {
+    /// Every permission that tokens of `kind` can have, on every package.
+    pub fn full(kind: TokenKind) -> Self {
         Self {
-            registry,
-            permissions: [
-                Permission::PublishNew,
-                Permission::PublishUpdate,
-                Permission::Yank,
-                Permission::ManageScopes,
-            ]
-            .into(),
+            kind,
+            permissions: kind.permissions().iter().copied().collect(),
             packages: None,
         }
     }
@@ -234,11 +240,6 @@ impl Grant {
                 .packages
                 .as_ref()
                 .is_none_or(|packages| packages.contains(package))
-    }
-
-    /// Whether the token may create scopes and change their members.
-    pub fn allows_managing_scopes(&self) -> bool {
-        self.permissions.contains(&Permission::ManageScopes) && self.packages.is_none()
     }
 }
 
@@ -256,8 +257,8 @@ mod tests {
 
     #[test]
     fn generated_tokens_parse_and_differ() {
-        let a = TokenSecret::generate(RegistryKind::Rmod);
-        let b = TokenSecret::generate(RegistryKind::Rmod);
+        let a = TokenSecret::generate(TokenKind::Rmod);
+        let b = TokenSecret::generate(TokenKind::Rmod);
         assert_ne!(a, b);
         assert_ne!(a.hash(), b.hash());
         assert_eq!(TokenSecret::parse(a.as_str()), Some(a.clone()));
@@ -265,14 +266,14 @@ mod tests {
         assert_eq!(TokenSecret::from_authorization(&header), Some(a));
         assert!(!format!("{:?}", b).contains(b.as_str().strip_prefix("rmod_").unwrap()));
 
-        for registry in RegistryKind::ALL {
-            assert_eq!(TokenSecret::generate(registry).registry(), registry);
+        for kind in TokenKind::ALL {
+            assert_eq!(TokenSecret::generate(kind).kind(), kind);
         }
     }
 
     #[test]
     fn rejects_malformed_tokens() {
-        let valid = TokenSecret::generate(RegistryKind::Rmod);
+        let valid = TokenSecret::generate(TokenKind::Rmod);
         let digits = valid.as_str().strip_prefix("rmod_").unwrap();
         for s in [
             "",
@@ -290,29 +291,25 @@ mod tests {
 
     #[test]
     fn hash_round_trips_as_hex() {
-        let hash = TokenSecret::generate(RegistryKind::Rpak).hash();
+        let hash = TokenSecret::generate(TokenKind::Rpak).hash();
         assert_eq!(hash.to_string().parse::<TokenHash>(), Ok(hash));
     }
 
     #[test]
     fn grants() {
-        let full = Grant::full(RegistryKind::Rmod);
+        let full = Grant::full(TokenKind::Rmod);
         assert!(full.allows(Permission::Yank, "anything"));
-        assert!(full.allows_managing_scopes());
+        assert!(!full.permissions.contains(&Permission::ManageScopes));
+        let account = Grant::full(TokenKind::Account);
+        assert_eq!(account.permissions, [Permission::ManageScopes].into());
 
         let limited = Grant {
-            registry: RegistryKind::Rmod,
+            kind: TokenKind::Rmod,
             permissions: [Permission::PublishUpdate].into(),
             packages: Some(["ui".to_owned()].into()),
         };
         assert!(limited.allows(Permission::PublishUpdate, "ui"));
         assert!(!limited.allows(Permission::PublishUpdate, "physics"));
         assert!(!limited.allows(Permission::Yank, "ui"));
-        assert!(!limited.allows_managing_scopes());
-        let limited = Grant {
-            packages: limited.packages,
-            ..Grant::full(RegistryKind::Rmod)
-        };
-        assert!(!limited.allows_managing_scopes());
     }
 }

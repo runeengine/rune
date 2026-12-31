@@ -9,8 +9,8 @@ use jiff::{Timestamp, ToSpan};
 use registry_core::web::SESSION_COOKIE;
 use registry_core::{
     AccountDirectory, AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore,
-    MemorySiteStore, RegistryKind, Scope, ScopeAccess, ScopeRole, Session, SiteStore, StoreError,
-    TokenHash, TokenSecret, User, UserId, issue_token,
+    MemorySiteStore, Scope, ScopeAccess, ScopeRole, Session, SiteStore, StoreError, TokenHash,
+    TokenKind, TokenSecret, User, UserId, issue_token,
 };
 use rmod::Package;
 use rmod_api::{ErrorBody, ErrorCode, ModDetails, paths};
@@ -59,7 +59,7 @@ async fn sign_in(accounts: &MemoryAccountStore, login: &str) -> UserId {
 }
 
 async fn token(site: &MemorySiteStore, user: &UserId) -> TokenSecret {
-    let grant = Grant::full(RegistryKind::Rmod);
+    let grant = Grant::full(TokenKind::Rmod);
     let issued = issue_token(site, user, "test".into(), grant, Timestamp::now(), None);
     issued.await.unwrap().1
 }
@@ -204,6 +204,10 @@ impl AccountStore for Unreachable {
         unreachable()
     }
 
+    async fn scopes_of(&self, _: &UserId) -> Result<Vec<(String, ScopeRole)>, StoreError> {
+        unreachable()
+    }
+
     async fn add_scope_members(
         &self,
         _: &str,
@@ -258,16 +262,22 @@ async fn reading_works_without_the_accounts() {
 
 #[tokio::test]
 async fn changes_wait_for_the_accounts() {
-    let (app, _, alice) = without_accounts().await;
+    let (app, registry, alice) = without_accounts().await;
     let unavailable = Err((StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable));
     let published = publish(&app, &alice, "@alice/physics", "1.0.1").await;
     assert_eq!(published, unavailable);
     let yank = paths::yank("@alice/physics", &Version::new(1, 0, 0));
     let yanked = change(&app, Method::PUT, &yank, &alice, Body::empty()).await;
     assert_eq!(yanked, unavailable);
+    let hash = TokenHash::of(alice.as_str());
+    let token = registry.site.token_by_hash(&hash).await;
+    let user = token.unwrap().unwrap().user;
+    let (grant, now) = (Grant::full(TokenKind::Account), Timestamp::now());
+    let issued = issue_token(&registry.site, &user, "t".into(), grant, now, None).await;
+    let account = issued.unwrap().1;
     let scope = paths::scope("acme");
     for method in [Method::PUT, Method::GET] {
-        let answer = change(&app, method, &scope, &alice, Body::empty()).await;
+        let answer = change(&app, method, &scope, &account, Body::empty()).await;
         assert_eq!(answer, unavailable);
     }
 }

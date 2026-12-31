@@ -12,8 +12,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use registry_core::signin::{GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider};
 use registry_core::web::{SignInPages, TokenPages, WebConfig, WebState, router};
 use registry_core::{
-    AccountStore, MemoryAccountStore, MemorySiteStore, RegistryKind, ReservedNames, SiteStore,
-    TokenSecret, authenticate,
+    AccountDirectory, AccountStore, Grant, Identity, MemoryAccountStore, MemorySiteStore,
+    ReservedNames, ScopeRole, SiteStore, TokenKind, TokenSecret, authenticate,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -123,8 +123,8 @@ impl SignInPages for TestRegistry {
 }
 
 impl TokenPages for TestRegistry {
-    fn kind(&self) -> RegistryKind {
-        RegistryKind::Rmod
+    fn kind(&self) -> TokenKind {
+        TokenKind::Rmod
     }
 }
 
@@ -285,8 +285,11 @@ async fn sign_up_sign_in_and_manage_tokens() {
     // Creating a token shows it once; it authenticates with the chosen permissions.
     let form = [
         ("csrf", csrf.as_str()),
+        ("kind", "rmod"),
         ("name", "laptop"),
         ("publish_update", "on"),
+        // Not something its kind can do.
+        ("manage_scopes", "on"),
     ];
     let (response, html) = send(&app, post_req("/account/tokens", Some(&cookie), &form)).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -295,7 +298,7 @@ async fn sign_up_sign_in_and_manage_tokens() {
     let secret = TokenSecret::parse(&html[start..start + 69]).unwrap();
     let token = authenticate(
         &registry.site,
-        RegistryKind::Rmod,
+        TokenKind::Rmod,
         &secret,
         jiff::Timestamp::now(),
     )
@@ -304,8 +307,26 @@ async fn sign_up_sign_in_and_manage_tokens() {
     .unwrap();
     assert_eq!(token.grant.permissions.len(), 1);
 
+    // A registry with its own accounts also makes tokens to manage scopes, but none for others.
+    let form = [("csrf", csrf.as_str()), ("name", "scopes")];
+    for (kind, made) in [("account", true), ("rpak", false)] {
+        let form = [&form[..], &[("kind", kind), ("manage_scopes", "on")]].concat();
+        let (_, html) = send(&app, post_req("/account/tokens", Some(&cookie), &form)).await;
+        assert_eq!(html.contains(&format!("{kind}_")), made, "{html}");
+    }
+    let tokens = registry.site.tokens(&user.id).await.unwrap();
+    let scopes = &tokens[1];
+    assert_eq!(scopes.grant, Grant::full(TokenKind::Account));
+    let revoked = registry.site.revoke_token(&user.id, &scopes.id).await;
+    assert!(revoked.unwrap());
+
     // Forms without the session's CSRF token are refused.
-    let forged = [("csrf", "forged"), ("name", "evil"), ("yank", "on")];
+    let forged = [
+        ("csrf", "forged"),
+        ("kind", "rmod"),
+        ("name", "evil"),
+        ("yank", "on"),
+    ];
     let (response, _) = send(&app, post_req("/account/tokens", Some(&cookie), &forged)).await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
@@ -332,6 +353,105 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert_eq!(location(&response), "/");
     let (response, _) = send(&app, get_req("/account", Some(&cookie))).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn scopes_are_managed_in_the_browser() {
+    let issuer = oidc_issuer("subject-1").await;
+    let provider = OidcProvider::discover("oidc", "SSO", &issuer, "client", "secret").await;
+    let registry = Arc::new(TestRegistry {
+        accounts: MemoryAccountStore::new(),
+        site: MemorySiteStore::new(),
+        web: WebConfig::new("http://registry.test", "test registry")
+            .with_provider(provider.unwrap()),
+        reserved: ReservedNames::default(),
+    });
+    let app = router(registry.clone());
+    let now = jiff::Timestamp::now();
+    let account = |login: &str, provider: &str, subject: &str| {
+        let identity = Identity {
+            provider: provider.into(),
+            subject: subject.into(),
+        };
+        registry.accounts.sign_in(identity, login.into(), now)
+    };
+    account("alice", &issuer, "subject-1").await.unwrap();
+    let bob = account("bob", "test", "bob").await.unwrap();
+    let made = registry.accounts.create_scope("bobs", &bob.id, now).await;
+    made.unwrap();
+
+    // The pages need an account.
+    let (response, _) = send(&app, get_req("/scopes/bobs", None)).await;
+    assert_eq!(location(&response), "/login?return_to=%2Fscopes%2Fbobs");
+    let cookie = session_cookie(&sign_in(&app, true).await);
+    let get = async |path: &str| send(&app, get_req(path, Some(&cookie))).await;
+    let (_, html) = get("/scopes").await;
+    assert!(html.contains("You are not in a scope."), "{html}");
+    let csrf = hidden_field(&html, "csrf");
+    let post = async |path: &str, fields: &[(&str, &str)]| {
+        let form = [&[("csrf", csrf.as_str())], fields].concat();
+        send(&app, post_req(path, Some(&cookie), &form)).await
+    };
+
+    for (name, status, says) in [
+        ("bob", StatusCode::CONFLICT, "login of someone else"),
+        ("admin", StatusCode::CONFLICT, "reserved"),
+        ("a/b", StatusCode::BAD_REQUEST, "cannot be a scope"),
+    ] {
+        let (response, html) = post("/scopes", &[("name", name)]).await;
+        assert_eq!(response.status(), status);
+        assert!(html.contains(says), "{html}");
+        assert!(html.contains(&format!("value=\"{name}\"")), "{html}");
+    }
+    let (response, _) = post("/scopes", &[("name", " @acme")]).await;
+    assert_eq!(location(&response), "/scopes/acme");
+    let (_, html) = get("/scopes").await;
+    assert!(
+        html.contains(r#"<a href="/scopes/acme">@acme</a>"#),
+        "{html}"
+    );
+
+    // Its admin changes the members.
+    let members = async || {
+        let scope = registry.accounts.scope("acme").await.unwrap().unwrap();
+        let members = scope.members.into_iter();
+        let members: Vec<_> = members.map(|m| (m.login.unwrap(), m.role)).collect();
+        members
+    };
+    let alice = ("alice".to_owned(), ScopeRole::Admin);
+    let bob = |role| ("bob".to_owned(), role);
+    let add = "/scopes/acme/members";
+    let (response, _) = post(add, &[("login", "bob")]).await;
+    assert_eq!(location(&response), "/scopes/acme");
+    assert_eq!(members().await, [alice.clone(), bob(ScopeRole::Member)]);
+    post(add, &[("login", "bob"), ("admin", "on")]).await;
+    assert_eq!(members().await, [alice.clone(), bob(ScopeRole::Admin)]);
+    let remove = "/scopes/acme/members/remove";
+    post(remove, &[("login", "bob")]).await;
+    assert_eq!(members().await, [alice]);
+    for (path, login, says) in [
+        (add, "nobody", "no account with the login"),
+        (remove, "alice", "must keep an admin"),
+    ] {
+        let (response, html) = post(path, &[("login", login)]).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(html.contains(says), "{html}");
+    }
+
+    // Others only see it, and other sites cannot send the forms.
+    let (_, html) = get("/scopes/bobs").await;
+    assert!(html.contains("<td>bob</td>"), "{html}");
+    assert!(!html.contains("Add member"), "{html}");
+    let (response, _) = post("/scopes/bobs/members", &[("login", "alice")]).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    for (path, field) in [("/scopes", "name"), (add, "login"), (remove, "login")] {
+        let forged = [("csrf", "forged"), (field, "bob")];
+        let (response, _) = send(&app, post_req(path, Some(&cookie), &forged)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    assert_eq!(members().await.len(), 1);
+    let (response, _) = get("/scopes/nothing").await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

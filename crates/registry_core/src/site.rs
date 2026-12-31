@@ -5,7 +5,7 @@
 
 use crate::StoreError;
 use crate::accounts::UserId;
-use crate::auth::{Grant, RegistryKind, TokenHash, TokenSecret};
+use crate::auth::{Grant, TokenHash, TokenKind, TokenSecret};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -155,7 +155,7 @@ pub async fn issue_token<S: SiteStore>(
     now: Timestamp,
     expires_at: Option<Timestamp>,
 ) -> Result<(ApiToken, TokenSecret), StoreError> {
-    let secret = TokenSecret::generate(grant.registry);
+    let secret = TokenSecret::generate(grant.kind);
     let token = store
         .insert_token(NewToken {
             user: user.clone(),
@@ -169,22 +169,22 @@ pub async fn issue_token<S: SiteStore>(
     Ok((token, secret))
 }
 
-/// Finds the token for `secret`, as sent by a client to `registry`, and records its use.
+/// Finds the token of `kind` for `secret`, as sent by a client, and records its use.
 ///
-/// Returns `None` for unknown and expired tokens, and for those of another registry.
+/// Returns `None` for unknown and expired tokens, and for those of another kind.
 pub async fn authenticate<S: SiteStore>(
     store: &S,
-    registry: RegistryKind,
+    kind: TokenKind,
     secret: &TokenSecret,
     now: Timestamp,
 ) -> Result<Option<ApiToken>, StoreError> {
-    if secret.registry() != registry {
+    if secret.kind() != kind {
         return Ok(None);
     }
     let Some(token) = store.token_by_hash(&secret.hash()).await? else {
         return Ok(None);
     };
-    if token.grant.registry != registry {
+    if token.grant.kind != kind {
         return Ok(None);
     }
     if token.expires_at.is_some_and(|expires_at| expires_at <= now) {
@@ -441,7 +441,7 @@ mod tests {
     use crate::auth::Permission;
     use jiff::ToSpan;
 
-    const MODS: RegistryKind = RegistryKind::Rmod;
+    const MODS: TokenKind = TokenKind::Rmod;
 
     #[tokio::test]
     async fn sessions_and_tickets() {
@@ -498,7 +498,7 @@ mod tests {
         );
 
         // Accounts may be shared by registries, but tokens are for one.
-        let grant = Grant::full(RegistryKind::Rpak);
+        let grant = Grant::full(TokenKind::Rpak);
         let (token, secret) = issue_token(&store, &user, "rpaks".into(), grant, now, None)
             .await
             .unwrap();
@@ -506,7 +506,7 @@ mod tests {
             authenticate(&store, MODS, &secret, now).await.unwrap(),
             None
         );
-        let found = authenticate(&store, RegistryKind::Rpak, &secret, now).await;
+        let found = authenticate(&store, TokenKind::Rpak, &secret, now).await;
         assert_eq!(found.unwrap().unwrap().id, token.id);
 
         let unknown = TokenSecret::generate(MODS);

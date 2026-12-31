@@ -18,9 +18,15 @@
 //! | `PUT`    | `/api/v1/scopes/{scope}/members`                  | [`NewMembers`] → [`Success`] |
 //! | `DELETE` | `/api/v1/scopes/{scope}/members`                  | [`Members`] → [`Success`]    |
 //! | `GET`    | `/api/v1/me`                                      | → [`User`]                   |
+//! | `GET`    | `/api/v1/info`                                    | → [`RegistryInfo`]           |
 //!
 //! Reading needs no authentication. Changes and `/api/v1/me` need an API token, sent as
 //! `Authorization: Bearer <token>`. Failures answer with an [`ErrorBody`].
+//!
+//! Scopes are changed with a token of their own, which starts with `account_`. A registry may leave
+//! its accounts and scopes to an accounts server, which its [`RegistryInfo`] names. That server has
+//! the same requests for scopes, and `/api/v1/me`, and refuses the registry's tokens. The registry
+//! still answers `GET` of a scope.
 
 pub mod paths;
 
@@ -88,6 +94,15 @@ pub struct VersionDetails {
     /// Missing while the registry cannot look up accounts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_by: Option<User>,
+}
+
+/// What clients need to know of a registry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryInfo {
+    /// Address of the server that keeps the accounts and scopes, where scopes are managed. `None` if
+    /// that is the registry itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts_server: Option<String>,
 }
 
 /// A registry account, as shown publicly.

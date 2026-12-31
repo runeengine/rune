@@ -8,7 +8,7 @@
 //!
 //! People sign in with identity providers ([`signin`], feature `signin`; WorkOS with the
 //! `workos` feature), from the pages of [`web`] (feature `web`), which also manage API
-//! tokens. Accounts made on the server itself need neither.
+//! tokens and scopes. Accounts made on the server itself need neither.
 //!
 //! The accounts and scopes can also be kept by an accounts server, which [`accounts_client`]
 //! (feature `web`) asks.
@@ -16,6 +16,8 @@
 pub mod accounts;
 #[cfg(feature = "web")]
 pub mod accounts_client;
+#[cfg(feature = "web")]
+pub mod api;
 pub mod auth;
 #[cfg(any(feature = "signin", feature = "surrealdb"))]
 mod future;
@@ -32,7 +34,7 @@ pub mod web;
 pub use accounts::{AccountDirectory, AccountStore, Identity, MemoryAccountStore, User, UserId};
 #[cfg(feature = "web")]
 pub use accounts_client::{AccountsClient, HttpTransport};
-pub use auth::{Grant, Permission, RegistryKind, TokenHash, TokenSecret, random_secret};
+pub use auth::{Grant, Permission, TokenHash, TokenKind, TokenSecret, random_secret};
 pub use scopes::{ReservedNames, Scope, ScopeAccess, ScopeId, ScopeMember, ScopeRole};
 pub use site::{
     ApiToken, MemorySiteStore, NewToken, ProviderSession, Session, SiteStore, Ticket, TokenId,

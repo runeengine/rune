@@ -124,6 +124,12 @@ pub trait AccountStore: AccountDirectory {
         now: Timestamp,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
 
+    /// The scopes that `user` is in, by name.
+    fn scopes_of(
+        &self,
+        user: &UserId,
+    ) -> impl Future<Output = Result<Vec<(String, ScopeRole)>, StoreError>> + Send;
+
     /// Adds `users` to the scope `name` with `role`. Those who are in it already become admins
     /// if that is the `role`, and keep theirs otherwise. Returns whether the scope exists.
     fn add_scope_members(
@@ -310,6 +316,16 @@ impl AccountStore for MemoryAccountStore {
         Ok(())
     }
 
+    async fn scopes_of(&self, user: &UserId) -> Result<Vec<(String, ScopeRole)>, StoreError> {
+        let state = self.state();
+        let scopes = state.scopes.iter();
+        let mut scopes: Vec<_> = scopes
+            .filter_map(|scope| Some((scope.name.clone(), scope.role(user)?)))
+            .collect();
+        scopes.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(scopes)
+    }
+
     async fn add_scope_members(
         &self,
         name: &str,
@@ -493,6 +509,17 @@ pub(crate) async fn exercise_scopes<S: AccountStore>(store: &S) {
         granted_in(&acme, Some("bob"), Some(Member))
     );
     assert_eq!(members("alice").await, [member(&alice, "alice", Admin)]);
+    let scopes_of = async |user: &UserId| store.scopes_of(user).await.unwrap();
+    let named = |name: &str, role| (name.to_owned(), role);
+    assert_eq!(
+        scopes_of(&alice).await,
+        [named("acme", Admin), named("alice", Admin)]
+    );
+    assert_eq!(
+        scopes_of(&bob).await,
+        [named("acme", Member), named("bob", Admin)]
+    );
+    assert!(scopes_of(&carol).await.is_empty());
 
     // The last admin stays, whoever else is a member.
     let only_alice = std::slice::from_ref(&alice);

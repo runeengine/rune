@@ -18,6 +18,7 @@ repository = "https://github.com/runeengine/rune"
 # Workspace crates. Those not published (such as registry_core) have no version, so
 # that crates using them in tests are packaged without them.
 accounts_api = { package = "runeengine_accounts_api", path = "crates/accounts_api" }
+accounts_server = { package = "runeengine_accounts_server", path = "crates/accounts_server" }
 bevy_rune = { version = "0.0.3", path = "crates/bevy_rune" }
 registry_core = { package = "runeengine_registry_core", path = "crates/registry_core" }
 rmod = { package = "runeengine_rmod", version = "0.1.0", path = "crates/rmod" }

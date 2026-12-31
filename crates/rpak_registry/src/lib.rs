@@ -14,7 +14,7 @@ use registry_core::accounts_client::AccountsTransport;
 use registry_core::web::{
     SignInAtServer, SignInPages, TokenPages, WebConfig, WebResult, WebState, page, signed_in_login,
 };
-use registry_core::{AccountStore, AccountsClient, RegistryKind, ReservedNames, SiteStore};
+use registry_core::{AccountStore, AccountsClient, ReservedNames, SiteStore, TokenKind};
 use std::sync::Arc;
 
 /// Everything the registry needs to serve requests.
@@ -50,8 +50,8 @@ where
     A: Send + Sync + 'static,
     S: SiteStore + 'static,
 {
-    fn kind(&self) -> RegistryKind {
-        RegistryKind::Rpak
+    fn kind(&self) -> TokenKind {
+        TokenKind::Rpak
     }
 }
 

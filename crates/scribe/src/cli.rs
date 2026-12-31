@@ -11,6 +11,9 @@ use std::process::ExitCode;
 /// Environment variable giving the registry that commands use when not told another.
 pub const REGISTRY_ENV: &str = "RUNE_REGISTRY";
 
+/// How tokens that manage scopes start. Others are for a registry.
+const ACCOUNT_TOKEN_PREFIX: &str = "account_";
+
 #[derive(Args)]
 pub struct ScribeArgs {
     #[command(subcommand)]
@@ -55,13 +58,14 @@ pub enum ScribeCommand {
         /// Name of the mod to add
         name: String,
     },
-    /// Save an API token for a registry, created on its account page
+    /// Save an API token, created on the account page of a registry, or of the server that keeps its
+    /// accounts for one to manage scopes
     Login {
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
     },
-    /// Forget the API token saved for a registry
+    /// Forget the API tokens saved for a registry
     Logout {
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
@@ -219,6 +223,14 @@ pub fn run(args: &ScribeArgs) -> ExitCode {
                     registry.trim_end_matches('/')
                 );
             }
+            if let (Some(registry), Error::NoAccountToken { .. }) =
+                (changed_scopes(&args.command), &e)
+            {
+                eprintln!(
+                    "note: create one there, and save it with `scribe login --registry {}`",
+                    registry.trim_end_matches('/')
+                );
+            }
             if let Some(note) = scope_note(&args.command, &e) {
                 eprintln!("note: {note}");
             }
@@ -282,16 +294,24 @@ fn print_created(created: &CreatedMod, dir: &Path) {
     );
 }
 
-/// The registry `command` changes with the token `login` saved, if it is such a command.
-fn changed_registry(command: &ScribeCommand) -> Option<&str> {
+/// The registry whose scopes `command` changes, if it is such a command.
+fn changed_scopes(command: &ScribeCommand) -> Option<&str> {
     match command {
-        ScribeCommand::Publish { registry, .. }
-        | ScribeCommand::Yank { registry, .. }
-        | ScribeCommand::Scope(
+        ScribeCommand::Scope(
             ScopeCommand::Create { registry, .. }
             | ScopeCommand::Add { registry, .. }
             | ScopeCommand::Remove { registry, .. },
         ) => Some(registry),
+        _ => None,
+    }
+}
+
+/// The registry `command` changes with the token `login` saved, if it is such a command.
+fn changed_registry(command: &ScribeCommand) -> Option<&str> {
+    match command {
+        ScribeCommand::Publish { registry, .. } | ScribeCommand::Yank { registry, .. } => {
+            Some(registry)
+        }
         _ => None,
     }
 }
@@ -384,51 +404,8 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             Ok(())
         }
         ScribeCommand::Add { .. } => unreachable!("handled by `run`"),
-        ScribeCommand::Login { registry } => {
-            let registry = registry.trim_end_matches('/');
-            eprintln!(
-                "Create a token at {registry}/account (sign in if asked), then paste it here:"
-            );
-            let mut line = String::new();
-            std::io::stdin()
-                .read_line(&mut line)
-                .map_err(|source| Error::Io {
-                    path: PathBuf::from("<stdin>"),
-                    source,
-                })?;
-            let token = line.trim();
-            if token.is_empty() {
-                return Err(Error::Registry(rmod_client::Error::NoToken));
-            }
-            // Check the token before saving it.
-            let user = Client::new(registry)
-                .with_token(token)
-                .me()
-                .map_err(Error::Registry)?;
-            let mut credentials = RuneHome::from_env()?.credentials()?;
-            credentials.set_token(registry, token);
-            credentials.save()?;
-            println!(
-                "Logged in to {registry} as {}; the token is saved in {}",
-                user.login,
-                credentials.path().display()
-            );
-            Ok(())
-        }
-        ScribeCommand::Logout { registry } => {
-            let mut credentials = RuneHome::from_env()?.credentials()?;
-            if credentials.remove(registry) {
-                credentials.save()?;
-                println!(
-                    "Forgot the token for {}. Revoke it on the registry's account page if it \
-                     may have leaked.",
-                    registry.trim_end_matches('/')
-                );
-            } else {
-                println!("No token saved for {}", registry.trim_end_matches('/'));
-            }
-            Ok(())
-        }
+        ScribeCommand::Login { registry } => login(registry.trim_end_matches('/')),
+        ScribeCommand::Logout { registry } => logout(registry.trim_end_matches('/')),
         ScribeCommand::Publish { dir, registry } => {
             let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
             let package = crate::store::read_mod_dir(dir)?;
@@ -531,12 +508,111 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
     }
 }
 
+/// Saves a token typed by the user, for `registry` or to manage the scopes of its accounts.
+fn login(registry: &str) -> Result<(), Error> {
+    let accounts = Client::new(registry)
+        .accounts_url()
+        .map_err(Error::Registry)?;
+    if accounts != registry {
+        eprintln!("To manage scopes, create a token at {accounts}/account.");
+    }
+    eprintln!("Create a token at {registry}/account (sign in if asked), then paste it here:");
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|source| Error::Io {
+            path: PathBuf::from("<stdin>"),
+            source,
+        })?;
+    let token = line.trim();
+    if token.is_empty() {
+        return Err(Error::Registry(rmod_client::Error::NoToken));
+    }
+    let manages_scopes = token.starts_with(ACCOUNT_TOKEN_PREFIX);
+    let server = if manages_scopes { &accounts } else { registry };
+    // Check the token before saving it.
+    let user = Client::new(server)
+        .with_token(token)
+        .me()
+        .map_err(Error::Registry)?;
+    let mut credentials = RuneHome::from_env()?.credentials()?;
+    let purpose = if manages_scopes {
+        credentials.set_account_token(server, token);
+        " to manage scopes"
+    } else {
+        credentials.set_token(server, token);
+        ""
+    };
+    credentials.save()?;
+    println!(
+        "Logged in to {server} as {}{purpose}; the token is saved in {}",
+        printable(&user.login),
+        credentials.path().display()
+    );
+    Ok(())
+}
+
+/// Forgets the tokens saved for `registry`, and to manage the scopes of its accounts.
+fn logout(registry: &str) -> Result<(), Error> {
+    let mut credentials = RuneHome::from_env()?.credentials()?;
+    let mut forgotten = Vec::new();
+    if credentials.remove(registry) {
+        forgotten.push(registry.to_owned());
+    }
+    if credentials.remove_account(registry) {
+        forgotten.push(format!("managing scopes at {registry}"));
+    }
+    // Only then does it matter where the accounts are. Being offline does not stop the rest.
+    if credentials.has_account_tokens() {
+        match Client::new(registry).accounts_url() {
+            Ok(accounts) => {
+                if credentials.remove_account(&accounts) {
+                    forgotten.push(format!("managing scopes at {accounts}"));
+                }
+            }
+            Err(e) => eprintln!("warning: a token to manage scopes may be left: {e}"),
+        }
+    }
+    if forgotten.is_empty() {
+        println!("No token saved for {registry}");
+        return Ok(());
+    }
+    credentials.save()?;
+    println!(
+        "Forgot the token for {}. Revoke it on the account page there if it may have leaked.",
+        forgotten.join(", and for ")
+    );
+    Ok(())
+}
+
+/// A client for the server that keeps the scopes of `registry`, with the token `login` saved to
+/// manage them.
+fn scopes_client(registry: &str) -> Result<Client, Error> {
+    let server = Client::new(registry)
+        .accounts_url()
+        .map_err(Error::Registry)?;
+    let credentials = RuneHome::from_env()?.credentials()?;
+    match credentials.account_token(&server) {
+        Some(token) => Ok(Client::new(&server).with_token(token)),
+        None => Err(Error::NoAccountToken { server }),
+    }
+}
+
+/// Why `client` could not change a scope.
+fn scope_error(client: &Client) -> impl FnOnce(rmod_client::Error) -> Error + '_ {
+    |error| match error.code() {
+        Some(ErrorCode::Unauthorized) => Error::NoAccountToken {
+            server: client.base_url().to_owned(),
+        },
+        _ => Error::Registry(error),
+    }
+}
+
 fn run_scope(command: &ScopeCommand) -> Result<(), Error> {
     match command {
         ScopeCommand::Create { scope, registry } => {
-            signed_in_client(registry)?
-                .create_scope(scope)
-                .map_err(Error::Registry)?;
+            let client = scopes_client(registry)?;
+            client.create_scope(scope).map_err(scope_error(&client))?;
             println!("Created @{scope}. Mods named `@{scope}/<name>` can now be published");
         }
         ScopeCommand::List { scope, registry } => {
@@ -565,9 +641,10 @@ fn run_scope(command: &ScopeCommand) -> Result<(), Error> {
                 true => (Role::Admin, "admins"),
                 false => (Role::Member, "members"),
             };
-            signed_in_client(registry)?
+            let client = scopes_client(registry)?;
+            client
                 .add_members(scope, &as_strs(logins), role)
-                .map_err(Error::Registry)?;
+                .map_err(scope_error(&client))?;
             println!("Added {added} to @{scope}: {}", logins.join(", "));
         }
         ScopeCommand::Remove {
@@ -575,9 +652,10 @@ fn run_scope(command: &ScopeCommand) -> Result<(), Error> {
             logins,
             registry,
         } => {
-            signed_in_client(registry)?
+            let client = scopes_client(registry)?;
+            client
                 .remove_members(scope, &as_strs(logins))
-                .map_err(Error::Registry)?;
+                .map_err(scope_error(&client))?;
             println!("Removed from @{scope}: {}", logins.join(", "));
         }
     }

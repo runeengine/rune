@@ -27,11 +27,13 @@
 //! style; pages are written with [`maud`], which escapes what they show.
 
 mod at_server;
+mod scopes;
 
 pub use at_server::{AccountsServer, SignInAtServer, sign_in_at_server_router};
+pub use scopes::scope_router;
 
 use crate::accounts::{AccountStore, UserId};
-use crate::auth::{Grant, Permission, RegistryKind, TokenHash, random_secret};
+use crate::auth::{Grant, Permission, TokenHash, TokenKind, random_secret};
 use crate::scopes::{ReservedNames, is_valid_name};
 use crate::signin::{IdentityProvider, SignedIn};
 use crate::site::{ProviderSession, Session, SiteStore, Ticket, TokenId, issue_token};
@@ -238,18 +240,32 @@ pub trait SignInPages: WebState {
     fn reserved_names(&self) -> &ReservedNames;
 }
 
-/// What the account page of a registry needs.
+/// What the account page needs.
 pub trait TokenPages: WebState {
-    /// Which registry it is, that the tokens made on its pages are for.
-    fn kind(&self) -> RegistryKind;
+    /// What the tokens of the site are for: which registry it is, or [`TokenKind::Account`] for an
+    /// accounts server.
+    fn kind(&self) -> TokenKind;
 }
 
-/// The routes of the sign-in and account pages of a registry that keeps its own accounts.
+/// The kinds of token made on the pages of a site: its own, and one to manage scopes if it keeps
+/// them.
+fn token_kinds(state: &impl TokenPages) -> Vec<TokenKind> {
+    let kind = state.kind();
+    if kind == TokenKind::Account || state.web().accounts_server.is_some() {
+        vec![kind]
+    } else {
+        vec![kind, TokenKind::Account]
+    }
+}
+
+/// The routes of a server that keeps accounts: signing in, the account page, and scopes.
 pub fn router<S: SignInPages + TokenPages>(state: Arc<S>) -> Router {
-    sign_in_router(state.clone()).merge(token_router(state))
+    sign_in_router(state.clone())
+        .merge(token_router(state.clone()))
+        .merge(scope_router(state))
 }
 
-/// The routes to manage the account's tokens of a registry.
+/// The routes to manage the account's tokens.
 pub fn token_router<S: TokenPages>(state: Arc<S>) -> Router {
     Router::new()
         .route("/account", get(account_page::<S>))
@@ -899,12 +915,12 @@ const PERMISSIONS: [(Permission, &str, &str); 4] = [
     ),
 ];
 
-/// The permissions that tokens of the site can have. Scopes are managed where they are kept.
-fn offered(config: &WebConfig) -> impl Iterator<Item = (Permission, &'static str, &'static str)> {
-    let own_scopes = config.accounts_server.is_none();
-    PERMISSIONS
-        .into_iter()
-        .filter(move |(permission, ..)| own_scopes || *permission != Permission::ManageScopes)
+/// Where the scopes of the site's accounts are managed.
+fn scopes_url(config: &WebConfig) -> String {
+    match &config.accounts_server {
+        Some(server) => format!("{}/scopes", server.url),
+        None => "/scopes".to_owned(),
+    }
 }
 
 async fn render_account<S: TokenPages>(
@@ -930,6 +946,7 @@ async fn render_account<S: TokenPages>(
             p { code #token { (secret) } }
             p { "To use it from the command line: " code { "scribe login" } ", then paste it." }
         }
+        p { a href=(scopes_url(config)) { "Scopes" } ", which packages are named in" }
         h2 { "API tokens" }
         @if tokens.is_empty() {
             p.muted { "You have no tokens." }
@@ -944,7 +961,7 @@ async fn render_account<S: TokenPages>(
                         .collect();
                     tr {
                         td { (token.name) }
-                        td { (token.grant.registry) }
+                        td { (token.grant.kind) }
                         td { (permissions.join(", ")) }
                         td { (date(token.created_at)) }
                         td { (token.last_used_at.map(date).unwrap_or_else(|| "never".to_owned())) }
@@ -958,17 +975,28 @@ async fn render_account<S: TokenPages>(
                 }
             }
         }
-        h2 { "Create a token" }
-        form method="post" action="/account/tokens" {
-            (csrf)
-            p {
-                input type="text" name="name" placeholder="Name, such as the machine using it"
-                    required maxlength="64";
+        @for kind in token_kinds(state) {
+            h2 {
+                @if kind == TokenKind::Account { "Create a token to manage scopes" }
+                @else { "Create a token" }
             }
-            @for (_, name, label) in offered(config) {
-                p { label { input type="checkbox" name=(name) value="on" checked; " " (label) } }
+            form method="post" action="/account/tokens" {
+                (csrf)
+                input type="hidden" name="kind" value=(kind);
+                p {
+                    input type="text" name="name" placeholder="Name, such as the machine using it"
+                        required maxlength="64";
+                }
+                @for (permission, name, label) in PERMISSIONS {
+                    @if kind.permissions().contains(&permission) {
+                        p { label {
+                            input type="checkbox" name=(name) value="on" checked;
+                            " " (label)
+                        } }
+                    }
+                }
+                p { button type="submit" { "Create token" } }
             }
-            p { button type="submit" { "Create token" } }
         }
     };
     Ok(page(config, Some(login), login, content).into_response())
@@ -985,6 +1013,7 @@ async fn account_page<S: TokenPages>(State(state): State<Arc<S>>, headers: Heade
 #[derive(Deserialize)]
 struct TokenForm {
     csrf: String,
+    kind: String,
     name: String,
     publish_new: Option<String>,
     publish_update: Option<String>,
@@ -1008,6 +1037,10 @@ async fn create_token<S: TokenPages>(
             "A token needs a name of at most 64 characters.",
         ));
     }
+    let kind = token_kinds(&*state)
+        .into_iter()
+        .find(|kind| kind.name() == form.kind)
+        .ok_or_else(|| WebError::bad_request("There are no such tokens here."))?;
     let chosen = [
         (Permission::PublishNew, &form.publish_new),
         (Permission::PublishUpdate, &form.publish_update),
@@ -1016,9 +1049,7 @@ async fn create_token<S: TokenPages>(
     ];
     let permissions: BTreeSet<Permission> = chosen
         .into_iter()
-        .filter(|(permission, value)| {
-            value.is_some() && offered(state.web()).any(|(offered, ..)| offered == *permission)
-        })
+        .filter(|(permission, value)| value.is_some() && kind.permissions().contains(permission))
         .map(|(permission, _)| permission)
         .collect();
     if permissions.is_empty() {
@@ -1027,7 +1058,7 @@ async fn create_token<S: TokenPages>(
         ));
     }
     let grant = Grant {
-        registry: state.kind(),
+        kind,
         permissions,
         packages: None,
     };

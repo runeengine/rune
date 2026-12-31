@@ -9,7 +9,7 @@ use http_body_util::BodyExt;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
 use registry_core::web::{SESSION_COOKIE, SignInPages, TokenPages, WebConfig, WebState, router};
 use registry_core::{
-    AccountStore, Identity, MemoryAccountStore, MemorySiteStore, RegistryKind, ReservedNames,
+    AccountStore, Identity, MemoryAccountStore, MemorySiteStore, ReservedNames, TokenKind,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -126,8 +126,8 @@ impl SignInPages for TestRegistry {
 }
 
 impl TokenPages for TestRegistry {
-    fn kind(&self) -> RegistryKind {
-        RegistryKind::Rmod
+    fn kind(&self) -> TokenKind {
+        TokenKind::Rmod
     }
 }
 

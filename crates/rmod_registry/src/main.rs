@@ -4,6 +4,8 @@
 //! # Create an account and an API token (before starting the server when the database is
 //! # embedded, since only one process can open it).
 //! rmod_registry token create --login alice
+//! # And one to manage scopes.
+//! rmod_registry token create --login alice --scopes
 //! # Serve the registry.
 //! rmod_registry serve --listen 127.0.0.1:8080
 //! ```
@@ -18,8 +20,8 @@ use registry_core::surreal::{
 };
 use registry_core::web::{AccountsServer, WebConfig};
 use registry_core::{
-    AccountStore, AccountsClient, FsBlobStore, Grant, HttpTransport, Identity, RegistryKind,
-    ReservedNames, SiteStore, TokenId, User, issue_token,
+    AccountStore, AccountsClient, FsBlobStore, Grant, HttpTransport, Identity, ReservedNames,
+    SiteStore, TokenId, TokenKind, User, issue_token,
 };
 use rmod_registry::{Registry, SurrealPackageStore, router, router_with_accounts_server, surreal};
 use std::net::SocketAddr;
@@ -100,6 +102,9 @@ enum TokenCommand {
         /// Label of the token, such as the machine using it
         #[arg(long, default_value = "cli")]
         name: String,
+        /// Make a token to manage scopes, which no other token can, and which can do nothing else
+        #[arg(long)]
+        scopes: bool,
     },
     /// List tokens, without their secrets, which are not kept
     List {
@@ -504,6 +509,7 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                     names,
                     login,
                     name,
+                    scopes,
                 },
         } => {
             if !is_valid_name(&login) {
@@ -532,15 +538,12 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
                 subject: login.clone(),
             };
             let user = accounts.sign_in(identity, login, now).await?;
-            let (_, secret) = issue_token(
-                &site,
-                &user.id,
-                name,
-                Grant::full(RegistryKind::Rmod),
-                now,
-                None,
-            )
-            .await?;
+            let kind = match scopes {
+                true => TokenKind::Account,
+                false => TokenKind::Rmod,
+            };
+            let (_, secret) =
+                issue_token(&site, &user.id, name, Grant::full(kind), now, None).await?;
             eprintln!(
                 "Created a token for `{}`. It is shown only once:",
                 user.login
@@ -561,16 +564,16 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
             };
             let time = |t: jiff::Timestamp| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
             println!(
-                "{:<32}  {:<20}  {:<4}  {:<20}  {:<20}  NAME",
+                "{:<32}  {:<20}  {:<7}  {:<20}  {:<20}  NAME",
                 "ID", "LOGIN", "FOR", "CREATED", "LAST USED"
             );
             for user in users {
                 for token in site.tokens(&user.id).await? {
                     println!(
-                        "{:<32}  {:<20}  {:<4}  {:<20}  {:<20}  {}",
+                        "{:<32}  {:<20}  {:<7}  {:<20}  {:<20}  {}",
                         token.id.0,
                         user.login,
-                        token.grant.registry.name(),
+                        token.grant.kind.name(),
                         time(token.created_at),
                         token.last_used_at.map_or("never".to_owned(), time),
                         // Names are chosen by users: nothing in them may act on the terminal.

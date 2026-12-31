@@ -17,7 +17,7 @@ into each project (like Cargo's registry cache rather than `node_modules`):
 ├── mods/<name>/<version>/<id>/   # rmod.toml, the files it names and .rune-store.toml;
 │                                 # never modified in place
 ├── toolchains/                   # Rune runtimes, managed by `rune toolchain`
-└── credentials.toml              # API tokens saved by `scribe login`, by registry URL
+└── credentials.toml              # API tokens saved by `scribe login`, by URL
 ```
 
 `<name>` is two directories for a mod in a scope, as in `mods/@alice/physics/`.
@@ -100,7 +100,7 @@ scribe build [DIR]                # build a mod written in Rust into its entry
 scribe install [--project DIR] [--registry URL]
                                   # install missing mods and write rune.lock
 scribe login --registry URL       # save an API token (created at URL/account), checked first
-scribe logout --registry URL      # forget it
+scribe logout --registry URL      # forget it, and the one to manage scopes
 scribe search [QUERY] [--page N] [--registry URL]
                                   # list the mods whose name contains QUERY
 scribe publish [DIR] [--registry URL]
@@ -134,7 +134,9 @@ versions; a crate without a version is fine. If the crate has an example `exampl
 it on this machine and writes what it prints to the config schema that `rmod.toml` names. `rune run` and `rune pack` build the mods a project
 gives by `path` in the same way. Mods in other languages are built with their own tools.
 
-`publish`, `yank` and changing scopes use the token saved by `login` for that registry.
+`publish` and `yank` use the token saved by `login` for that registry. Changing scopes needs another
+one, which starts with `account_` and is saved in the same way. It is made on the account page of the
+registry, or of the accounts server that the registry names: `login` says where.
 `publish` does not build the mod: it sends `rmod.toml` and the files it names, as they are in
 the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
 It first checks the

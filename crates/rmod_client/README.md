@@ -21,6 +21,8 @@ if let Some(index) = client.index("@alice/physics")? {
   time.
 - Downloads are checked against the archive checksum the index lists. The content hash,
   which identifies the mod, is checked by the caller once it unpacks the archive.
+- Scopes are changed at the server that keeps the registry's accounts, with a token made there:
+  `Client::accounts_url` says where that is, for a client of its own. It is often the registry itself.
 - Errors the registry answers carry its `ErrorBody`; `Error::code` gives the code to act on.
   A missing mod is `Ok(None)` from `index` and `details`, as is a missing scope from `scope`.
 

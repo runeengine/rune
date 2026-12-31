@@ -22,7 +22,7 @@ impl SurrealSiteStore {
 }
 
 const TOKEN_FIELDS: &str =
-    "uid, user, name, hash, registry, permissions, packages, created_at, expires_at, last_used_at";
+    "uid, user, name, hash, kind, permissions, packages, created_at, expires_at, last_used_at";
 
 #[derive(Debug, Clone, SurrealValue)]
 struct TokenRow {
@@ -30,7 +30,7 @@ struct TokenRow {
     user: String,
     name: String,
     hash: String,
-    registry: String,
+    kind: String,
     permissions: Vec<String>,
     packages: Option<Vec<String>>,
     created_at: Datetime,
@@ -52,14 +52,14 @@ impl TryFrom<TokenRow> for ApiToken {
             })
             .collect::<Result<_, _>>()?;
         let hash = row.hash.parse().map_err(corrupt)?;
-        let registry = row.registry.parse().map_err(corrupt)?;
+        let kind = row.kind.parse().map_err(corrupt)?;
         Ok(ApiToken {
             id: TokenId(row.uid),
             user: UserId(row.user),
             name: row.name,
             hash,
             grant: Grant {
-                registry,
+                kind,
                 permissions,
                 packages: row.packages.map(|p| p.into_iter().collect()),
             },
@@ -77,7 +77,7 @@ impl SiteStore for SurrealSiteStore {
             user: token.user.0,
             name: token.name,
             hash: token.hash.to_string(),
-            registry: token.grant.registry.to_string(),
+            kind: token.grant.kind.to_string(),
             permissions: token
                 .grant
                 .permissions
@@ -350,11 +350,11 @@ fn parse_permission(name: &str) -> Option<Permission> {
 mod tests {
     use super::super::{COMPONENT, MIGRATIONS, connect, migrate};
     use super::*;
-    use crate::auth::{RegistryKind, TokenSecret};
+    use crate::auth::{TokenKind, TokenSecret};
     use crate::site::{authenticate, issue_token};
     use jiff::ToSpan;
 
-    const MODS: RegistryKind = RegistryKind::Rmod;
+    const MODS: TokenKind = TokenKind::Rmod;
 
     async fn store() -> SurrealSiteStore {
         let db = connect("mem://", "test", "test", None).await.unwrap();
@@ -379,7 +379,7 @@ mod tests {
         let user = UserId("alice's id".into());
 
         let grant = Grant {
-            registry: RegistryKind::Rpak,
+            kind: TokenKind::Rpak,
             permissions: [Permission::PublishUpdate, Permission::Yank].into(),
             packages: Some(["ui".to_owned()].into()),
         };
@@ -390,7 +390,7 @@ mod tests {
             authenticate(&store, MODS, &secret, now).await.unwrap(),
             None
         );
-        let found = authenticate(&store, RegistryKind::Rpak, &secret, now).await;
+        let found = authenticate(&store, TokenKind::Rpak, &secret, now).await;
         assert_eq!(found.unwrap().unwrap(), token);
         assert_eq!(
             store.tokens(&user).await.unwrap()[0].last_used_at,

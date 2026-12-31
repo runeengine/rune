@@ -67,9 +67,13 @@ Accounts and scopes made before a name was reserved are kept.
 ### Tokens
 
 Tokens start with `rmod_`, and those of the rpak registry are refused, even with the same accounts.
-Besides `token create`, which makes tokens with every permission that do not expire:
+Those that manage scopes start with `account_`, and can do nothing else. Besides `token create`, which
+makes tokens with every permission that do not expire:
 
 ```sh
+# A token to manage scopes.
+cargo run -p runeengine_rmod_registry --features embedded -- token create --login alice --scopes
+
 # Tokens of every account, or of one with --login. Their secrets are not kept.
 cargo run -p runeengine_rmod_registry --features embedded -- token list
 
@@ -122,7 +126,8 @@ By default a registry keeps its own accounts and scopes. Several can share those
 - The identity providers, sign-out URIs and reserved names are the accounts server's. The registry's
   own providers cannot be used along with it.
 - Tokens still belong to the registry, and are made and revoked at `/account`. `token` does not work.
-- Scopes cannot be changed through the registry, which can only read them.
+- Scopes are managed there, with tokens made there. The registry can only read them, and tells `scribe`
+  where to go.
 - While the accounts server cannot be reached, mods can be browsed and downloaded, but publishing,
   yanking and signing in answer 503.
 - Decide before opening the registry: accounts and scopes are not moved from one to the other.
@@ -155,11 +160,11 @@ cargo test -p runeengine_rmod_registry --features embedded
 - Mods are named in a scope, as `@alice/physics`. Publishing and yanking need a user who is a
   member of the scope, and a token allowing it: `publish_new` for a new mod, `publish_update` for
   a new version, or `yank`.
-- A scope is created explicitly, with a token allowing `manage_scopes`, by anyone: they become its
+- A scope is created explicitly, in the browser or with a token to manage scopes, by anyone: they become its
   admin. It cannot have the login of someone else's account, nor a new account the name of a
   scope, nor either a [reserved name](#reserved-names). Scopes cannot be deleted.
-- Admins of a scope also add and remove its members, by login, with a token allowing
-  `manage_scopes`. A scope always keeps at least one.
+- Admins of a scope also add and remove its members, by login, in the
+  same ways. A scope always keeps at least one.
 - The name, version and dependencies are read from the `rmod.toml` in the archive.
   Dependencies must already be published in this registry.
 - The [schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of a mod's config, if it takes one,
@@ -172,7 +177,7 @@ cargo test -p runeengine_rmod_registry --features embedded
 ## Status
 
 - Implemented: publish, download, index, mod details, search, yank and unyank, managing
-  scopes, `GET /api/v1/me`;
-  signing in with WorkOS, GitHub or OpenID Connect and managing tokens in the browser;
+  scopes, `GET /api/v1/me`, `GET /api/v1/info`;
+  signing in with WorkOS, GitHub or OpenID Connect and managing tokens and scopes in the browser;
   tokens for local accounts from the command line; pages for searching and browsing mods.
-- Not yet: searching in descriptions, and managing scopes in the browser.
+- Not yet: searching in descriptions.

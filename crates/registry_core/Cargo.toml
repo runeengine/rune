@@ -17,12 +17,13 @@ name = "registry_core"
 
 [dependencies]
 accounts_api = { workspace = true, optional = true }
-axum = { workspace = true, optional = true, features = ["form", "query"] }
+axum = { workspace = true, optional = true, features = ["form", "json", "query"] }
 base64 = { workspace = true, optional = true }
 getrandom.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 maud = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true, features = ["rustls", "form"] }
+rmod_api = { workspace = true, optional = true }
 serde = { workspace = true, features = ["std", "derive"] }
 serde_json = { workspace = true, optional = true }
 sha2.workspace = true
@@ -68,7 +69,7 @@ signin = ["dep:base64", "dep:reqwest", "dep:serde_json", "dep:url"]
 # Signing in with WorkOS AuthKit.
 workos = ["signin", "reqwest/json"]
 # The sign-in and account pages, as an axum router, and the client of an accounts server.
-web = ["signin", "dep:accounts_api", "dep:axum", "dep:maud", "dep:tracing"]
+web = ["signin", "dep:accounts_api", "dep:axum", "dep:maud", "dep:rmod_api", "dep:tracing"]
 
 [lints]
 workspace = true

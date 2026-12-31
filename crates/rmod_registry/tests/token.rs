@@ -46,9 +46,12 @@ fn create_list_revoke() {
     succeed(dir, &["create", "--login", "bob", "--name", "\u{1b}[2J"]);
     assert!(!succeed(dir, &["list"]).contains(secret.trim()));
 
+    let scopes = ["create", "--login", "bob", "--scopes"];
+    assert!(succeed(dir, &scopes).starts_with("account_"));
+
     let all = list(dir, &[]);
     let names: Vec<&str> = all.iter().map(|(_, name)| name.as_str()).collect();
-    assert_eq!(names, ["laptop", "ci", r"\u{1b}[2J"]);
+    assert_eq!(names, ["laptop", "ci", r"\u{1b}[2J", "cli"]);
     assert_eq!(list(dir, &["--login", "alice"]), all[..2]);
 
     // Only with the login it belongs to, and once.

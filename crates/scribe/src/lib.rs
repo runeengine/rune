@@ -71,6 +71,8 @@ pub enum Error {
     AlreadyStored { name: String, version: Version },
     /// The store does not hold this version of the mod.
     NotStored { name: String, version: Version },
+    /// Changing a scope needs a valid token to manage scopes at `server`, which keeps them.
+    NoAccountToken { server: String },
     /// The registry has no scope of this name, given without its `@`.
     NoScope { scope: String, registry: String },
     /// Some of a project's mods could not be resolved.
@@ -120,6 +122,10 @@ impl fmt::Display for Error {
             Self::NotStored { name, version } => {
                 write!(f, "`{name}` {version} is not in the store")
             }
+            Self::NoAccountToken { server } => write!(
+                f,
+                "changing scopes needs a valid token to manage scopes, created at {server}/account"
+            ),
             Self::NoScope { scope, registry } => {
                 write!(f, "{registry} has no scope named `@{scope}`")
             }

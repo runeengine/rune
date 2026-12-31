@@ -453,6 +453,24 @@ impl AccountStore for SurrealAccountStore {
         Ok(())
     }
 
+    async fn scopes_of(&self, user: &UserId) -> Result<Vec<(String, ScopeRole)>, StoreError> {
+        let rows: Vec<ScopeRow> = self
+            .db
+            .query(
+                "SELECT uid, name, members, admins, created_at FROM package_scope
+                 WHERE members CONTAINS $user ORDER BY name",
+            )
+            .bind(("user", user.0.clone()))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        let scope = |row: ScopeRow| Some((row.role(&user.0)?, row.name));
+        let scopes = rows.into_iter().filter_map(scope);
+        Ok(scopes.map(|(role, name)| (name, role)).collect())
+    }
+
     async fn add_scope_members(
         &self,
         name: &str,
