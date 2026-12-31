@@ -24,9 +24,12 @@ crate. For Rune, that is in [`rune_manifest`](https://github.com/runeengine/rune
   in. Lockfiles and the store record them; clients check them after unpacking.
 - **Checksums** (`Checksum`) are the SHA-256 of an archive. The registry index lists them, so that clients
   can check a download before unpacking it.
+- **Configs of a project's mods** (`Configs`) are put together of what the project and
+  [other mods](https://github.com/runeengine/rune/blob/main/spec/rpak.md#what-mods-write-in-configs) write, with where each
+  item is from. Two that write the same item are refused.
 - **Schemas of configs** are checked with the feature `config`: `Package::check_config_schema` says
   whether a mod has [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas), and `ConfigSchema` checks configs
-  by one. Both are given what the keywords start with that a runtime has reserved. Reading a package does
+  by one, and what a mod writes in the configs of those it depends on. Both are given what the keywords start with that a runtime has reserved. Reading a package does
   not check its schema, so that runtimes need no JSON Schema. `outline` says what a config can have, for
   people.
 
@@ -47,5 +50,5 @@ package.unpack("store/physics/1.2.0")?;
 
 - Implemented: reading packages from mod directories and archives, writing both, archive
   checksums and content hashes.
-- Implemented: checking the schemas of configs, and configs by them.
+- Implemented: checking the schemas of configs, putting configs together and checking them by the schemas.
 - Not yet: packaging other files (such as assets).

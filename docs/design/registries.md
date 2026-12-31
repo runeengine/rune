@@ -17,7 +17,7 @@ registry to turn on.
 
 - **Versions are immutable**: they can be yanked, never replaced. JSR also lets a version be deleted
   within 24 hours if hardly anyone has downloaded it. Here it cannot be.
-- **What is resolved against is apart from the API**: `GET /index/{scope}/{name}` can be served as
+- **What is resolved against is apart from the API**: `GET /index/@{scope}/{name}` can be served as
   static files, as JSR's `meta.json` can be cached apart from `api.jsr.io`. Archives never change, so
   they can be kept forever; only the index, which says what is yanked, has to be asked for again.
 - **Names that differ only in `-` and `_`** cannot both exist, as those that differ by a hyphen
@@ -32,8 +32,7 @@ Mods in a registry are too, instead of having flat names, each with its owners, 
   managed once rather than for each mod.
 - Names get longer. Projects write them once, in `rune.toml`, and give each mod a short alias.
 - It has to come before a public registry opens: published versions are never replaced, and their
-  name is in the `rmod.toml` that the content hash covers. No registry is in use yet, so nothing has
-  to be migrated.
+  name is in the `rmod.toml` that the content hash covers. The official one is only a prototype so far.
 
 ### Names
 
@@ -45,17 +44,21 @@ Mods in a registry are too, instead of having flat names, each with its owners, 
 
 ### Reserved names
 
-In every registry, whatever its settings, since they are the names of Rune's own products:
+In every registry, whatever its settings, since they are the names of the formats:
 
-- `@rune`, `@runeengine`, `@rune-engine`, `@rpak`, `@rpaks`, `@rmod`, `@rmods`, `@scribe`
+- `@rmod`, `@rmods`, `@rpak`, `@rpaks`
 
 By default, for each registry to change in its settings:
 
 - **General terms**: `@mod`, `@mods`
 - **Claiming to be official**: `@official`, `@std`, `@core`
 - **Claiming to run the registry**: `@admin`, `@support`, `@security`, `@staff`, `@system`, `@root`
-- **What Rune is built on**: `@bevy`, `@wasvy`. They are handed to those projects if they ask.
 - **Placeholders**: `@example`, `@test`, `@local`
+
+The official registry also reserves, in its settings:
+
+- **Rune's own products**: `@rune`, `@runeengine`, `@rune-engine`, `@scribe`
+- **What Rune is built on**: `@bevy`, `@wasvy`. They are handed to those projects if they ask.
 
 The second list can be changed because a self-hosted registry may well want `@core` or `@test` for
 ordinary use.
@@ -93,7 +96,8 @@ my_mod = { path = "../my_mod" }
 - `physics = { version = "1.2" }` still means the same as `physics = "1.2"`, but does not take
   `"@alice/physics@1.2"`: there is one way to write a mod of a registry.
 - The same mod under two aliases is an error.
-- `[dependencies]` in `rmod.toml` is written the same way.
+- `[dependencies]` in `rmod.toml` is written the same way, but for [its tables](../../spec/rmod.md#dependencies), which
+  can name a mod in a scope with `package`.
 - `rune.lock` records the mod's own name (`@alice/physics`), not the alias. Whether a mod's
   dependencies are there is also checked by their own names, since each mod and project chooses its
   own aliases.
