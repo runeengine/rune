@@ -178,14 +178,27 @@ fn to_toml(value: &Value) -> Option<String> {
 }
 
 /// `name` as a key in a TOML file.
-fn key(name: &str) -> String {
+pub fn key(name: &str) -> String {
     let is_bare = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     if !name.is_empty() && name.chars().all(is_bare) {
         name.to_owned()
     } else {
-        // Strings of JSON are strings of TOML, but for this character.
-        Value::from(name).to_string().replace('\u{7f}', "\\u007f")
+        quoted(name)
     }
+}
+
+/// `text` as a string in TOML, on one line and without control characters.
+pub fn quoted(text: &str) -> String {
+    let mut quoted = String::new();
+    // Strings of JSON are strings of TOML, but for the control characters that JSON allows.
+    for c in Value::from(text).to_string().chars() {
+        if c.is_control() {
+            quoted += &format!("\\u{:04x}", u32::from(c));
+        } else {
+            quoted.push(c);
+        }
+    }
+    quoted
 }
 
 #[cfg(test)]

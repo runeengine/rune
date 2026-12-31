@@ -104,6 +104,10 @@ and the binary is `rune`.
   kept, which is an error. The first line, `#:schema`, is for text editors: it names a copy of the schema in
   `.rune/schemas`, which this, `rune run` and `rune pack` keep up to date. `.rune` can be deleted, and has a
   `.gitignore` for itself.
+- `rune config show [MOD] [--project DIR] [--offline]`: prints what each mod gets as its config, or only `MOD`, by
+  what `rune.toml` calls it or by its own name, such as `@bob/pathfinding`. Next to each value is where it is from:
+  a file of the project, or a mod that depends on that one, and the mods that passed it on. Values that nobody
+  writes are not there. If a config is not valid, it then fails as `rune run` does.
 - `rune self uninstall [--yes] [--keep-data] [--dry-run]`: undoes what Rune's installers did: removes the executable, what
   they added to `PATH` (lines in shell profiles, or the user's `PATH` on Windows) and their
   receipt. It asks first, then whether to delete the runtimes, mods and credentials in `~/.rune`

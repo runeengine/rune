@@ -1,6 +1,7 @@
 mod cli;
 mod config;
 mod config_file;
+mod config_show;
 mod mods;
 mod package_manager;
 mod pick;
@@ -139,20 +140,23 @@ fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
 }
 
 fn config_command(global: &GlobalOptions, command: &ConfigCommand) -> ExitCode {
-    let ConfigCommand::New {
-        module,
-        project,
-        offline,
-    } = command;
-    let project_dir = project.as_deref().unwrap_or(Path::new("."));
-    let offline = *offline || pick::offline_from_env();
-    match config_file::new(project_dir, module, offline) {
-        Ok(path) => {
-            if !global.quiet {
-                println!("created {}", path.display());
-            }
-            ExitCode::SUCCESS
+    let (ConfigCommand::New { project, .. } | ConfigCommand::Show { project, .. }) = command;
+    let offline = project.offline || pick::offline_from_env();
+    let project = project.project.as_deref().unwrap_or(Path::new("."));
+    let result = match command {
+        ConfigCommand::New { module, .. } => {
+            config_file::new(project, module, offline).map(|path| {
+                if !global.quiet {
+                    println!("created {}", path.display());
+                }
+            })
         }
+        ConfigCommand::Show { module, .. } => {
+            config_show::show(project, module.as_deref(), offline)
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::FAILURE

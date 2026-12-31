@@ -390,8 +390,15 @@ the mods. It is the authors of mods who can avoid it, [below](#what-belongs-in-a
 The items are then put together and **the result is checked against the schema**, not each part, since
 a part may lack what is required. Items nobody wrote are left to the defaults in the mod's own code.
 
-Errors name the file and the item that somebody wrote, also where a mod passed it on. A command, such
-as `rune config pathfinding`, should print the result with where each value is from.
+Errors name the file and the item that somebody wrote, also where a mod passed it on. `rune config show`
+prints the result with where each value is from. It does so for configs that are not valid too, which is
+when one looks for that, and then says what is wrong with them:
+
+```text
+# @bob/pathfinding
+diagonal = false  # @alice/enemies
+max_paths = 300   # config/enemies.toml: path_limit, through @alice/enemies
+```
 
 ### Items that only the project decides
 
@@ -738,8 +745,7 @@ Each is of use without the next.
 5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
 6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
 7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
-   each item. The registry does not show conflicts yet, nor is there a command that prints a config with where
-   each value is from.
+   each item. `rune config show` prints the result. The registry does not show conflicts yet.
 8. **For people** (done): [completion and a file to start from](#writing-one),
    [schemas from Rust structs](#written-from-code), and the config on the registry's pages. Not yet: a form, and
    [help with `rmod.toml`](#editing-rmodtoml).
