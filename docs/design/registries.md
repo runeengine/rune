@@ -202,8 +202,8 @@ one may turn them off.
 
 - **The rpak registry**: tokens from CI, provenance, archiving and limits are not about mods, and
   would go in `registry_core` for both.
-- Accounts and scopes of the official rmod and rpak registries are to be shared: see
-  [One set of accounts](shared-accounts.md).
+- Accounts and scopes of the official registries are to move to an accounts server that they share:
+  see [One set of accounts](shared-accounts.md).
 
 ## Sources
 
