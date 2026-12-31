@@ -14,6 +14,8 @@ command = "worker-build --release"
 
 [vars]
 RMOD_REGISTRY_PUBLIC_URL = "https://rmod.io"
+RMOD_REGISTRY_DB_NAMESPACE = "registry"
+RMOD_REGISTRY_WORKOS_DISPLAY_NAME = "Rune account"
 
 [observability]
 enabled = true

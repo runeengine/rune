@@ -12,8 +12,8 @@ use axum::routing::{get, put};
 use jiff::Timestamp;
 use registry_core::web::{WebConfig, WebState};
 use registry_core::{
-    AccountStore, ApiToken, BlobKey, BlobStore, Permission, ReservedNames, Scope, ScopeRole,
-    StoreError, TokenSecret, User, UserId,
+    AccountStore, ApiToken, BlobKey, BlobStore, Permission, RegistryKind, ReservedNames, Scope,
+    ScopeRole, StoreError, TokenSecret, User, UserId,
 };
 use rmod::{Checksum, Limits, Package};
 use rmod_api::paths;
@@ -76,6 +76,10 @@ where
 
     fn web(&self) -> &WebConfig {
         &self.web
+    }
+
+    fn kind(&self) -> RegistryKind {
+        RegistryKind::Rmod
     }
 
     fn reserved_names(&self) -> &ReservedNames {
@@ -237,7 +241,7 @@ async fn authenticate<A: AccountStore>(
         ApiError::new(
             StatusCode::UNAUTHORIZED,
             ErrorCode::Unauthorized,
-            "this needs a valid API token, sent as `Authorization: Bearer <token>`",
+            "this needs a valid API token of this registry, sent as `Authorization: Bearer <token>`",
         )
     };
     let secret = headers
@@ -245,7 +249,7 @@ async fn authenticate<A: AccountStore>(
         .and_then(|value| value.to_str().ok())
         .and_then(TokenSecret::from_authorization)
         .ok_or_else(unauthorized)?;
-    registry_core::authenticate(accounts, &secret, Timestamp::now())
+    registry_core::authenticate(accounts, RegistryKind::Rmod, &secret, Timestamp::now())
         .await?
         .ok_or_else(unauthorized)
 }

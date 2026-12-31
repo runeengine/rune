@@ -81,5 +81,5 @@ checked. The rules are those of [rpaks](rpak-format.md#runtimename).
 
 - **The entry**: a component imports the host API of the runtimes it is for. `[compat]` says which these
   are, and nothing checks that yet.
-- **API tokens, cookies and settings of the registries**, which still have names of Rune's. They are not
-  part of the format.
+- **Names a registry reserves by default**: `rune` and others of the project that makes it. They are
+  a setting of each registry, not part of the format.

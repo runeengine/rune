@@ -21,9 +21,10 @@ specific to its package format.
   (a GitHub OAuth app) and `OidcProvider` (any OpenID Connect provider, from its issuer URL).
 - **Pages** (`web`, feature `web`): an axum router for signing in, choosing a login the first
   time, and creating and revoking API tokens. A registry implements `WebState` and merges it.
-- **API tokens** (`auth`): random tokens prefixed with `rune_`, shown once and stored only as
-  their SHA-256. A token's `Grant` limits it to some permissions (publish new packages,
-  publish updates, yank, manage scopes) and optionally to some packages.
+- **API tokens** (`auth`): random tokens, shown once and stored only as their SHA-256. They start with
+  the name of the registry they are for, `rmod_` or `rpak_`, and any other refuses them. A token's
+  `Grant` has the registry, and limits it to some permissions (publish new packages, publish
+  updates, yank, manage scopes) and optionally to some packages.
 - **Archive storage** (`storage`): `BlobStore` keeps archives by key outside the database.
   `FsBlobStore` uses a directory, enough for a small self-hosted registry.
 

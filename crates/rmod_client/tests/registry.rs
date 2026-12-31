@@ -1,7 +1,7 @@
 //! The client against a real registry server, over HTTP on a local port.
 
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, issue_token,
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, RegistryKind, issue_token,
 };
 use rmod::{Checksum, Package};
 use rmod_api::{ErrorCode, Role, SearchQuery};
@@ -36,7 +36,7 @@ fn start_registry() -> (String, String) {
                 &registry.accounts,
                 &user.id,
                 "test".into(),
-                Grant::full(),
+                Grant::full(RegistryKind::Rmod),
                 now,
                 None,
             )
@@ -177,7 +177,7 @@ fn changes_need_a_token() {
         .unwrap_err();
     assert!(matches!(err, Error::NoToken), "{err}");
 
-    let wrong = Client::new(&url).with_token("rune_wrong");
+    let wrong = Client::new(&url).with_token("rmod_wrong");
     let err = wrong.publish(&archive("@alice/ui", "1.0.0")).unwrap_err();
     assert_eq!(err.code(), Some(ErrorCode::Unauthorized), "{err}");
     let err = wrong.me().unwrap_err();
