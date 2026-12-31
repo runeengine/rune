@@ -18,12 +18,12 @@ crate-type = ["cdylib"]
 # Only for Workers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
 [target.'cfg(target_family = "wasm")'.dependencies]
 axum.workspace = true
-registry_core = { workspace = true, features = ["surrealdb-http", "web", "workos"] }
+registry_core = { workspace = true, features = ["surrealdb-http", "web"] }
 rmod_registry = { workspace = true, default-features = false }
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["fmt"] }
 worker.workspace = true
+worker_common.workspace = true
 
 [lints]
 workspace = true

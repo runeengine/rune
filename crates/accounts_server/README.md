@@ -91,4 +91,5 @@ registry, which says where this server is.
 ## Status
 
 - Implemented: signing in to sites, the API for registries, and managing scopes.
-- Not yet: a build for Cloudflare Workers.
+- The official one is to run on Cloudflare Workers, from
+  [`accounts_server_worker`](https://github.com/runeengine/rune/tree/main/crates/accounts_server_worker).

@@ -1,4 +1,4 @@
-//! What the registry logs, on the Worker's console.
+//! What a server logs, on the Worker's console.
 
 use std::io;
 use tracing::Level;
