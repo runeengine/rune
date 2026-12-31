@@ -116,7 +116,8 @@ Sites have different hosts and share no cookie. The accounts server hands each o
 - The site keeps the login in its session, only to show it. Pages of signed-in people need no request
   for it.
 - Signing out ends the session of the site, that of the accounts server and that of WorkOS. Other
-  sites stay signed in, as now.
+  sites stay signed in, as now: signing out is about the site it is done on, and the accounts server
+  does not tell the others.
 
 ## Asking the accounts server
 
@@ -239,4 +240,3 @@ The rpak registry has no publishing yet, and is made this way from the start.
 
 - What is the prefix of the accounts server's tokens?
 - Should `scribe` get its tokens by signing in with the browser, so that needing two is not noticed?
-- Should signing out of one site sign out of the others? The accounts server would have to tell them.
