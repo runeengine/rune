@@ -1,5 +1,6 @@
 //! Building and reading rpak archives.
 
+use crate::configs::{self, CONFIG_DIR, config_path, read_configs};
 use crate::ignore_file::read_assets;
 use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use flate2::read::GzDecoder;
@@ -51,6 +52,8 @@ pub struct Package {
     lock_toml: Option<String>,
     /// The bundled mods, by their aliases: exactly those the manifest declares.
     mods: BTreeMap<String, rmod::Package>,
+    /// The configs of mods, in TOML, by the aliases of the mods.
+    configs: BTreeMap<String, String>,
     /// The assets, by path inside [`ASSETS_DIR`].
     assets: BTreeMap<String, Vec<u8>>,
 }
@@ -90,12 +93,25 @@ impl Package {
             lock,
             lock_toml,
             mods: by_alias,
+            configs: BTreeMap::new(),
             assets,
         })
     }
 
-    /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock` and
-    /// assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
+    /// The package with `configs`, the contents of the files the project configures its mods with,
+    /// by the aliases of the mods. All of them have to take a config; whether the files fit the
+    /// schemas is not checked.
+    pub fn with_configs(mut self, configs: BTreeMap<String, String>) -> Result<Self, Error> {
+        let takes_config = takes_config(&self.mods);
+        for alias in configs.keys() {
+            configs::check_alias(alias, takes_config.get(alias.as_str()).copied())?;
+        }
+        self.configs = configs;
+        Ok(self)
+    }
+
+    /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock`,
+    /// configs and assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
     /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of `rune.toml` may only
     /// have what the format does.
     pub fn from_project_dir(
@@ -115,6 +131,8 @@ impl Package {
         };
         let (assets, excluded) = read_assets(dir)?;
         let package = Self::new(manifest_toml, lock_toml, mods, assets)?;
+        let configs = read_configs(dir, &takes_config(&package.mods))?;
+        let package = package.with_configs(configs)?;
         Ok((package, excluded))
     }
 
@@ -133,11 +151,16 @@ impl Package {
             .transpose()?;
 
         let mut assets = BTreeMap::new();
+        let mut configs = BTreeMap::new();
         let mut mod_files: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
         for (path, data) in files {
             match path.split_once('/') {
                 Some((ASSETS_DIR, inner)) => {
                     assets.insert(inner.to_owned(), data);
+                }
+                Some((CONFIG_DIR, inner)) => {
+                    let data = utf8(&path, data)?;
+                    configs.insert(configs::alias(inner)?.to_owned(), data);
                 }
                 Some((MODS_DIR, inner)) if inner.contains('/') => {
                     let (name, inner) = inner.split_once('/').expect("it holds a `/`");
@@ -159,7 +182,7 @@ impl Package {
                 }),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Self::new(manifest_toml, lock_toml, mods, assets)
+        Self::new(manifest_toml, lock_toml, mods, assets)?.with_configs(configs)
     }
 
     /// Builds the package's archive.
@@ -198,6 +221,9 @@ impl Package {
             for (path, data) in module.files() {
                 files.insert(format!("{MODS_DIR}/{name}/{path}"), data);
             }
+        }
+        for (alias, config) in &self.configs {
+            files.insert(config_path(alias), config.as_bytes());
         }
         for (path, data) in &self.assets {
             files.insert(format!("{ASSETS_DIR}/{path}"), data);
@@ -256,12 +282,24 @@ impl Package {
             .map(|(alias, module)| (alias.as_str(), module))
     }
 
+    /// The configs the project gives its mods, in TOML, by the aliases of the mods.
+    pub fn configs(&self) -> &BTreeMap<String, String> {
+        &self.configs
+    }
+
     /// Path in the archive of the entry component of `module`, which a package has under `alias`.
     pub fn entry_path(alias: &str, module: &rmod::Package) -> String {
         let info = &module.manifest().module;
         let entry = archive_path(&info.entry).expect("rmod.toml checks that its entry is inside");
         format!("{MODS_DIR}/{alias}/{entry}")
     }
+}
+
+/// The aliases of `mods`, and whether each takes a config.
+fn takes_config(mods: &BTreeMap<String, rmod::Package>) -> BTreeMap<&str, bool> {
+    mods.iter()
+        .map(|(alias, module)| (alias.as_str(), module.config_schema().is_some()))
+        .collect()
 }
 
 /// Checks that `mods` are exactly those `manifest` declares, at versions that fit it, `lock`

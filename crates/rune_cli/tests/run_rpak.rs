@@ -301,3 +301,47 @@ fn an_rpak_for_other_runtimes_is_not_run() {
         "{stderr}"
     );
 }
+
+#[test]
+fn configs_in_an_rpak_are_checked_before_it_runs() {
+    let setup = Setup::new();
+    let run = |config: &str| {
+        let schema = r#"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": { "speed": { "type": "number" } }
+        }"#;
+        let manifest = "[mod]\nname = \"ui\"\nversion = \"0.1.0\"\nentry = \"mod.wasm\"\n\
+                        [config]\nschema = \"config.schema.json\"\n";
+        let files = [
+            ("rmod.toml", manifest),
+            ("mod.wasm", "component"),
+            ("config.schema.json", schema),
+        ];
+        let files = files.map(|(path, data)| (path.to_owned(), data.as_bytes().to_vec()));
+        let ui = rmod::Package::from_files(files.into()).unwrap();
+        let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\
+                       [compat]\nrune = \"0.0.3\"\n[mods]\nui = { path = \"ui\" }\n";
+        let package = Package::new(project.to_owned(), None, [("ui".to_owned(), ui)], [].into())
+            .unwrap()
+            .with_configs([("ui".to_owned(), config.to_owned())].into())
+            .unwrap();
+        let path = setup.path("game.rpak");
+        fs::write(&path, package.to_archive()).unwrap();
+        setup.run(&path, &[])
+    };
+    let output = run("speed = 2\n");
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let output = run("speed = \"fast\"\n");
+    assert!(!output.status.success());
+    let message = stderr(&output);
+    assert!(message.contains("config/ui.toml: `speed`"), "{message}");
+
+    // Whoever made the rpak does not get to command the terminal.
+    let output = run("speed = \u{1b}[2J\n");
+    assert!(!output.status.success());
+    let message = stderr(&output);
+    assert!(message.contains("config/ui.toml: "), "{message}");
+    assert!(!message.contains('\u{1b}'), "{message:?}");
+}

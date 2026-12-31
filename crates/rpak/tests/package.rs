@@ -415,3 +415,70 @@ fn mods_have_the_schemas_of_their_configs() {
     let error = error.to_string();
     assert!(error.contains("missing config schema"), "{error}");
 }
+
+/// A project with `ui`, which takes a config, and `physics`, which does not.
+fn with_config(configs: &[(&str, &str)]) -> Result<Package, Error> {
+    let toml = "[mod]\nname = \"ui\"\nversion = \"0.1.0\"\nentry = \"ui.wasm\"\n\n\
+                [config]\nschema = \"config.schema.json\"\n";
+    let files = [
+        ("rmod.toml", toml),
+        ("ui.wasm", "component"),
+        ("config.schema.json", "{}"),
+    ];
+    let files = files.map(|(path, data)| (path.to_owned(), data.as_bytes().to_vec()));
+    let ui = rmod::Package::from_files(files.into()).unwrap();
+    let mods = vec![("ui".to_owned(), ui), bundled("physics", "1.2.3", "")];
+    let configs = configs
+        .iter()
+        .map(|(alias, config)| ((*alias).to_owned(), (*config).to_owned()))
+        .collect();
+    Package::new(PROJECT.to_owned(), None, mods, assets())?.with_configs(configs)
+}
+
+#[test]
+fn configs_are_packed_for_mods_that_take_one() {
+    let package = with_config(&[("ui", "text = \"a\"\n")]).unwrap();
+    assert_eq!(package.files()["config/ui.toml"], b"text = \"a\"\n");
+    let read = Package::from_archive(&package.to_archive(), Limits::default()).unwrap();
+    assert_eq!(read, package);
+    assert_eq!(read.configs()["ui"], "text = \"a\"\n");
+
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path().join("a");
+    package.unpack(&dir).unwrap();
+    let mods = || {
+        ["ui", "physics"].map(|alias| {
+            let module = rmod::Package::from_mod_dir(dir.join("mods").join(alias));
+            (alias.to_owned(), module.unwrap())
+        })
+    };
+    assert_eq!(Package::from_project_dir(&dir, mods()).unwrap().0, package);
+    // Left behind by a system, rather than mistyped.
+    std::fs::write(dir.join("config/.DS_Store"), "").unwrap();
+    assert_eq!(Package::from_project_dir(&dir, mods()).unwrap().0, package);
+
+    for (name, expected) in [
+        ("physics.toml", "takes no config"),
+        ("iu.toml", "not in [mods]"),
+        ("ui.yaml", "is not named"),
+        ("ui", "is not named"),
+    ] {
+        let path = dir.join("config").join(name);
+        std::fs::write(&path, "").unwrap();
+        let error = Package::from_project_dir(&dir, mods()).unwrap_err();
+        assert!(error.to_string().contains(expected), "{name}: {error}");
+        std::fs::remove_file(path).unwrap();
+
+        let path = format!("config/{name}");
+        let files = package.files();
+        let mut files: Vec<_> = files
+            .iter()
+            .map(|(path, data)| (path.as_str(), tar::EntryType::Regular, *data))
+            .collect();
+        files.push((path.as_str(), tar::EntryType::Regular, b""));
+        let error = Package::from_archive(&raw_archive(&files), Limits::default()).unwrap_err();
+        assert!(error.to_string().contains(expected), "{name}: {error}");
+    }
+    let error = with_config(&[("physics", "")]).unwrap_err().to_string();
+    assert!(error.contains("takes no config"), "{error}");
+}

@@ -36,8 +36,8 @@ physics = "@alice/physics@1.2"           # a mod of a registry, and the versions
 - The keys of `[dependencies]` are aliases, which only this file uses: `Manifest::dependencies` has
   the mods by their own names. `physics = "1.2"` is the mod whose own name is `physics`.
 - `[config]` says that the mod takes a config, and names its
-  [schema](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas). Projects cannot give a
-  mod its config yet.
+  [schema](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas). Projects write it in
+  `config/<alias>.toml`, which is checked but not given to the mod yet.
 
 In a mod directory, the version can be taken from the manifest of another package manager, so that
 it is written once:

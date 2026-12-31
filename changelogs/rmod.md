@@ -20,7 +20,7 @@
   the content hash. Mods without one keep their hash. Earlier versions cannot read such rmods.
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
-- The feature `config`, with `Package::check_config_schema`.
+- The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs.
 - `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 
 ### Changed

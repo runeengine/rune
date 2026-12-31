@@ -28,6 +28,8 @@ pub struct ResolvedMod {
     pub dir: PathBuf,
     /// Absolute path of the wasm component to load.
     pub entry: PathBuf,
+    /// Absolute path of the JSON Schema of the mod's config, if it takes one.
+    pub config_schema: Option<PathBuf>,
     /// For a store mod, what pins it: its source and content hash.
     pub locked: Option<LockedMod>,
     /// The runtimes the mod works with, from its `rmod.toml`.
@@ -255,11 +257,12 @@ fn resolve_dir(
     if !entry.is_file() {
         return Err(format!("entry {} does not exist", entry.display()));
     }
-    if let Some(config) = &mod_manifest.config {
-        let schema = dir.join(&config.schema);
-        if !schema.is_file() {
-            return Err(format!("config schema {} does not exist", schema.display()));
-        }
+    let config_schema = mod_manifest
+        .config
+        .as_ref()
+        .map(|config| dir.join(&config.schema));
+    if let Some(schema) = config_schema.as_ref().filter(|schema| !schema.is_file()) {
+        return Err(format!("config schema {} does not exist", schema.display()));
     }
 
     let module = ResolvedMod {
@@ -269,6 +272,7 @@ fn resolve_dir(
         origin,
         dir,
         entry,
+        config_schema,
         locked,
         compat: mod_manifest.compat.clone(),
     };

@@ -1,4 +1,5 @@
 mod cli;
+mod config;
 mod mods;
 mod package_manager;
 mod pick;

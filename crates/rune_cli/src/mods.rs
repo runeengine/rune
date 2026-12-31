@@ -36,7 +36,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
     let manifest = Manifest::from_project_dir(project_dir).map_err(|e| e.to_string())?;
     let requirement = manifest.rune().map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
-        return Ok(ModList::default());
+        return list(project_dir, requirement, Vec::new());
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
@@ -86,7 +86,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
     }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(requirement, resolved)
+    list(project_dir, requirement, resolved)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
@@ -123,8 +123,10 @@ fn build_mods(
     Ok(())
 }
 
-/// The mod list of `resolved`, the mods of a project with `requirement`, if all of them fit it.
+/// The mod list of `resolved`, the mods of the project in `project_dir` with `requirement`, if all
+/// of them fit it, and the project's configs fit them.
 pub fn list(
+    project_dir: &Path,
     requirement: Option<&VersionReq>,
     resolved: Vec<ResolvedMod>,
 ) -> Result<ModList, String> {
@@ -136,6 +138,7 @@ pub fn list(
         }
         .to_string());
     }
+    crate::config::check(project_dir, &resolved)?;
     let mods = resolved
         .into_iter()
         .map(|module| LaunchMod {
