@@ -1,7 +1,7 @@
 # What a mod exposes, and how a project fills it in
 
 Status: draft design. Implemented, but for what [the steps](#steps) say is left, and for
-[placing and connecting](#later-placing-and-connecting), which are only sketched. What has to be followed is
+[placing](placing.md), which is a design of its own, and connecting, which is only sketched. What has to be followed is
 in the specifications of [rmods](../../spec/rmod.md) and [rpaks](../../spec/rpak.md) alone. This is why it is
 so, and what is to come.
 
@@ -25,9 +25,9 @@ in its code, so changing either took Rust and a build. What was missing:
 | 1 | A mod cannot say which values and assets it takes | [The schema](#the-schema) |
 | 2 | A project cannot give a mod values | [The config files](#the-config-files), [passing](#passing-them-to-the-mod) |
 | 3 | A mod cannot use an asset the project chose | [Assets](#assets) |
-| 4 | Mods cannot be placed in a scene or connected without code | [Later](#later-placing-and-connecting) |
+| 4 | Mods cannot be placed in a scene or connected without code | [Placing](placing.md), [later](#later-placing-and-connecting) |
 
-This is about 1 to 3. 4 is only sketched, so that 1 to 3 do not get in its way.
+This is about 1 to 3. 4 is only touched on, so that 1 to 3 do not get in its way.
 
 ## In short
 
@@ -183,7 +183,7 @@ physics2 = "@bob/physics@>=1.2, <2"     # config/physics2.toml
   if the schema requires something that no mod passes. A project only writes what it changes.
 - **They belong to a mod in a project, not to an entity**, and a project cannot have the same mod
   twice. Two spinners with different speeds are a list in the mod's own schema, or a matter of
-  [placing](#later-placing-and-connecting).
+  [placing](placing.md).
 - **They are not secret**: they are in the rpak, and every mod can read them.
 
 How the files are written and packed is in the [specification](../../spec/rpak.md#configs).
@@ -454,7 +454,7 @@ commands.spawn(&[component("pathfinding::Grid", json!({ "size": 32 }))]);
   cannot tell which mods are made for others, so this is for the book.
 - **A mod should pass on only what it needs to.** Every item it writes is one that no other can.
 - What a component takes cannot be declared yet, nor written by a project without code. That comes
-  with [placing](#placing), so until then a mod may need a config where a component would be right.
+  with [placing](placing.md), so until then a mod may need a config where a component would be right.
 
 ### Schemas that rarely conflict
 
@@ -500,7 +500,7 @@ and long lists, which are tedious in TOML. It is left out for now:
 - TOML 1.1, which the `toml` crate here reads, allows line breaks in inline tables. That takes away
   some of the pain of nesting.
 - If a config is large because it lists what is in a level, the answer is
-  [placing](#later-placing-and-connecting), not another format.
+  [placing](placing.md), not another format.
 
 What a schema describes is JSON's data model, and the mod only ever sees JSON. The format of the file
 is between `rune` and the project's author, so **a mod has no say in it**. Should YAML come, it is
@@ -702,23 +702,12 @@ component(SPRITE, json!({ "image": { "Path": config.background } }))
 ## Later: placing and connecting
 
 With configs alone, a project can only change what the author of a mod thought of. Two things go
-further. Neither is designed; this is how they would fit.
+further.
 
 ### Placing
 
-"Three enemies here, one of them faster" is about entities. A mod would have schemas for its
-components, as it has one for its config:
-
-```toml
-[components.enemy]
-schema = "enemy.schema.json"
-```
-
-A scene, a file in `assets`, would then list entities with their values, checked by the same function
-and shown by the same editor.
-
-What the scene's file is, is open. Bevy's own format (BSN) is preferable to one of ours if its files
-can be loaded by then and can hold components that no Rust type stands behind.
+"Three enemies here, one of them faster" is about entities. A mod has schemas for its components, as it has one for
+its config, and a project lists entities with their values in scenes. That has [a design of its own](placing.md).
 
 ### Connecting
 
@@ -760,7 +749,7 @@ Each is of use without the next.
    `rmod.toml`](#editing-rmodtoml) too. Not yet: a form, and a language server.
 9. **Items for the project alone** (done): [`x-rmod-project-only`](#items-that-only-the-project-decides).
 
-Placing and connecting get a design of their own after that.
+[Placing](placing.md) comes after that, and then connecting.
 
 ## Open questions
 
