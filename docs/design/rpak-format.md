@@ -126,7 +126,7 @@ once, in `rune_manifest`:
 | | Given to | For Rune |
 |---|---|---|
 | The name in `[compat]` | `Compat::versions_of`, `Manifest::versions_of` | `rune` |
-| What its keywords start with in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_config_schema` | `x-rune-` |
+| Its keywords in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_config_schema` | `x-rune-asset`; no others may start with `x-rune-` |
 | The manifest and lockfile in a project directory | `ProjectFiles` | `rune.toml`, `rune.lock` |
 
 So these crates read the versions of a runtime only when asked for that runtime. That `compat.rune` is a

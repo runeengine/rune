@@ -12,6 +12,8 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
   elsewhere than the file system.
 - Mods get the config that the project gives them, as the JSON of a component named
   `rune:config/<the mod's own name>`. In the library, it is `ModConfig`.
+- Mods can give components assets by path: `{ "image": { "Path": "player.png" } }` is a `Sprite` with
+  that image.
 
 ### Changed
 

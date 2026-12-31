@@ -16,8 +16,8 @@
   settings for one, and `title` in `[project]` what people see. Earlier versions ignore all three.
 - `Manifest::compat`, `Manifest::runtime`, `Project::title`,
   `Project::display_name`, `check_top_level`, `invalid_name` and `Error::Compat`.
-- What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `RESERVED_KEYWORDS`,
-  `PROJECT_FILES`, `project_versions`, `mod_versions` and `check_compat`.
+- What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `CONFIG_KEYWORDS`,
+  `PROJECT_FILES`, `project_versions`, `mod_versions`, `check_compat` and `check_asset`.
 
 ### Changed
 

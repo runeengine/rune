@@ -2,6 +2,7 @@
 //! Rune home, by the hash of the archive, and then run as a project directory whose mods are those
 //! it bundles.
 
+use crate::config::Purpose;
 use crate::mods::Build;
 use crate::mods::ProjectMods;
 use crate::size;
@@ -44,7 +45,7 @@ pub fn pack(
     let project_dir = std::path::absolute(project_dir)
         .map_err(|e| format!("invalid path {}: {e}", project_dir.display()))?;
     let offline = offline || crate::pick::offline_from_env();
-    let mods = crate::mods::resolve(&project_dir, offline, build)?
+    let mods = crate::mods::resolve(&project_dir, offline, build, Purpose::Pack)?
         .list
         .mods
         .into_iter()
@@ -231,7 +232,7 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
 
 /// The mods the rpak unpacked in `dir` bundles, each fitting its Rune requirement. Neither the
 /// mod store nor a registry is used, nor the `path` a mod had where the rpak was made.
-pub fn mods(dir: &Path) -> Result<ProjectMods, String> {
+pub fn mods(dir: &Path, purpose: Purpose) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     let mods = manifest
@@ -254,5 +255,5 @@ pub fn mods(dir: &Path) -> Result<ProjectMods, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    crate::mods::list(dir, requirement.as_ref(), mods)
+    crate::mods::list(dir, requirement.as_ref(), mods, purpose)
 }

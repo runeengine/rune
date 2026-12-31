@@ -3,7 +3,7 @@
 use crate::package::ASSETS_DIR;
 use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
@@ -16,9 +16,23 @@ type Assets = BTreeMap<String, Vec<u8>>;
 
 /// The assets of the project in `dir`, and what is left out of them.
 pub(crate) fn read_assets(dir: &Path) -> Result<(Assets, Vec<Excluded>), Error> {
+    let (paths, excluded) = list_assets(dir)?;
+    let read = |name: String| {
+        let path = dir.join(ASSETS_DIR).join(&name);
+        let data = std::fs::read(&path).map_err(|e| error(&path, e))?;
+        Ok((name, data))
+    };
+    let assets = paths.into_iter().map(read).collect::<Result<_, _>>()?;
+    Ok((assets, excluded))
+}
+
+/// The paths of the assets that an rpak of the project in `dir` has, inside [`ASSETS_DIR`], and what is
+/// left out of them (see [`IGNORE_FILE_NAME`]), sorted by path. The files are not read.
+pub fn list_assets(dir: impl AsRef<Path>) -> Result<(BTreeSet<String>, Vec<Excluded>), Error> {
+    let dir = dir.as_ref();
     let mut reader = Reader {
         rules: rules(dir)?,
-        assets: BTreeMap::new(),
+        assets: BTreeSet::new(),
         excluded: Vec::new(),
     };
     let assets_dir = dir.join(ASSETS_DIR);
@@ -54,7 +68,7 @@ fn rules(dir: &Path) -> Result<Gitignore, Error> {
 
 struct Reader {
     rules: Gitignore,
-    assets: Assets,
+    assets: BTreeSet<String>,
     excluded: Vec<Excluded>,
 }
 
@@ -65,7 +79,7 @@ impl Reader {
         parent || self.rules.matched(path, is_dir).is_ignore()
     }
 
-    /// Reads `dir`, whose files' paths start with `prefix`.
+    /// Lists `dir`, whose files' paths start with `prefix`.
     fn read_dir(&mut self, dir: &Path, prefix: &str, excluded: bool) -> Result<(), Error> {
         for entry in std::fs::read_dir(dir).map_err(|e| error(dir, e))? {
             let path = entry.map_err(|e| error(dir, e))?.path();
@@ -83,8 +97,7 @@ impl Reader {
                 let path = format!("{ASSETS_DIR}/{name}");
                 self.excluded.push(Excluded { path, size });
             } else {
-                let data = std::fs::read(&path).map_err(|e| error(&path, e))?;
-                self.assets.insert(name, data);
+                self.assets.insert(name);
             }
         }
         Ok(())

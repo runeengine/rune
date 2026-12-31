@@ -21,7 +21,7 @@ use tokio::time::sleep;
 pub struct Prepared {
     pub seconds: String,
     pub cached: Cached,
-    /// The path and text of each.
+    /// The path of each, and its text if it is one.
     pub assets: Vec<(String, String)>,
 }
 
@@ -37,9 +37,24 @@ pub const DEMO_TEXT: &str = "Hello from a config";
 
 const PREPARED: &str = "(async () => {
     const { cached, seconds, assets } = window.prepared;
-    const texts = assets.map(async ([path, file]) => [path, await file.text()]);
+    const text = async (path, file) => path.endsWith('.txt') ? await file.text() : '';
+    const texts = assets.map(async ([path, file]) => [path, await text(path, file)]);
     return { cached, seconds, assets: await Promise.all(texts) };
 })()";
+
+/// How many pixels of a picture, a PNG, are of the color of the demo's `mark.png`.
+const MARK_PIXELS: &str = "async (png) => {
+    const picture = await createImageBitmap(new Blob([new Uint8Array(png)]));
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+    context.drawImage(picture, 0, 0);
+    const { data } = context.getImageData(0, 0, picture.width, picture.height);
+    const is = (i, color) => Math.abs(data[i] - color) < 12;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+        if (is(i, 232) && is(i + 1, 96) && is(i + 2, 48)) count += 1;
+    }
+    return count;
+}";
 
 pub async fn run(screenshot: Option<&Path>) -> Result<()> {
     let interface = pack("interface")?;
@@ -142,11 +157,23 @@ pub async fn runs_with<'a>(
         Ok(changes >= 3)
     })
     .await?;
+    // The image that its config names, which the mod only has the path of.
+    page.wait_for("the image", async || {
+        let shown = page.screenshot(500).await?;
+        let pixels: u32 = page
+            .evaluate(&format!("({MARK_PIXELS})({shown:?})"))
+            .await?;
+        Ok(pixels > 1000)
+    })
+    .await?;
     page.has_no_errors()?;
     // Comes after the mod, when the page gets to it.
     page.wait_until_ready().await?;
     let prepared: Prepared = page.evaluate(PREPARED).await?;
-    let assets = vec![("note.txt".to_owned(), note.to_owned())];
+    let assets = [("mark.png", ""), ("note.txt", note)];
+    let assets = assets
+        .map(|(path, text)| (path.to_owned(), text.to_owned()))
+        .to_vec();
     same("the assets", &prepared.assets, &assets)?;
     Ok((page, prepared))
 }

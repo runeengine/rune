@@ -136,6 +136,7 @@ UTF-8.
   starts with `.`, `Thumbs.db` and `desktop.ini`, and must not package them.
 - A config must fit the [schema](rmod.md#config-schemas) of the mod, once it is made JSON as below. A
   file that is missing counts as an empty one.
+- Assets that they name for [a keyword of the runtime](rmod.md#keywords-of-runtimes) must be there.
 - They are not secret: whoever has the rpak can read them.
 
 What is checked by the schema is this JSON:

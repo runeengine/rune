@@ -431,7 +431,7 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
             let package = crate::store::read_mod_dir(dir)?;
             package
-                .check_config_schema(rune_manifest::RESERVED_KEYWORDS)
+                .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
                 .map_err(Error::Package)?;
             rune_manifest::check_compat(&package.manifest().compat).map_err(Error::Compat)?;
             let published = signed_in_client(registry)?

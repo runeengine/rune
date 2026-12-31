@@ -401,7 +401,7 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
         e => ApiError::invalid_package(e.to_string()),
     })?;
     package
-        .check_config_schema(rune_manifest::RESERVED_KEYWORDS)
+        .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
         .map_err(|e| ApiError::invalid_package(e.to_string()))?;
     let manifest = package.manifest();
     let name = &manifest.module.name;

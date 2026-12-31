@@ -1,6 +1,7 @@
 //! `rune toolchain` and starting a project with a toolchain (`rune [+TOOLCHAIN] run`).
 
 use crate::cli::ToolchainCommand;
+use crate::config::Purpose;
 use crate::mods::Build;
 use rune_manifest::MANIFEST_FILE_NAME;
 use rune_toolchain::{
@@ -360,10 +361,12 @@ pub fn run(
 ) -> ExitCode {
     // Before picking a toolchain, so that a project that cannot run installs nothing.
     let offline = offline || crate::pick::offline_from_env();
+    // Browsers get the project as an rpak.
+    let purpose = if web { Purpose::Pack } else { Purpose::Run };
     let mods = if bundled {
-        crate::rpak::mods(&launch.project_dir)
+        crate::rpak::mods(&launch.project_dir, purpose)
     } else {
-        crate::mods::resolve(&launch.project_dir, offline, build)
+        crate::mods::resolve(&launch.project_dir, offline, build, purpose)
     };
     let mods = match mods {
         Ok(mods) => mods,

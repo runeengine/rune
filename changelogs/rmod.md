@@ -21,7 +21,7 @@
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
 - The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs. Both are
-  given what the keywords start with that a runtime has reserved.
+  given the `Keywords` of a runtime, one of which can say that a string is an asset (`AssetKeyword`).
 - `check_path`, `CompatError`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 
 ### Changed
