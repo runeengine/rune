@@ -54,6 +54,10 @@ tower = { workspace = true, features = ["util"] }
 name = "signin"
 required-features = ["web", "workos"]
 
+[[test]]
+name = "signin_browser"
+required-features = ["web"]
+
 [features]
 surrealdb = ["dep:surrealdb"]
 # SurrealDB servers over plain HTTP, for Cloudflare Workers.

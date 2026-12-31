@@ -2,9 +2,11 @@
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use jiff::Timestamp;
+use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
+use registry_core::web::WebConfig;
 use registry_core::{AccountStore, Identity, MemoryAccountStore, MemoryBlobStore, UserId};
 use rmod::{Checksum, ContentHash};
 use rmod_registry::{MemoryPackageStore, PackageStore, Registry, VersionRecord, router};
@@ -192,4 +194,87 @@ async fn missing_mods_and_versions() {
         assert!(html.contains("<h1>Not found</h1>"), "{path}: {html}");
         assert!(html.contains(r#"action="/mods""#), "{path}: {html}");
     }
+}
+
+/// A provider that everyone is alice at.
+struct FakeProvider;
+
+impl IdentityProvider for FakeProvider {
+    fn name(&self) -> &str {
+        "fake"
+    }
+
+    fn display_name(&self) -> &str {
+        "Fake"
+    }
+
+    fn authorize(&self, _redirect_uri: &str, state: &str) -> Result<Authorization, SignInError> {
+        Ok(Authorization {
+            url: format!("https://provider.test/authorize?state={state}"),
+            continuation: String::new(),
+        })
+    }
+
+    fn finish<'a>(
+        &'a self,
+        _redirect_uri: &'a str,
+        _code: &'a str,
+        _continuation: &'a str,
+    ) -> BoxFuture<'a, Result<SignedIn, SignInError>> {
+        Box::pin(async {
+            Ok(SignedIn {
+                identity: Identity {
+                    provider: "test".into(),
+                    subject: "alice".into(),
+                },
+                suggested_login: None,
+                email: None,
+                provider_session: None,
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn signs_in_only_the_browser_that_started() {
+    let (_, registry) = registry().await;
+    let mut registry = Arc::into_inner(registry).unwrap();
+    registry.web = WebConfig::new("https://mods.test", "rmod registry").with_provider(FakeProvider);
+    let app = router(Arc::new(registry));
+    // The status, where it redirects to, and the first cookie it sets.
+    let get = async |uri: &str, cookie: Option<&str>| {
+        let mut request = Request::get(uri);
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let request = request.body(Body::empty()).unwrap();
+        let response = tower::ServiceExt::oneshot(app.clone(), request)
+            .await
+            .unwrap();
+        let text = |name| {
+            let value = response.headers().get(name)?;
+            Some(value.to_str().unwrap().to_owned())
+        };
+        let cookie =
+            text(header::SET_COOKIE).map(|cookie| cookie.split(';').next().unwrap().to_owned());
+        (response.status(), text(header::LOCATION), cookie)
+    };
+    let start = async || {
+        let (_, location, cookie) = get("/auth/fake/login", None).await;
+        let location = location.unwrap();
+        let (_, state) = location.split_once("state=").unwrap();
+        (format!("/auth/fake/callback?code=x&state={state}"), cookie)
+    };
+
+    let (callback, cookie) = start().await;
+    let (_, other_cookie) = start().await;
+    for wrong in [None, other_cookie.as_deref()] {
+        let (status, _, session) = get(&callback, wrong).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(session, None);
+    }
+    let (_, location, session) = get(&callback, cookie.as_deref()).await;
+    assert_eq!(location.as_deref(), Some("/account"));
+    let (status, ..) = get("/account", session.as_deref()).await;
+    assert_eq!(status, StatusCode::OK);
 }

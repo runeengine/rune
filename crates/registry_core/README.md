@@ -77,6 +77,11 @@ made on the server (`token create`) need no provider at all.
   registries stay signed in.
 - The sign-in state (PKCE verifier, nonce) is kept in a ticket in the database, used once and
   valid for 15 minutes; the browser only sees a random `state`.
+- A sign-in only finishes in the browser that started it, which holds a cookie for that
+  `state` until then, and so does choosing a login: a link to either is refused in another
+  browser, which it would sign in as someone else. Each sign-in has its own cookie, so several
+  tabs can sign in at once. The browser has to start at the public URL: a sign-in started at
+  another address of the registry, such as `localhost` for `127.0.0.1`, does not finish.
 - A session is a random cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on `https`), stored as
   its SHA-256 and valid for 30 days. Forms carry a token derived from the cookie against
   cross-site request forgery.
