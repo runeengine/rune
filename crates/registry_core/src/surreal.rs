@@ -742,8 +742,7 @@ mod tests {
         let store = store().await;
         let explain = "LET $ids = ['a', 'b'];
              SELECT uid, login FROM account WHERE uid IN $ids EXPLAIN;";
-        let mut plan = store.db.query(explain).await.unwrap().check().unwrap();
-        let plan: surrealdb::types::Value = plan.take(1).unwrap();
+        let plan = store.db.query(explain).await.unwrap().check().unwrap();
         let plan = format!("{plan:?}");
         assert!(plan.contains("account_uid"), "{plan}");
     }

@@ -151,8 +151,8 @@ fn unreachable(error: reqwest::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        AccountStore, COMPONENT, Database, MIGRATIONS, SurrealAccountStore, SurrealSiteStore,
-        connect, migrate,
+        AccountDirectory, AccountStore, COMPONENT, Database, MIGRATIONS, SurrealAccountStore,
+        SurrealSiteStore, connect, migrate,
     };
     use super::*;
     use axum::Router;

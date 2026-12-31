@@ -8,7 +8,7 @@
 //! | `GET /mods/@{scope}/{name}` | a mod at its newest version that is not yanked |
 //! | `GET /mods/@{scope}/{name}/{version}` | a mod at a given version |
 
-use crate::api::Registry;
+use crate::api::{Registry, public_login};
 use crate::store::{PackageStore, VersionRecord};
 use axum::Router;
 use axum::extract::{Path, Query, State};

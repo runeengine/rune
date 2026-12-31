@@ -405,7 +405,7 @@ pub(crate) async fn exercise<S: AccountStore>(store: &S) {
         alice.id.clone(),
     ];
     let logins = [(alice.id, alice.login), (aaron.id, aaron.login)];
-    assert_eq!(store.logins(&asked).await.unwrap(), logins.into());
+    assert_eq!(store.logins(&asked).await.unwrap(), HashMap::from(logins));
     assert!(store.logins(&[]).await.unwrap().is_empty());
 }
 
