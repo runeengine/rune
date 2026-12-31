@@ -42,7 +42,7 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 surrealdb.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal"], optional = true }
+tokio = { workspace = true, features = ["macros"] }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter"], optional = true }
 url.workspace = true
@@ -57,10 +57,12 @@ server = [
     "axum/tower-log",
     "axum/tracing",
     "dep:clap",
-    "dep:tokio",
     "dep:tracing-subscriber",
     "surrealdb/protocol-ws",
     "surrealdb/rustls",
+    "tokio/net",
+    "tokio/rt-multi-thread",
+    "tokio/signal",
 ]
 # The databases the server can embed. Not by default: they bring in all of SurrealDB
 # (surrealdb-core), which takes long to build.

@@ -6,8 +6,8 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use jiff::Timestamp;
 use registry_core::{
-    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, Permission, RegistryKind,
-    ScopeRole, TokenSecret, UserId, issue_token,
+    AccountStore, Grant, Identity, MemoryAccountStore, MemoryBlobStore, MemorySiteStore,
+    Permission, RegistryKind, ScopeRole, TokenSecret, UserId, issue_token,
 };
 use rmod::{Checksum, Package};
 use rmod_api::{
@@ -21,13 +21,15 @@ use std::sync::Arc;
 
 struct TestRegistry {
     app: Router,
-    registry: Arc<Registry<MemoryAccountStore, MemoryPackageStore, MemoryBlobStore>>,
+    registry:
+        Arc<Registry<MemoryAccountStore, MemorySiteStore, MemoryPackageStore, MemoryBlobStore>>,
 }
 
 impl TestRegistry {
     fn new() -> Self {
         let registry = Arc::new(Registry::new(
             MemoryAccountStore::new(),
+            MemorySiteStore::new(),
             MemoryPackageStore::new(),
             MemoryBlobStore::new(),
         ));
@@ -46,10 +48,17 @@ impl TestRegistry {
             subject: login.into(),
         };
         let user = accounts.sign_in(identity, login.into(), now).await.unwrap();
-        issue_token(accounts, &user.id, "test".into(), grant, now, None)
-            .await
-            .unwrap()
-            .1
+        issue_token(
+            &self.registry.site,
+            &user.id,
+            "test".into(),
+            grant,
+            now,
+            None,
+        )
+        .await
+        .unwrap()
+        .1
     }
 
     async fn id(&self, login: &str) -> UserId {

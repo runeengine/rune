@@ -9,7 +9,9 @@
 use clap::{Args, Parser, Subcommand};
 use registry_core::ReservedNames;
 use registry_core::signin::WorkOsProvider;
-use registry_core::surreal::{COMPONENT, MIGRATIONS, SurrealAccountStore, connect, migrate};
+use registry_core::surreal::{
+    COMPONENT, MIGRATIONS, SurrealAccountStore, SurrealSiteStore, connect, migrate,
+};
 use registry_core::web::WebConfig;
 use rpak_registry::{Registry, router};
 use std::net::SocketAddr;
@@ -211,7 +213,8 @@ async fn run(cli: Cli) -> Result<(), BoxError> {
         tracing::info!("signing in at {}/login", web.public_url);
     }
     let registry = Registry {
-        accounts: SurrealAccountStore::new(db),
+        accounts: SurrealAccountStore::new(db.clone()),
+        site: SurrealSiteStore::new(db),
         web,
         reserved_names: ReservedNames::default(),
     };

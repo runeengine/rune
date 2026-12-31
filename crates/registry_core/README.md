@@ -9,8 +9,10 @@ specific to its package format.
 
 - **Accounts** (`accounts`): registries do not manage passwords. People sign in with an
   identity provider and an account is tied to an `Identity`: the provider and its subject
-  for the person. `AccountStore` keeps accounts, tokens, browser sessions and short-lived
-  sign-in tickets; `authenticate` checks a token sent by a client.
+  for the person. `AccountStore` keeps accounts. What a registry only asks about them and about
+  scopes is in `AccountDirectory`, which changes nothing and may be answered by another server.
+- **What a site keeps** (`site`): `SiteStore` keeps the tokens made on it, browser sessions and
+  short-lived sign-in tickets; `authenticate` checks a token sent by a client.
 - **Scopes** (`scopes`): what packages are named in, as in `@alice/physics`. A scope has members,
   some of them admins. `AccountStore` keeps them too, since scopes and logins share their names:
   neither can be made with one that the other has, but for a scope with its creator's own login.
@@ -28,8 +30,8 @@ specific to its package format.
 - **Archive storage** (`storage`): `BlobStore` keeps archives by key outside the database.
   `FsBlobStore` uses a directory, enough for a small self-hosted registry.
 
-Stores are traits with in-memory implementations (`MemoryAccountStore`, `MemoryBlobStore`)
-for tests.
+Stores are traits with in-memory implementations (`MemoryAccountStore`, `MemorySiteStore`,
+`MemoryBlobStore`) for tests.
 
 ## Identities
 
@@ -92,8 +94,8 @@ made on the server (`token create`) need no provider at all.
 
 ## SurrealDB
 
-With the `surrealdb` feature, the `surreal` module provides `SurrealAccountStore` and schema
-migrations.
+With the `surrealdb` feature, the `surreal` module provides `SurrealAccountStore`,
+`SurrealSiteStore` and schema migrations.
 
 - Registries connect through `Surreal<Any>`, so the endpoint picks the engine at run time:
   `mem://` for tests, `surrealkv://<dir>` to embed the database (a self-hosted registry then
