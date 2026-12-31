@@ -72,6 +72,13 @@ file, the mod uses its own values, unless it requires one. Text editors with sup
 schema in `.rune`, which `rune run` keeps up to date and Git ignores. Everyone who has the packed project can
 read these files, so put no secrets there.
 
+Mods can write in the configs of those they need, too. To see what each gets, and which file or mod every value is
+from:
+
+```sh
+rune config show
+```
+
 ## `rune.lock`
 
 `rune run` writes the exact version of every mod from a registry, also of those that other mods need, to

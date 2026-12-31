@@ -549,6 +549,41 @@ fn mods_configure_those_they_depend_on() {
     assert!(output.status.success(), "{output:?}");
     project.write("game/config/paths.toml", "max = 5\n");
     fails("config/paths.toml: `max` is already written by `@alice/ui`");
+
+    // Where all of that is from can be shown, also if it is not valid.
+    let show = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rune"))
+            .args(["config", "show", "--project", "game", "--offline"])
+            .args(args)
+            .current_dir(project.dir.path())
+            .env("RUNE_HOME", project.path("home"))
+            .output()
+            .unwrap()
+    };
+    paths("config = { smooth = true }\nbind = { max = \"limit\", icon = true }\n");
+    config("limit = 800\n");
+    project.write("game/config/paths.toml", "url = 'x'\n");
+    let output = show(&[]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "# @bob/paths, which the project calls paths\n\
+         max = 800      # config/ui.toml: limit, through @alice/ui\n\
+         smooth = true  # @alice/ui\n\
+         url = \"x\"      # config/paths.toml\n\
+         \n\
+         # @alice/ui, which the project calls ui\n\
+         limit = 800  # config/ui.toml\n"
+    );
+    assert_fails(&output, "`limit`: 800 is greater than the maximum of 500");
+    config("limit = 5\n");
+    for name in ["ui", "@alice/ui"] {
+        let output = show(&[name]);
+        assert!(output.status.success(), "{output:?}");
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(shown.ends_with("limit = 5  # config/ui.toml\n"), "{shown}");
+        assert_eq!(shown.lines().count(), 2, "{shown}");
+    }
+    assert_fails(&show(&["other"]), "the project has no mod `other`");
 }
 
 #[test]

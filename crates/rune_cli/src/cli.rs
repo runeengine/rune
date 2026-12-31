@@ -44,7 +44,7 @@ pub enum Commands {
     Run(RunArgs),
     /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
     Pack(PackArgs),
-    /// Write the configs of a project's mods
+    /// Write and show the configs of a project's mods
     Config(ConfigArgs),
     /// Look into an rpak, and manage those `rune run` unpacked
     Rpak(RpakArgs),
@@ -151,13 +151,29 @@ pub enum ConfigCommand {
         /// The mod, as [mods] in rune.toml calls it
         #[arg(value_name = "MOD")]
         module: String,
-        /// Path of the project directory. Defaults to the current directory
-        #[arg(long)]
-        project: Option<PathBuf>,
-        /// Do not download missing mods (also RUNE_OFFLINE=1)
-        #[arg(long)]
-        offline: bool,
+        #[command(flatten)]
+        project: ConfigProject,
     },
+    /// Show what each mod gets as its config, and where every value is from: the project, or a mod
+    /// that depends on it
+    Show {
+        /// Only this mod, by what [mods] in rune.toml calls it or by its own name
+        #[arg(value_name = "MOD")]
+        module: Option<String>,
+        #[command(flatten)]
+        project: ConfigProject,
+    },
+}
+
+/// The project that `rune config` is for.
+#[derive(Args)]
+pub struct ConfigProject {
+    /// Path of the project directory. Defaults to the current directory
+    #[arg(long)]
+    pub project: Option<PathBuf>,
+    /// Do not download missing mods (also RUNE_OFFLINE=1)
+    #[arg(long)]
+    pub offline: bool,
 }
 
 #[derive(Args)]

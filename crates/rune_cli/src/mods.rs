@@ -171,9 +171,7 @@ pub fn list(
         }
         .to_string());
     }
-    let names = resolved.iter().map(|m| (m.alias.as_deref(), &*m.name));
-    let ids = rune_manifest::mod_ids(names);
-    let resolved: Vec<_> = ids.into_iter().zip(resolved).collect();
+    let resolved = with_ids(resolved);
     let configs = crate::config::read(project_dir, &resolved, purpose)?;
     let mods = resolved
         .into_iter()
@@ -193,6 +191,13 @@ pub fn list(
     let list = ModList { mods };
     list.validate()?;
     Ok(ProjectMods { list, configs })
+}
+
+/// All `mods` of a project, each with the id that runtimes get.
+pub fn with_ids(mods: Vec<ResolvedMod>) -> Vec<(String, ResolvedMod)> {
+    let names = mods.iter().map(|m| (m.alias.as_deref(), &*m.name));
+    let ids = rune_manifest::mod_ids(names);
+    ids.into_iter().zip(mods).collect()
 }
 
 /// Name of the mod list in a project's run directory.

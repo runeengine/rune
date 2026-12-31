@@ -36,19 +36,30 @@ pub fn read(
     mods: &[(String, ResolvedMod)],
     purpose: Purpose,
 ) -> Result<BTreeMap<String, Config>, String> {
-    read_all(project_dir, mods, purpose).map_err(|errors| {
-        // They quote files that may come from an rpak, which are not to be read as commands by a
-        // terminal.
-        let is_control = |c: char| c.is_control() && c != '\n';
-        errors.join("\n").replace(is_control, "?")
-    })
+    read_all(project_dir, mods, purpose).map_err(|errors| joined(&errors))
 }
 
-fn read_all(
+/// `errors` in one text. They quote files that may come from an rpak, which are not to be read as commands by a
+/// terminal.
+pub fn joined(errors: &[String]) -> String {
+    let is_control = |c: char| c.is_control() && c != '\n';
+    errors.join("\n").replace(is_control, "?")
+}
+
+/// The configs of a project, put together but not checked by the schemas.
+pub struct Composed {
+    pub configs: Configs,
+    /// Those of the mods, in their order.
+    manifests: Vec<Manifest>,
+    /// The files that the project has, by alias.
+    files: BTreeMap<String, String>,
+}
+
+/// Puts together the configs of a project in `project_dir` with `mods`, or says all that keeps them from that.
+pub fn compose(
     project_dir: &Path,
     mods: &[(String, ResolvedMod)],
-    purpose: Purpose,
-) -> Result<BTreeMap<String, Config>, Vec<String>> {
+) -> Result<Composed, Vec<String>> {
     let takes_config = mods
         .iter()
         .filter_map(|(_, module)| Some((module.alias.as_deref()?, module.config_schema.is_some())))
@@ -74,11 +85,6 @@ fn read_all(
     if !errors.is_empty() {
         return Err(errors);
     }
-    let has_values = |manifest: &Manifest| {
-        let mut dependencies = manifest.dependencies.values();
-        dependencies.any(|dependency| !dependency.config.is_empty())
-    };
-    let has_values = manifests.iter().any(|(manifest, _)| has_values(manifest));
     let written = manifests
         .iter_mut()
         .map(|(manifest, file)| (&*manifest, file.take()));
@@ -88,14 +94,40 @@ fn read_all(
             .map(|e| describe_pass_error(e, mods))
             .collect::<Vec<_>>()
     })?;
-    let messages = Messages {
-        configs: &configs,
-        mods,
-        files: &files,
+    Ok(Composed {
+        configs,
+        manifests: manifests
+            .into_iter()
+            .map(|(manifest, _)| manifest)
+            .collect(),
+        files,
+    })
+}
+
+fn read_all(
+    project_dir: &Path,
+    mods: &[(String, ResolvedMod)],
+    purpose: Purpose,
+) -> Result<BTreeMap<String, Config>, Vec<String>> {
+    let Composed {
+        configs,
+        manifests,
+        files,
+    } = &compose(project_dir, mods)?;
+    let has_values = |manifest: &Manifest| {
+        let mut dependencies = manifest.dependencies.values();
+        dependencies.any(|dependency| !dependency.config.is_empty())
     };
+    let has_values = manifests.iter().any(has_values);
+    let messages = Messages {
+        configs,
+        mods,
+        files,
+    };
+    let mut errors = Vec::new();
     let assets = Arc::new(Assets::new(project_dir, purpose));
     let mut read = BTreeMap::new();
-    for ((id, module), (manifest, _)) in mods.iter().zip(&manifests) {
+    for ((id, module), manifest) in mods.iter().zip(manifests) {
         let (Some(path), Some(value)) = (&module.config_schema, configs.get(&module.name)) else {
             continue;
         };
@@ -193,7 +225,7 @@ fn describe_pass_error(error: &PassError, mods: &[(String, ResolvedMod)]) -> Str
 }
 
 /// What the project calls the mod `name`, if it declares it.
-fn alias<'a>(mods: &'a [(String, ResolvedMod)], name: &str) -> Option<&'a str> {
+pub fn alias<'a>(mods: &'a [(String, ResolvedMod)], name: &str) -> Option<&'a str> {
     let (_, module) = mods.iter().find(|(_, module)| module.name == name)?;
     module.alias.as_deref()
 }
