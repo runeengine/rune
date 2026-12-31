@@ -24,5 +24,6 @@ port = 8080
 
 [[r2_buckets]]
 binding = "ARCHIVES"
-# In Asia-Pacific, near the database. A bucket cannot be moved, nor can one made again under the same name.
+# In Asia-Pacific, near the database. A bucket cannot be moved, even by making it again under the
+# same name.
 bucket_name = "rmod-registry-archives-apac"
