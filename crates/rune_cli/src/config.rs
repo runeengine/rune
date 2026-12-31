@@ -139,6 +139,13 @@ fn check_one(
     schema.check_bound(manifest).map_err(invalid)?;
 
     let name = &manifest.module.name;
+    let project_only = schema.project_only();
+    let mut errors: Vec<_> = messages
+        .configs
+        .check_project_only(name, &project_only)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     let mut found = schema.validate(value).err().unwrap_or_default();
     if has_values {
         // Assets are what is refused only when all are.
@@ -155,10 +162,6 @@ fn check_one(
             }
         }
     }
-    if found.is_empty() {
-        return Ok(());
-    }
-    let mut errors = Vec::new();
     for message in found
         .iter()
         .flat_map(|error| messages.describe(name, error))
@@ -168,7 +171,11 @@ fn check_one(
             errors.push(message);
         }
     }
-    Err(errors)
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
 }
 
 fn describe_pass_error(error: &PassError, mods: &[(String, ResolvedMod)]) -> String {

@@ -32,6 +32,10 @@
 - `Dependency`, `Item`, `item_key` and `config_to_json`, from `runeengine_rmod_manifest`.
 - With the feature `config`: `outline`, which says what a config can have by its schema, as an `Outline`, and
   `check_config_schema`.
+- The format of rmods: `x-rmod-project-only` in the schema of a config, for items that only the project decides.
+  Other keywords that start with `x-rmod-` are refused. Earlier versions ignore them all.
+- `Configs::check_project_only`, `PassError::ProjectOnly`, and with the feature `config`
+  `ConfigSchema::project_only`.
 
 ### Changed
 

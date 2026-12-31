@@ -26,6 +26,7 @@
   write the same: `Error::Passed` and `Error::Configs`.
 - `build_mod` runs the example `config_schema` of a crate, if it has one, and writes the config schema of the mod
   with what it prints.
+- `publish` and `install` check that mods leave to the project what only that decides.
 
 ### Changed
 

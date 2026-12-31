@@ -115,6 +115,8 @@ of the dependency's config, and its value says which item of this mod's own conf
 - An item can be a table or a list, which is passed whole.
 - The same item may be in both. What is in `config` is then used if the own one has no value. `config` must have
   no value other than a table where `bind` has an item inside.
+- `config` must have nothing at or in an item that [only the project decides](#items-that-only-the-project-decides), also
+  where `bind` has the item.
 - `config` must not name [assets](#keywords-of-runtimes): only a project has any. `bind` can pass one on.
 
 How the configs of a project are put together is in [the rpak format](rpak.md#what-mods-write-in-configs).
@@ -221,6 +223,34 @@ refuse one that it does not name, as far as can be told: they may let pass what 
 
 The rules in the list hold for definitions too that nothing refers to. They do not hold for values, such as that of
 `default`, which may have fields called as keywords are.
+
+### Items that only the project decides
+
+`"x-rmod-project-only": true` next to what the schema says of an item means that a mod must not choose its value:
+
+```json
+"properties": {
+  "server_url": { "type": "string", "x-rmod-project-only": true }
+}
+```
+
+- What is at such an item, and all in it if it is a table or a list, must have been written by the project, in the
+  config of this mod or of one that passes it on with `bind`, through as many mods as there are.
+- No mod may have a value for it in `config`, nor for an item that is passed on to it. This holds whatever the
+  project writes, also for a value that would only be used if it writes none. An empty table is a value here.
+- The item may be left out, unless the schema requires it.
+
+The value of the keyword must be `true`. It may only be in a schema that `properties` alone leads to from the top,
+such as at `/properties/net/properties/key`, and not at the top itself. In a schema that has it, `$ref` and
+`$dynamicRef` must start with `#/$defs/`. So the items are known without a config. An item with the keyword may
+have a `$ref` next to it.
+
+What checks a config by its schema must check this too, and so should what publishes a mod, for its direct
+dependencies, and what picks the mods of a project.
+
+All other keywords that start with `x-rmod-` are reserved, and must be refused. No runtime can be called `rmod`.
+
+To add the keyword to an item is a breaking change of a mod.
 
 ### Keywords of runtimes
 

@@ -5,7 +5,7 @@
 //! When in doubt it is refused: to allow more later breaks nothing.
 
 use crate::passing::{depth, show_path};
-use crate::{Keywords, Manifest};
+use crate::{Item, Keywords, Manifest, project_only};
 use jsonschema::error::ValidationErrorKind;
 use jsonschema::{Draft, Keyword, PatternOptions, ValidationError, ValidationOptions, Validator};
 use serde_json::{Map, Value, json};
@@ -130,6 +130,13 @@ impl ConfigSchema {
         self.asset_keyword.as_deref()
     }
 
+    /// The items that only the project decides, each with all in it (see [`Configs::check_project_only`]).
+    ///
+    /// [`Configs::check_project_only`]: crate::Configs::check_project_only
+    pub fn project_only(&self) -> Vec<Item> {
+        project_only::items(&self.schema)
+    }
+
     /// Checks that it has the items of the mod's own config that the mod, whose `manifest` this is, passes
     /// on, as far as that can be told.
     pub fn check_bound(&self, manifest: &Manifest) -> Result<(), String> {
@@ -233,8 +240,18 @@ pub fn check(schema: &str, keywords: Keywords<'_>) -> Result<Value, String> {
         keywords,
         patterns: 0,
         definitions: Vec::new(),
+        project_only: false,
+        reference: None,
     };
     walk.schema(&schema, "")?;
+    if walk.project_only
+        && let Some(at_reference) = walk.reference
+    {
+        return Err(format!(
+            "with `{}` in it, references can only lead to `#/$defs/...`{at_reference}",
+            project_only::KEYWORD
+        ));
+    }
     if walk.patterns > MAX_PATTERNS {
         return Err(format!("it has more than {MAX_PATTERNS} patterns"));
     }
@@ -312,6 +329,10 @@ struct Walk<'a> {
     patterns: usize,
     /// JSON pointers to the schemas in `$defs`.
     definitions: Vec<String>,
+    /// Whether there are items that only the project decides.
+    project_only: bool,
+    /// Where a reference is that may lead to those, if there is one.
+    reference: Option<String>,
 }
 
 impl Walk<'_> {
@@ -327,6 +348,22 @@ impl Walk<'_> {
                 "$ref" | "$dynamicRef" if !value.as_str().is_some_and(|r| r.starts_with('#')) => {
                     return Err(format!(
                         "{value} is not in the file: `{keyword}` must start with `#`{}",
+                        at(&here)
+                    ));
+                }
+                "$ref" | "$dynamicRef" => {
+                    if !value.as_str().is_some_and(project_only::is_apart) {
+                        self.reference = Some(at(&here));
+                    }
+                }
+                project_only::KEYWORD => {
+                    project_only::check(value, path).map_err(|e| format!("{e}{}", at(&here)))?;
+                    self.project_only = true;
+                }
+                name if name.starts_with(project_only::RESERVED) => {
+                    return Err(format!(
+                        "there is no keyword `{keyword}`; those that start with `{}` are reserved{}",
+                        project_only::RESERVED,
                         at(&here)
                     ));
                 }

@@ -467,7 +467,8 @@ fn mods_configure_those_they_depend_on() {
             "properties": {
                 "max": { "type": "integer", "maximum": 500 },
                 "icon": { "type": "string", "x-rune-asset": "image" },
-                "smooth": { "type": "boolean" }
+                "smooth": { "type": "boolean" },
+                "url": { "type": "string", "x-rmod-project-only": true }
             }
         }"##,
     );
@@ -528,6 +529,14 @@ fn mods_configure_those_they_depend_on() {
         "it has no `limits`, which `bind` passes to `@bob/paths` as `max`",
     );
 
+    paths("config = { max = 5, url = \"x\" }\n");
+    fails("only the project can decide `url` of `@bob/paths`, but `@alice/ui` writes it");
+    paths("config = { max = 5 }\nbind.url = \"text\"\n");
+    config("text = 'x'\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    config("");
+
     // The project can write what the mod leaves.
     paths("config = { max = 5 }\n");
     let toml = fs::read_to_string(project.path("game/rune.toml")).unwrap();
@@ -535,7 +544,7 @@ fn mods_configure_those_they_depend_on() {
         "game/rune.toml",
         &format!("{toml}paths = \"@bob/paths@0.2\"\n"),
     );
-    project.write("game/config/paths.toml", "smooth = true\n");
+    project.write("game/config/paths.toml", "smooth = true\nurl = 'x'\n");
     let output = project.pack(&["game"]);
     assert!(output.status.success(), "{output:?}");
     project.write("game/config/paths.toml", "max = 5\n");

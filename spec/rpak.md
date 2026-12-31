@@ -180,6 +180,7 @@ writes, and what all mods that depend on it do.
 - `bind` passes on what the mod is given in the end, by the project and by other mods. An item that has no value,
   neither there nor in `config`, is left out.
 - A mod that takes no config must not be given one.
+- Mods must leave to the project the items that [only that decides](rmod.md#items-that-only-the-project-decides).
 - Mods must not pass items on with `bind` in a circle.
 
 Whatever installs mods should refuse those that cannot be used together. Since each mod can pass something on

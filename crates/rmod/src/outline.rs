@@ -1,6 +1,6 @@
 //! What a config can have by its schema, for people: to show it, or to write a file to start from.
 
-use crate::Keywords;
+use crate::{Keywords, project_only};
 use serde_json::{Map, Value};
 
 /// Limits, since schemas come from anyone and one with `$ref`s can describe far more than it is long.
@@ -27,6 +27,8 @@ pub struct Outline<'a> {
 pub struct OutlineItem<'a> {
     pub name: &'a str,
     pub required: bool,
+    /// Whether only the project decides it, with all in it.
+    pub project_only: bool,
     pub title: Option<&'a str>,
     pub description: Option<&'a str>,
     /// What the author says that the mod uses without the item.
@@ -129,6 +131,7 @@ impl<'a> Walk<'a, '_> {
             items.push(OutlineItem {
                 name,
                 required: is_required(name),
+                project_only: project_only::is_marked(schema),
                 title: item.text("title"),
                 description: item.text("description"),
                 default: item.get("default").filter(|default| !default.is_null()),
