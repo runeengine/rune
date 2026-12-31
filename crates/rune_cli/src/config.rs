@@ -1,5 +1,5 @@
 //! The configs a project gives its mods, `config/<alias>.toml`, checked by the schemas of the mods
-//! (see `docs/design/mod-config.md`).
+//! (see `spec/rpak.md`).
 
 use rmod::ConfigSchema;
 use scribe::ResolvedMod;

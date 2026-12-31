@@ -66,7 +66,7 @@ and the binary is `rune`.
   the project's `rune.toml`, `rune.lock`, `assets` and mods, which are
   resolved, downloaded, built and checked as `rune run` does, except that without Cargo, mods
   written in Rust are only packed with `--no-build`. Assets named by
-  [`.rpakignore`](https://github.com/runeengine/rune/tree/main/crates/rpak#rpakignore) and hidden
+  [`.rpakignore`](https://github.com/runeengine/rune/blob/main/spec/rpak.md#assets) and hidden
   files are left out; it says how many, and with `--debug`, which.
 - `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
   files themselves are never touched, and running one again unpacks it again.

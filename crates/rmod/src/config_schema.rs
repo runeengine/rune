@@ -70,7 +70,7 @@ impl fmt::Display for ConfigError {
 
 impl ConfigSchema {
     /// Reads a schema, or says why it is not
-    /// [one that can be published](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas).
+    /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas).
     ///
     /// Keywords that start with one of `reserved` are refused. A runtime with keywords of its own
     /// gives how they start, so that new ones can get a meaning without changing that of schemas

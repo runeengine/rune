@@ -1,7 +1,7 @@
 //! Data model for the manifest and the lockfile of a project, such as a game.
 //!
 //! Parses them and represents their contents (such as the declared mods) as structs. In an rpak
-//! they are `rpak.toml` and `rpak.lock` (see `docs/design/rpak-format.md`); each runtime has its
+//! they are `rpak.toml` and `rpak.lock` (see `spec/rpak.md`); each runtime has its
 //! own names for them in a project directory ([`ProjectFiles`]). No runtime is known here: what
 //! Rune has for these is in the `rune_manifest` crate.
 //!

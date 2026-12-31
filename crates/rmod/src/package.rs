@@ -273,7 +273,7 @@ impl Package {
     }
 
     /// Checks that the schema of the mod's config, if it takes one, is
-    /// [one that can be published](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas),
+    /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas),
     /// without keywords that start with one of `reserved` (see
     /// [`ConfigSchema::parse`](crate::ConfigSchema::parse)). What publishes a mod does this, so that
     /// no version with another is ever published.
