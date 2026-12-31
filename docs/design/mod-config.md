@@ -118,8 +118,11 @@ struct Config {
 }
 ```
 
-`scribe build` could write the file from it. Other languages have such tools too, and the schema can
-always be written by hand.
+An example of the crate, `examples/config_schema.rs`, prints it, and `scribe build` runs that and writes
+the file. So scribe knows nothing of schemars or how a crate is laid out, and what is published is a
+plain file, which people can review and which other tools read without Rust. The example runs outside of the
+runtime, as the `build.rs` of a crate does. Other languages have such tools too, and the schema can always be
+written by hand.
 
 ### Defaults
 
@@ -138,7 +141,8 @@ An rmod held exactly `rmod.toml` and the entry before, and this adds the schema:
   already.
 - In an rpak it is in `mods/<alias>/`, as in the mod's directory, so a project can still be checked
   offline.
-- The registry can show a mod's config on its page without running it.
+- The registry shows a mod's config on its page without running it. It keeps the schema next to the
+  manifest, so as not to unpack an archive for each page.
 
 ### Versions of a mod
 
@@ -499,10 +503,13 @@ their `pattern`s take need limits, as unpacking archives has.
 ### Writing one
 
 - **Completion**: text editors complete and check TOML by a schema that a first line
-  `#:schema <path>` names. Mods are in the store of each machine, so `rune` would copy the schemas to
-  a fixed place in the project that Git ignores, such as `.rune/schemas/spinner.json`.
-- **A start**: a command could write a mod's file with every value of its schema, its description
-  and default as comments.
+  `#:schema <path>` names. Mods are in the store of each machine, so `rune run` and `rune pack` copy the
+  schemas to a fixed place in the project that Git ignores, such as `.rune/schemas/spinner.json`. They do so
+  before they check the configs, so that an editor helps to correct one. Both Taplo and Tombi, the usual
+  language servers for TOML, complete and check by draft 2020-12, but Taplo does not look at `prefixItems`.
+- **A start**: `rune config new <alias>` writes a mod's file with every value of its schema, its description
+  and default as comments. It leaves all of them out, as a default that is written down no longer changes with
+  the mod.
 - **A form**: an editor for people who do not write text makes a field for each value of the common
   kinds, and shows the rest as text. JSON Schema can say more than any form can show, so authors who
   want a good form have to keep to the simple parts.
@@ -701,8 +708,9 @@ Each is of use without the next.
 7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
    each item. The registry does not show conflicts yet, nor is there a command that prints a config with where
    each value is from.
-8. **For people**: completion, a file to start from, schemas from Rust structs, and the config on the
-   registry's pages.
+8. **For people** (done): [completion and a file to start from](#writing-one),
+   [schemas from Rust structs](#written-from-code), and the config on the registry's pages. Not yet: a form, and
+   [help with `rmod.toml`](#editing-rmodtoml).
 
 Placing and connecting get a design of their own after that.
 
@@ -716,5 +724,3 @@ Placing and connecting get a design of their own after that.
   could have a schema in the same way, but are stored elsewhere.
 - **Other languages**: `title` and `description` in a schema are one string each. An editor for people
   who do not program will want translations.
-- **Drafts of JSON Schema**: whether the usual editors for TOML complete by draft 2020-12 has to be
-  tried. If they do not, draft 7 says nearly as much.

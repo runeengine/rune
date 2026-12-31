@@ -44,6 +44,8 @@ pub enum Commands {
     Run(RunArgs),
     /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
     Pack(PackArgs),
+    /// Write the configs of a project's mods
+    Config(ConfigArgs),
     /// Look into an rpak, and manage those `rune run` unpacked
     Rpak(RpakArgs),
     /// Manage mods declared in rune.toml
@@ -134,6 +136,28 @@ pub struct PackArgs {
     /// Do not build the project's own mods written in Rust: use their components as they are
     #[arg(long)]
     pub no_build: bool,
+}
+
+#[derive(Args)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub command: ConfigCommand,
+}
+
+#[derive(Subcommand)]
+pub enum ConfigCommand {
+    /// Write a file to start from, config/<MOD>.toml, with every value a mod takes as a comment
+    New {
+        /// The mod, as [mods] in rune.toml calls it
+        #[arg(value_name = "MOD")]
+        module: String,
+        /// Path of the project directory. Defaults to the current directory
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Do not download missing mods (also RUNE_OFFLINE=1)
+        #[arg(long)]
+        offline: bool,
+    },
 }
 
 #[derive(Args)]

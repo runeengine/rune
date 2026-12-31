@@ -50,6 +50,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - Mods can configure the mods they depend on, with `config` and `bind` in `[dependencies.<alias>]` of
   `rmod.toml`. Two that write the same item cannot be in one project. Earlier versions of `rune` cannot read such
   an `rmod.toml`.
+- `rune config new MOD` writes a config to start from, with every value the mod takes as a comment. Text
+  editors complete and check configs by a copy of the schema in `.rune`, which `rune run` and `rune pack` make.
+- `rune scribe build`, `rune run` and `rune pack` write the config schema of a mod that has an example
+  `examples/config_schema.rs` which prints it, such as from a Rust struct.
 
 ### Changed
 

@@ -24,6 +24,8 @@
 - `Error::TooHard`, if finding them takes too long.
 - `publish` checks what a mod writes in the configs of those it depends on, and `install` that no two mods
   write the same: `Error::Passed` and `Error::Configs`.
+- `build_mod` runs the example `config_schema` of a crate, if it has one, and writes the config schema of the mod
+  with what it prints.
 
 ### Changed
 

@@ -541,3 +541,48 @@ fn mods_configure_those_they_depend_on() {
     project.write("game/config/paths.toml", "max = 5\n");
     fails("config/paths.toml: `max` is already written by `@alice/ui`");
 }
+
+#[test]
+fn a_config_can_be_started_from_a_file() {
+    let project = Project::new("game", "0.3");
+    let new = |alias: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rune"))
+            .args(["config", "new", alias, "--project", "game", "--offline"])
+            .current_dir(project.dir.path())
+            .env("RUNE_HOME", project.path("home"))
+            .output()
+            .unwrap()
+    };
+    assert_fails(&new("other"), "there is no mod `other`");
+    assert_fails(&new("ui"), "takes no config");
+    assert!(!project.path("game/config").exists());
+
+    let manifest = fs::read_to_string(project.path("ui/rmod.toml")).unwrap();
+    let config = "[config]\nschema = \"config.schema.json\"\n";
+    project.write("ui/rmod.toml", &(manifest + config));
+    let schema = r#"{
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": { "speed": { "type": "number", "default": 0.5 } },
+        "required": ["speed"]
+    }"#;
+    project.write("ui/config.schema.json", schema);
+    // Also for a config that is not valid yet.
+    let output = new("ui");
+    assert!(output.status.success(), "{output:?}");
+    let text = fs::read_to_string(project.path("game/config/ui.toml")).unwrap();
+    let schema_path = text.lines().next().unwrap().strip_prefix("#:schema ");
+    let schema_path = project.path("game/config").join(schema_path.unwrap());
+    assert_eq!(fs::read_to_string(schema_path).unwrap(), schema);
+    let ignored = fs::read_to_string(project.path("game/.rune/.gitignore")).unwrap();
+    assert!(ignored.lines().any(|line| line == "*"), "{ignored}");
+
+    assert_fails(&project.pack(&["game"]), "\"speed\" is a required property");
+    project.write("game/config/ui.toml", &text.replace("#speed", "speed"));
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let packed = read(&project.path("game-0.1.0.rpak"));
+    assert!(!packed.files().keys().any(|file| file.contains(".rune")));
+
+    assert_fails(&new("ui"), "already exists");
+}

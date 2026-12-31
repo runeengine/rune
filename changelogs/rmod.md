@@ -30,6 +30,8 @@
 - With the feature `config`: `ConfigSchema::check_bound`, `ConfigSchema::check_dependency`, and what a
   `ConfigError` is about. `Package::check_config_schema` refuses a mod that passes on an item it does not have.
 - `Dependency`, `Item`, `item_key` and `config_to_json`, from `runeengine_rmod_manifest`.
+- With the feature `config`: `outline`, which says what a config can have by its schema, as an `Outline`, and
+  `check_config_schema`.
 
 ### Changed
 

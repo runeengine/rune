@@ -27,7 +27,8 @@ crate. For Rune, that is in [`rune_manifest`](https://github.com/runeengine/rune
 - **Schemas of configs** are checked with the feature `config`: `Package::check_config_schema` says
   whether a mod has [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas), and `ConfigSchema` checks configs
   by one. Both are given what the keywords start with that a runtime has reserved. Reading a package does
-  not check its schema, so that runtimes need no JSON Schema.
+  not check its schema, so that runtimes need no JSON Schema. `outline` says what a config can have, for
+  people.
 
 ```rust
 use rmod::{Checksum, Limits, Package};
