@@ -16,6 +16,10 @@
 //! that change something carry a token derived from the cookie, which other sites cannot
 //! read, against cross-site request forgery; the cookie is also `SameSite=Lax`.
 //!
+//! A sign-in, and choosing a login after it, only go on in the browser that started them: each
+//! has a short-lived cookie of its own there. Otherwise anyone could start a sign-in as
+//! themselves and have someone else's browser finish it, signing it in to their account.
+//!
 //! A registry serves these routes by implementing [`WebState`] and merging [`router`] into
 //! its own router. Its own pages use [`page`], so that every page has the same header and
 //! style; pages are written with [`maud`], which escapes what they show.
@@ -41,15 +45,91 @@ use std::sync::Arc;
 /// Name of the session cookie.
 pub const SESSION_COOKIE: &str = "rune_session";
 
-const SIGNIN_TICKET: &str = "signin";
-const SIGNUP_TICKET: &str = "signup";
+/// A [`Ticket`] that is only good in the browser it was made for, which holds a cookie.
+struct BrowserTicket {
+    /// [`Ticket::kind`].
+    kind: &'static str,
+    /// The path that needs the cookie, with those below it.
+    path: &'static str,
+    lifetime: SignedDuration,
+}
+
+/// A sign-in at the provider, whose secret is the `state`.
+const SIGNIN_TICKET: BrowserTicket = BrowserTicket {
+    kind: "signin",
+    path: "/auth",
+    lifetime: SignedDuration::from_mins(15),
+};
+
+/// Someone who signed in and has yet to choose a login.
+const SIGNUP_TICKET: BrowserTicket = BrowserTicket {
+    kind: "signup",
+    path: "/signup",
+    lifetime: SignedDuration::from_mins(30),
+};
+
+impl BrowserTicket {
+    /// Name of the cookie of the ticket with `secret`. Each ticket has its own, so that
+    /// sign-ins started in several tabs do not replace each other's.
+    fn cookie_name(&self, secret: &str) -> String {
+        format!("rune_{}_{}", self.kind, TokenHash::of(secret))
+    }
+
+    /// Stores a ticket with `secret` and `payload`.
+    async fn insert<S: WebState>(
+        &self,
+        state: &S,
+        secret: &str,
+        payload: &impl Serialize,
+    ) -> WebResult<()> {
+        state
+            .accounts()
+            .insert_ticket(Ticket {
+                hash: TokenHash::of(secret),
+                kind: self.kind.to_owned(),
+                payload: serde_json::to_string(payload).expect("the ticket serializes"),
+                expires_at: now() + self.lifetime,
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Gives the browser the cookie of the ticket with `secret`.
+    fn give(&self, config: &WebConfig, response: &mut Response, secret: &str) {
+        self.append_cookie(config, response, secret, secret, self.lifetime.as_secs());
+    }
+
+    /// Removes the cookie of the ticket with `secret` from the browser.
+    fn clear(&self, config: &WebConfig, response: &mut Response, secret: &str) {
+        self.append_cookie(config, response, secret, "", 0);
+    }
+
+    fn append_cookie(
+        &self,
+        config: &WebConfig,
+        response: &mut Response,
+        secret: &str,
+        value: &str,
+        max_age: i64,
+    ) {
+        response.headers_mut().append(
+            header::SET_COOKIE,
+            set_cookie(config, &self.cookie_name(secret), value, self.path, max_age),
+        );
+    }
+
+    /// Whether the browser making a request was given the ticket with `secret`.
+    fn is_held(&self, headers: &HeaderMap, secret: &str) -> bool {
+        cookie(headers, &self.cookie_name(secret)) == Some(secret)
+    }
+}
 
 /// How the sign-in pages behave.
 #[derive(Clone)]
 pub struct WebConfig {
     /// The registry's address as browsers reach it, without a trailing `/`, such as
     /// `https://mods.example.com`. Providers send the browser back to
-    /// `<public_url>/auth/<provider>/callback`. An `https` URL makes the cookie `Secure`.
+    /// `<public_url>/auth/<provider>/callback`. An `https` URL makes cookies `Secure`.
     pub public_url: String,
     /// Name shown in page titles, such as `rmod registry`.
     pub site_name: String,
@@ -312,12 +392,22 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value)
 }
 
-fn session_cookie(config: &WebConfig, value: &str, max_age: i64) -> HeaderValue {
+fn set_cookie(
+    config: &WebConfig,
+    name: &str,
+    value: &str,
+    path: &str,
+    max_age: i64,
+) -> HeaderValue {
     let secure = if config.secure() { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+        "{name}={value}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
     ))
     .expect("the cookie is a valid header value")
+}
+
+fn session_cookie(config: &WebConfig, value: &str, max_age: i64) -> HeaderValue {
+    set_cookie(config, SESSION_COOKIE, value, "/", max_age)
 }
 
 /// The token that forms of the session with cookie `secret` must carry.
@@ -474,16 +564,10 @@ async fn start_signin<S: WebState>(
         continuation: authorization.continuation,
         return_to: safe_return_to(query.return_to.as_deref()),
     };
-    state
-        .accounts()
-        .insert_ticket(Ticket {
-            hash: TokenHash::of(&secret),
-            kind: SIGNIN_TICKET.to_owned(),
-            payload: serde_json::to_string(&payload).expect("the ticket serializes"),
-            expires_at: now() + SignedDuration::from_mins(15),
-        })
-        .await?;
-    Ok(Redirect::to(&authorization.url).into_response())
+    SIGNIN_TICKET.insert(&*state, &secret, &payload).await?;
+    let mut response = Redirect::to(&authorization.url).into_response();
+    SIGNIN_TICKET.give(config, &mut response, &secret);
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -506,7 +590,30 @@ struct SignupTicket {
 async fn callback<S: WebState>(
     State(state): State<Arc<S>>,
     Path(provider_name): Path<String>,
+    headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
+) -> Response {
+    // The sign-in this browser started, which is over whether it succeeds or not.
+    let started = query
+        .state
+        .clone()
+        .filter(|secret| SIGNIN_TICKET.is_held(&headers, secret));
+    let mut response = finish_signin(&*state, provider_name, query, started.is_some())
+        .await
+        .into_response();
+    if let Some(secret) = started {
+        SIGNIN_TICKET.clear(state.web(), &mut response, &secret);
+    }
+    response
+}
+
+/// Answers the browser coming back from the provider. `started_here` is whether it is the
+/// browser that started the sign-in.
+async fn finish_signin<S: WebState>(
+    state: &S,
+    provider_name: String,
+    query: CallbackQuery,
+    started_here: bool,
 ) -> WebResult {
     let config = state.web();
     if let Some(error) = query.error {
@@ -518,11 +625,19 @@ async fn callback<S: WebState>(
     let (Some(code), Some(secret)) = (query.code, query.state) else {
         return Err(WebError::bad_request("The sign-in answer is incomplete."));
     };
-    let expired =
-        || WebError::bad_request("This sign-in has expired or was already used. Sign in again.");
+    let expired = || {
+        WebError::bad_request(
+            "This sign-in has expired, was already used, or was started in another browser. \
+             Sign in again.",
+        )
+    };
+    // Checked before taking the ticket, which stays good for the browser that started it.
+    if !started_here {
+        return Err(expired());
+    }
     let ticket = state
         .accounts()
-        .take_ticket(&TokenHash::of(&secret), SIGNIN_TICKET, now())
+        .take_ticket(&TokenHash::of(&secret), SIGNIN_TICKET.kind, now())
         .await?
         .ok_or_else(expired)?;
     let ticket: SigninTicket = serde_json::from_str(&ticket.payload).map_err(|_| expired())?;
@@ -553,11 +668,10 @@ async fn callback<S: WebState>(
         .user_by_identity(&signed_in.identity)
         .await?
     {
-        return start_session(&*state, &user, provider_session, &ticket.return_to).await;
+        return start_session(state, &user, provider_session, &ticket.return_to).await;
     }
 
     // First sign-in: the person chooses a login before the account is made.
-    let secret = random_secret();
     let payload = SignupTicket {
         identity: signed_in.identity,
         suggested_login: signed_in.suggested_login,
@@ -565,16 +679,11 @@ async fn callback<S: WebState>(
         provider_session,
         return_to: ticket.return_to,
     };
-    state
-        .accounts()
-        .insert_ticket(Ticket {
-            hash: TokenHash::of(&secret),
-            kind: SIGNUP_TICKET.to_owned(),
-            payload: serde_json::to_string(&payload).expect("the ticket serializes"),
-            expires_at: now() + SignedDuration::from_mins(30),
-        })
-        .await?;
-    Ok(Redirect::to(&format!("/signup?ticket={secret}")).into_response())
+    let secret = random_secret();
+    SIGNUP_TICKET.insert(state, &secret, &payload).await?;
+    let mut response = Redirect::to(&format!("/signup?ticket={secret}")).into_response();
+    SIGNUP_TICKET.give(config, &mut response, &secret);
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -582,11 +691,22 @@ struct SignupQuery {
     ticket: String,
 }
 
-async fn signup_ticket<S: WebState>(state: &S, secret: &str) -> WebResult<SignupTicket> {
-    let expired = || WebError::bad_request("This sign-up has expired. Sign in again.");
+async fn signup_ticket<S: WebState>(
+    state: &S,
+    headers: &HeaderMap,
+    secret: &str,
+) -> WebResult<SignupTicket> {
+    let expired = || {
+        WebError::bad_request(
+            "This sign-up has expired or was started in another browser. Sign in again.",
+        )
+    };
+    if !SIGNUP_TICKET.is_held(headers, secret) {
+        return Err(expired());
+    }
     let ticket = state
         .accounts()
-        .ticket(&TokenHash::of(secret), SIGNUP_TICKET, now())
+        .ticket(&TokenHash::of(secret), SIGNUP_TICKET.kind, now())
         .await?
         .ok_or_else(expired)?;
     serde_json::from_str(&ticket.payload).map_err(|_| expired())
@@ -625,9 +745,10 @@ fn signup_form(
 
 async fn signup_page<S: WebState>(
     State(state): State<Arc<S>>,
+    headers: HeaderMap,
     Query(query): Query<SignupQuery>,
 ) -> WebResult {
-    let ticket = signup_ticket(&*state, &query.ticket).await?;
+    let ticket = signup_ticket(&*state, &headers, &query.ticket).await?;
     Ok(signup_form(
         state.web(),
         &query.ticket,
@@ -646,9 +767,10 @@ struct SignupForm {
 
 async fn signup<S: WebState>(
     State(state): State<Arc<S>>,
+    headers: HeaderMap,
     Form(form): Form<SignupForm>,
 ) -> WebResult {
-    let ticket = signup_ticket(&*state, &form.ticket).await?;
+    let ticket = signup_ticket(&*state, &headers, &form.ticket).await?;
     let login = form.login.trim().to_owned();
     let again = |error: &str| {
         Ok((
@@ -680,9 +802,12 @@ async fn signup<S: WebState>(
     };
     state
         .accounts()
-        .take_ticket(&TokenHash::of(&form.ticket), SIGNUP_TICKET, now())
+        .take_ticket(&TokenHash::of(&form.ticket), SIGNUP_TICKET.kind, now())
         .await?;
-    start_session(&*state, &user, ticket.provider_session, &ticket.return_to).await
+    let mut response =
+        start_session(&*state, &user, ticket.provider_session, &ticket.return_to).await?;
+    SIGNUP_TICKET.clear(state.web(), &mut response, &form.ticket);
+    Ok(response)
 }
 
 /// The permissions offered when creating a token, with their names in the form and their labels.

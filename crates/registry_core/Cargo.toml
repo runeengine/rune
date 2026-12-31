@@ -43,6 +43,10 @@ tower = { workspace = true, features = ["util"] }
 name = "signin"
 required-features = ["web", "workos"]
 
+[[test]]
+name = "signin_browser"
+required-features = ["web"]
+
 [features]
 surrealdb = ["dep:surrealdb"]
 # Signing in with GitHub and OpenID Connect providers.
