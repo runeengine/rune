@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod config_file;
 mod mods;
 mod package_manager;
 mod pick;
@@ -11,7 +12,7 @@ mod toolchain;
 mod uninstall;
 
 use clap::Parser;
-use cli::{Cli, Commands, GlobalOptions, NewArgs, PackArgs, RunArgs, SelfCommand};
+use cli::{Cli, Commands, ConfigCommand, GlobalOptions, NewArgs, PackArgs, RunArgs, SelfCommand};
 use mods::Build;
 use rune_toolchain::{Launch, Override};
 use std::ffi::OsString;
@@ -137,6 +138,28 @@ fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
     }
 }
 
+fn config_command(global: &GlobalOptions, command: &ConfigCommand) -> ExitCode {
+    let ConfigCommand::New {
+        module,
+        project,
+        offline,
+    } = command;
+    let project_dir = project.as_deref().unwrap_or(Path::new("."));
+    let offline = *offline || pick::offline_from_env();
+    match config_file::new(project_dir, module, offline) {
+        Ok(path) => {
+            if !global.quiet {
+                println!("created {}", path.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Starts a project in `dir` with `create`, which is [`project::new`] or [`project::init`].
 fn create_command(
     global: &GlobalOptions,
@@ -231,6 +254,7 @@ pub fn main() -> ExitCode {
             project::init,
         ),
         Commands::Pack(args) => pack_command(&cli.global, args),
+        Commands::Config(args) => config_command(&cli.global, &args.command),
         Commands::Rpak(args) => rpak_cache::command(&args.command),
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),

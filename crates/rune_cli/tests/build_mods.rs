@@ -162,3 +162,39 @@ fn without_cargo_components_can_be_run_but_not_packed() {
     let output = project.rune_without_cargo(&["run"]);
     assert_fails(&output, "https://rustup.rs");
 }
+
+#[test]
+fn a_config_schema_is_made_of_the_code() {
+    let project = Project::new();
+    let example = |schema: &str| {
+        let code = format!("fn main() {{ print!(\"{{}}\", r##\"{schema}\"##); }}");
+        project.write("mods/ui/examples/config_schema.rs", &code);
+    };
+    let schema = r#"{
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": { "speed": { "type": "number", "maximum": 3, "default": 0.5 } },
+        "additionalProperties": false
+    }"#;
+    example(schema);
+    assert_fails(&project.rune(&["pack"]), "under [config]");
+
+    project.write(
+        "mods/ui/rmod.toml",
+        "[mod]\nname = \"ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+         [config]\nschema = \"made/config.schema.json\"\n",
+    );
+    example("{}");
+    assert_fails(&project.rune(&["pack"]), "prints no config schema");
+    assert!(!project.path("mods/ui/made").exists());
+
+    // Projects are checked by it at once, and editors get it.
+    example(schema);
+    project.write("config/ui.toml", "speed = 4");
+    assert_fails(&project.rune(&["pack"]), "4 is greater than the maximum");
+    for path in ["mods/ui/made/config.schema.json", ".rune/schemas/ui.json"] {
+        assert_eq!(fs::read_to_string(project.path(path)).unwrap(), schema);
+    }
+    project.write("config/ui.toml", "speed = 3");
+    assert_succeeds(&project.rune(&["pack"]));
+}

@@ -34,16 +34,20 @@ mod content_hash;
 #[cfg(feature = "config")]
 mod fit;
 mod keywords;
+#[cfg(feature = "config")]
+mod outline;
 mod package;
 mod passing;
 
 pub use checksum::{Checksum, ParseChecksumError};
 #[cfg(feature = "config")]
-pub use config_schema::{About, ConfigError, ConfigSchema};
+pub use config_schema::{About, ConfigError, ConfigSchema, check as check_config_schema};
 pub use content_hash::ContentHash;
 #[cfg(feature = "config")]
 pub use fit::Fit;
 pub use keywords::{AssetKeyword, Keywords};
+#[cfg(feature = "config")]
+pub use outline::{Inside, Outline, OutlineItem, outline};
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use passing::{Configs, Origin, PassError, Writer};
 pub use rmod_manifest::{

@@ -1,3 +1,4 @@
+#:schema ../.rune/schemas/spinner.json
 # For the mod `spinner`. What can be here is in its schema, mods/spinner/config.schema.json.
 text = "Hello from a config"
 speed = 0.03

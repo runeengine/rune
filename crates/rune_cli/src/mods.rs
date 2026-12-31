@@ -51,8 +51,20 @@ pub fn resolve(
 ) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
+    let resolved = find(&manifest, project_dir, offline, build)?;
+    list(project_dir, requirement, resolved, purpose)
+}
+
+/// The mods of `manifest`, that of the project in `project_dir`, as [`resolve`] finds and builds them, but not
+/// yet checked. Their schemas are copied for editors.
+pub fn find(
+    manifest: &Manifest,
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+) -> Result<Vec<ResolvedMod>, String> {
     if manifest.mods.is_empty() {
-        return list(project_dir, requirement, Vec::new(), purpose);
+        return Ok(Vec::new());
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
@@ -77,7 +89,7 @@ pub fn resolve(
         lock
     } else {
         let installed = scribe::install(
-            &manifest,
+            manifest,
             project_dir,
             lock.as_ref(),
             &store,
@@ -99,11 +111,14 @@ pub fn resolve(
         Some(installed.lockfile)
     };
     if build != Build::Never {
-        build_mods(&manifest, project_dir, offline, build)?;
+        build_mods(manifest, project_dir, offline, build)?;
     }
     let resolved =
-        scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(project_dir, requirement, resolved, purpose)
+        scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
+    if let Err(e) = crate::config_file::write_schemas(project_dir, &resolved) {
+        eprintln!("warning: could not copy the config schemas of mods for editors: {e}");
+    }
+    Ok(resolved)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those

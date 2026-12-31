@@ -469,7 +469,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
     };
     registry
         .packages
-        .publish(record)
+        .publish(record, package.config_schema().map(str::to_owned))
         .await
         .map_err(|e| match e {
             PublishError::VersionExists => ApiError::new(

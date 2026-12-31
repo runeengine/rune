@@ -129,6 +129,38 @@ if let Some(found) = config.iter() {
 - A system that asks for a large config in every frame reads all of it each time. Read such a one once, in
   `ModStartup`.
 
+### A schema from your code
+
+The schema can be made of the struct that reads the config, with [schemars](https://graham.cool/schemars/).
+Put the struct in a file of its own, `src/config.rs`, and add `schemars` and `serde_json` to the
+dependencies:
+
+```rust
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Radians every frame
+    #[schemars(range(min = -3, max = 3))]
+    pub speed: f64,
+}
+```
+
+Then print its schema in `examples/config_schema.rs`:
+
+```rust
+#[path = "../src/config.rs"]
+#[allow(dead_code)]
+mod config;
+
+fn main() {
+    let schema = schemars::schema_for!(config::Config);
+    println!("{}", serde_json::to_string_pretty(&schema).unwrap());
+}
+```
+
+`rune scribe build`, and `rune run` for a mod of the project, now write the file that `[config]` names. Commit it
+with the mod. For an asset, as below, put `#[schemars(extend("x-rune-asset" = "image"))]` before the field.
+
 ### Assets
 
 A mod has no assets of its own, but the project can choose one for it. Say in the schema that a string is
