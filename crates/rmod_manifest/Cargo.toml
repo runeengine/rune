@@ -22,6 +22,7 @@ toml.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
+jsonschema.workspace = true
 tempfile.workspace = true
 
 [lints]

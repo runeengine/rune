@@ -553,10 +553,20 @@ their `pattern`s take need limits, as unpacking archives has.
 
 ### Editing `rmod.toml`
 
-This is not there yet. `rmod.toml` is to get a JSON Schema of its own, and a language server. The schema can say that an item
-in `bind` is `true` or a string, but not that the string differs from its key, nor that the mod's
-config has such an item. So **scribe does the checking, and the language server uses the same code**.
-It can also show what a `true` stands for, and offer to put `true` for a name that is the same.
+`rmod.toml` has [a JSON Schema of its own](../../book/src/schemas/rmod.schema.json), which text editors complete and
+check it by, as they do configs. `scribe new` writes the first line that names it.
+
+- **At an address**, <https://docs.runeengine.org/schemas/rmod.schema.json>, not copied into the project as those of
+  configs are: it is the same for every mod, and an editor finds it in a clone in which nothing was run yet. The site
+  of the book serves it, so nothing else has to. An editor that has never been online does without.
+- **It never refuses what `rmod_manifest` reads**, which a test checks. It lets some mistakes pass that this refuses.
+- **It knows no runtime**, as the format does not, so it does not complete `rune` in `[compat]`.
+- **It is that of `main`**, so it can be ahead of the `scribe` someone has. Once the format has versions, each can
+  have one.
+
+What takes other files to know, it cannot say: that the mod's config has the item that `bind` names, or what the
+config of a dependency can have. `scribe publish` checks both, and `rune run` too. A language server could say so earlier, by the same code, and show what a `true` stands for. There is
+none yet.
 
 ## Passing them to the mod
 
@@ -745,8 +755,8 @@ Each is of use without the next.
 7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
    each item. `rune config show` prints the result. The registry does not show conflicts yet.
 8. **For people** (done): [completion and a file to start from](#writing-one),
-   [schemas from Rust structs](#written-from-code), and the config on the registry's pages. Not yet: a form, and
-   [help with `rmod.toml`](#editing-rmodtoml).
+   [schemas from Rust structs](#written-from-code), and the config on the registry's pages. [help with
+   `rmod.toml`](#editing-rmodtoml) too. Not yet: a form, and a language server.
 9. **Items for the project alone** (done): [`x-rmod-project-only`](#items-that-only-the-project-decides).
 
 Placing and connecting get a design of their own after that.

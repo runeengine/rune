@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rmod.toml",
+  "description": "The manifest of a mod. It is specified in https://github.com/runeengine/rune/blob/main/spec/rmod.md, which has rules that this schema cannot say.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mod"],
+  "properties": {
+    "mod": {
+      "description": "What the mod is",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "entry"],
+      "properties": {
+        "name": {
+          "description": "Name of the mod, such as `pathfinding`. To publish it, it has to be in a scope, such as `@bob/pathfinding`",
+          "$ref": "#/$defs/name"
+        },
+        "version": {
+          "description": "Version of the mod, such as \"1.2.0\", or the file to take it from: { from = \"Cargo.toml\" }",
+          "type": ["string", "object"],
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].+)?$",
+          "additionalProperties": false,
+          "required": ["from"],
+          "properties": {
+            "from": {
+              "description": "Path of a Cargo.toml or package.json, relative to this file",
+              "type": "string",
+              "pattern": "(^|/)(Cargo\\.toml|package\\.json)$"
+            }
+          }
+        },
+        "description": {
+          "description": "What the mod does, for people",
+          "type": "string"
+        },
+        "entry": {
+          "description": "Path of the WebAssembly component to run, relative to this file",
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "compat": {
+      "description": "The runtimes the mod works with, any of which is enough, and the versions of each that will do, such as rune = \"0.3\". Without any, it works with all",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/runtime" },
+      "additionalProperties": { "$ref": "#/$defs/requirement" }
+    },
+    "runtime": {
+      "description": "Settings that only one runtime reads, in a table by its name",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/runtime" },
+      "additionalProperties": { "type": "object", "additionalProperties": true }
+    },
+    "config": {
+      "description": "Says that the mod takes a config",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema"],
+      "properties": {
+        "schema": {
+          "description": "Path of the JSON Schema of the config, relative to this file",
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "dependencies": {
+      "description": "The mods this one needs, by names that only this file uses",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9_-]+$" },
+      "additionalProperties": { "$ref": "#/$defs/dependency" }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^(@[a-z0-9]+(-[a-z0-9]+)*/)?[a-z0-9_-]+$"
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[^/\\\\:]+(/[^/\\\\:]+)*$"
+    },
+    "runtime": {
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "requirement": {
+      "description": "Versions that will do, as in Cargo: \"1.2\" allows 1.2.0 up to but not including 2.0.0",
+      "type": "string",
+      "minLength": 1
+    },
+    "dependency": {
+      "description": "A mod in a scope and the versions that will do, such as \"@bob/pathfinding@1.2\", only the versions if the key is its name, or a table",
+      "type": ["string", "object"],
+      "pattern": "^([^@]|@[a-z0-9-]+/[a-z0-9_-]+@.)",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "package": {
+          "description": "Name of the mod, such as `@bob/pathfinding`. Without it, that is the key",
+          "$ref": "#/$defs/name"
+        },
+        "version": { "$ref": "#/$defs/requirement" },
+        "config": {
+          "description": "Values that this mod decides in the config of the other",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "bind": {
+          "description": "Items of the config of the other that get what this mod is given in its own",
+          "$ref": "#/$defs/bind"
+        }
+      }
+    },
+    "bind": {
+      "type": "object",
+      "additionalProperties": {
+        "description": "true for the item of the same name in the config of this mod, or the name of another item in quotes, such as \"limits.paths\"",
+        "anyOf": [
+          { "type": "boolean", "enum": [true] },
+          { "type": "string", "minLength": 1 },
+          { "$ref": "#/$defs/bind" }
+        ]
+      }
+    }
+  }
+}

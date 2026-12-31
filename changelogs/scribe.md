@@ -27,6 +27,7 @@
 - `build_mod` runs the example `config_schema` of a crate, if it has one, and writes the config schema of the mod
   with what it prints.
 - `publish` and `install` check that mods leave to the project what only that decides.
+- `new_mod` and `init_mod` write an `rmod.toml` that names its JSON Schema, for text editors.
 
 ### Changed
 

@@ -19,6 +19,8 @@ rune scribe new mods/my_mod
 It makes a mod that logs a message and spawns an entity when it is loaded:
 
 - `rmod.toml`, which describes the mod: its name, its version and the Rune versions it works with.
+  Its first line, `#:schema`, lets text editors with support for TOML, such as Taplo (Even Better TOML) and Tombi,
+  complete and check it. To have that in another `rmod.toml`, copy the line.
 - `Cargo.toml` and `src/lib.rs`, the crate it is built from.
 - `wit/world.wit`, which names the systems the mod exports, and `wit/deps`, the interfaces of
   wasvy.

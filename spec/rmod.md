@@ -61,6 +61,9 @@ bind = { color = "grid_color" }
 
 A table or key that is not described here must be refused, except inside `[runtime.<name>]`.
 
+For text editors there is a [JSON Schema](https://docs.runeengine.org/schemas/rmod.schema.json) of this file. It cannot
+say all that is said here, which is what counts.
+
 ### `[mod]`
 
 | Key | | |
