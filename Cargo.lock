@@ -8948,7 +8948,6 @@ dependencies = [
  "runeengine_registry_core",
  "runeengine_rmod",
  "runeengine_rmod_api",
- "runeengine_rmod_registry",
  "semver",
  "serde",
  "serde_json",

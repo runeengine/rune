@@ -20,6 +20,15 @@ name = "rmod_registry"
 path = "src/main.rs"
 required-features = ["server"]
 
+# These start the server with a database embedded.
+[[test]]
+name = "shutdown"
+required-features = ["embedded"]
+
+[[test]]
+name = "token"
+required-features = ["embedded"]
+
 [dependencies]
 axum.workspace = true
 clap = { workspace = true, features = ["derive", "env"], optional = true }
@@ -58,8 +67,6 @@ embedded = ["server", "surrealdb/kv-mem", "surrealdb/kv-surrealkv"]
 
 [dev-dependencies]
 http-body-util.workspace = true
-# Itself, for the tests to have a database without a server.
-rmod_registry = { workspace = true, features = ["embedded"] }
 serde.workspace = true
 tempfile.workspace = true
 tower = { workspace = true, features = ["util"] }
