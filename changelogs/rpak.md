@@ -13,4 +13,5 @@
 - The schemas that mods have for their configs are in rpaks, next to the entries.
 - The configs a project gives its mods, `config/<alias>.toml`: `Package::with_configs`,
   `Package::configs`, `read_configs` and `config_path`.
+- `ProjectFiles`, what a runtime calls the manifest and lockfile in a project directory.
 - `.rpakignore`, which leaves assets out.

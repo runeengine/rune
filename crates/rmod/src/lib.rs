@@ -1,7 +1,7 @@
 //! The rmod package format.
 //!
-//! An rmod is a packaged Rune mod that can be published to the rmod registry and declared
-//! as a dependency in a project's `rune.toml`, where scribe resolves it.
+//! An rmod is a packaged mod for a runtime, such as Rune, that can be published to the rmod
+//! registry and declared as a dependency in a project's manifest, where scribe resolves it.
 //!
 //! The mod manifest (`rmod.toml`) is defined in [`rmod_manifest`] and re-exported here, so
 //! code that handles packages can use `rmod::Manifest`. This crate adds packaging: a
@@ -39,7 +39,7 @@ pub use config_schema::{ConfigError, ConfigSchema};
 pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
-    Compat, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo, NotForRune,
+    Compat, CompatError, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo,
     RuntimeTables, ScopedRequirement, inherit_version, invalid_alias, is_valid_bare_name,
     is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
 };
@@ -61,7 +61,7 @@ pub enum Error {
     MissingEntry { path: PathBuf },
     /// A mod directory does not contain the config schema its `rmod.toml` names.
     MissingConfigSchema { path: PathBuf },
-    /// The schema of a mod's config, at `path` in the mod directory, is not one Rune accepts.
+    /// The schema of a mod's config, at `path` in the mod directory, is not one that can be published.
     InvalidConfigSchema { path: PathBuf, reason: String },
     /// An archive is malformed, or holds other files than `rmod.toml` and those it names.
     InvalidArchive(String),

@@ -1,7 +1,7 @@
-//! Data model for `rmod.toml`, the manifest of a Rune mod.
+//! Data model for `rmod.toml`, the manifest of a mod.
 //!
 //! Parses the manifest and represents its contents (name, version, entry component,
-//! supported Rune versions and dependencies) as structs, shared by the runtime, scribe and the
+//! the runtimes it works with and dependencies) as structs, shared by the runtime, scribe and the
 //! rmod registry. Packaging mods into archives lives in the `rmod` crate.
 //!
 //! A mod directory holds `rmod.toml` and the wasm component it names as its entry:
@@ -39,7 +39,7 @@ mod compat;
 mod inherit;
 mod name;
 
-pub use compat::{Compat, NotForRune, RuntimeTables, is_valid_runtime_name};
+pub use compat::{Compat, CompatError, RuntimeTables, is_valid_runtime_name};
 pub use inherit::inherit_version;
 pub use name::{ScopedRequirement, is_valid_bare_name, is_valid_name, is_valid_scope, split_scope};
 
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(manifest.module.name, "minimal_mod");
         assert_eq!(manifest.module.version, Version::new(0, 1, 0));
         assert_eq!(manifest.module.entry, Path::new("minimal_mod.wasm"));
-        assert_eq!(manifest.compat.rune(), Ok(None));
+        assert!(manifest.compat.is_empty());
         assert!(manifest.dependencies.is_empty());
     }
 
@@ -291,8 +291,8 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.module.description.as_deref(), Some("UI widgets"));
         assert_eq!(
-            manifest.compat.rune(),
-            Ok(Some(&VersionReq::parse("0.0.1").unwrap()))
+            manifest.compat.versions_of("rune"),
+            Ok(Some(VersionReq::parse("0.0.1").unwrap()))
         );
         assert_eq!(
             manifest.dependencies["physics"],

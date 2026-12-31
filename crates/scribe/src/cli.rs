@@ -359,10 +359,10 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             }
             let mods = crate::resolve(&manifest, &project_dir, &store, Some(&installed.lockfile))?;
             let requirement = manifest.rune().map_err(Error::ProjectManifest)?;
-            let incompatible = crate::incompatible_mods(requirement, &mods);
+            let incompatible = crate::incompatible_mods(requirement.as_ref(), &mods);
             if !incompatible.is_empty() {
                 return Err(Error::Incompatible {
-                    requirement: requirement.cloned(),
+                    requirement,
                     mods: incompatible,
                 });
             }
@@ -432,7 +432,10 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
         ScribeCommand::Publish { dir, registry } => {
             let dir = dir.clone().unwrap_or_else(|| PathBuf::from("."));
             let package = crate::store::read_mod_dir(dir)?;
-            package.check_config_schema().map_err(Error::Package)?;
+            package
+                .check_config_schema(rune_manifest::RESERVED_KEYWORDS)
+                .map_err(Error::Package)?;
+            rune_manifest::check_compat(&package.manifest().compat).map_err(Error::Compat)?;
             let published = signed_in_client(registry)?
                 .publish(&package.to_archive())
                 .map_err(Error::Registry)?;

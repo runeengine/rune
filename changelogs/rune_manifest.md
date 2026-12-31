@@ -15,7 +15,9 @@
 - The format of `rune.toml`: `[compat]` has the runtimes a project works with, `[runtime.<name>]`
   settings for one, and `title` in `[project]` what people see. Earlier versions ignore all three.
 - `Manifest::rune`, `Manifest::compat`, `Manifest::runtime`, `Project::title`,
-  `Project::display_name`, `check_top_level`, `invalid_name` and `Error::NotForRune`.
+  `Project::display_name`, `check_top_level`, `invalid_name` and `Error::Compat`.
+- What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `RESERVED_KEYWORDS`,
+  `rune_versions` and `check_compat`.
 
 ### Changed
 

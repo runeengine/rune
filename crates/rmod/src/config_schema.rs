@@ -18,10 +18,6 @@ const MAX_PATTERNS: usize = 256;
 /// Most bytes a compiled pattern may take.
 const MAX_PATTERN_SIZE: usize = 1024 * 1024;
 
-/// Keywords of ours start with this. Those there are none of yet are refused, so that they can get
-/// a meaning without changing that of published schemas.
-const RESERVED: &str = "x-rune-";
-
 /// Keywords whose value is a schema.
 const SCHEMA: [&str; 11] = [
     "additionalProperties",
@@ -73,10 +69,14 @@ impl fmt::Display for ConfigError {
 }
 
 impl ConfigSchema {
-    /// Reads a schema, or says why it is not one that
-    /// [Rune accepts](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas).
-    pub fn parse(schema: &str) -> Result<Self, String> {
-        let schema = check(schema)?;
+    /// Reads a schema, or says why it is not
+    /// [one that can be published](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas).
+    ///
+    /// Keywords that start with one of `reserved` are refused. A runtime with keywords of its own
+    /// gives how they start, so that new ones can get a meaning without changing that of schemas
+    /// that are published.
+    pub fn parse(schema: &str, reserved: &[&str]) -> Result<Self, String> {
+        let schema = check(schema, reserved)?;
         validator(&schema).map(Self).map_err(|e| e.to_string())
     }
 
@@ -134,8 +134,9 @@ fn item(config: &Value, pointer: &str) -> String {
     item
 }
 
-/// Checks that `schema` is one of a config, and returns it, or says why it is not.
-pub fn check(schema: &str) -> Result<Value, String> {
+/// Checks that `schema` is one of a config, without keywords that start with one of `reserved`, and
+/// returns it, or says why it is not.
+pub fn check(schema: &str, reserved: &[&str]) -> Result<Value, String> {
     if schema.len() > MAX_SIZE {
         return Err(format!("it is larger than {} KiB", MAX_SIZE / 1024));
     }
@@ -155,7 +156,11 @@ pub fn check(schema: &str) -> Result<Value, String> {
     jsonschema::draft202012::meta::validate(&schema)
         .map_err(|e| format!("{e}{}", at(e.instance_path().as_str())))?;
 
-    let mut walk = Walk::default();
+    let mut walk = Walk {
+        reserved,
+        patterns: 0,
+        definitions: Vec::new(),
+    };
     walk.schema(&schema, "")?;
     if walk.patterns > MAX_PATTERNS {
         return Err(format!("it has more than {MAX_PATTERNS} patterns"));
@@ -235,14 +240,15 @@ fn depth(value: &Value) -> usize {
 
 /// Goes through every schema in a schema, but not through values, such as those of `default`,
 /// which may have fields called as keywords are.
-#[derive(Default)]
-struct Walk {
+struct Walk<'a> {
+    /// What keywords cannot start with.
+    reserved: &'a [&'a str],
     patterns: usize,
     /// JSON pointers to the schemas in `$defs`.
     definitions: Vec<String>,
 }
 
-impl Walk {
+impl Walk<'_> {
     /// Checks `schema`, which is at the JSON pointer `path` and fits the meta-schema.
     fn schema(&mut self, schema: &Value, path: &str) -> Result<(), String> {
         // Otherwise it is `true` or `false`.
@@ -270,9 +276,9 @@ impl Walk {
                         at(&here)
                     ));
                 }
-                _ if keyword.starts_with(RESERVED) => {
+                _ if let Some(start) = self.reserved.iter().find(|r| keyword.starts_with(**r)) => {
                     return Err(format!(
-                        "there is no keyword `{keyword}`; those that start with `{RESERVED}` are \
+                        "there is no keyword `{keyword}`; those that start with `{start}` are \
                          reserved{}",
                         at(&here)
                     ));
@@ -310,6 +316,8 @@ fn escape(name: &str) -> String {
 mod tests {
     use super::*;
 
+    const RESERVED: &[&str] = &["x-other-", "x-engine-"];
+
     /// A schema with `extra` besides what every one needs.
     fn schema(extra: &Value) -> String {
         let mut schema = json!({ "$schema": DRAFT, "type": "object" });
@@ -339,7 +347,7 @@ mod tests {
             }),
             // Names and values that look like keywords.
             json!({
-                "properties": { "$ref": { "type": "string" }, "x-rune-a": true, "$id": true },
+                "properties": { "$ref": { "type": "string" }, "x-engine-a": true, "$id": true },
                 "default": { "$ref": "https://example.com", "pattern": "(" }
             }),
             // Schemas that hold themselves.
@@ -350,9 +358,9 @@ mod tests {
             }),
         ] {
             assert!(
-                check(&schema(&extra)).is_ok(),
+                check(&schema(&extra), RESERVED).is_ok(),
                 "{extra}: {:?}",
-                check(&schema(&extra))
+                check(&schema(&extra), RESERVED)
             );
         }
     }
@@ -376,7 +384,7 @@ mod tests {
                 "/properties/a/type",
             ),
         ] {
-            let error = check(&text).unwrap_err();
+            let error = check(&text, RESERVED).unwrap_err();
             assert!(error.contains(expected), "{text}: {error}");
         }
     }
@@ -396,7 +404,7 @@ mod tests {
             (json!({ "$id": "a.json" }), "only be at the top"),
             (json!({ "$schema": DRAFT }), "only be at the top"),
             (json!({ "definitions": {} }), "older draft"),
-            (json!({ "x-rune-asset": "image" }), "reserved"),
+            (json!({ "x-engine-asset": "image" }), "reserved"),
             (json!({ "pattern": "(" }), "regular expressions"),
             (json!({ "pattern": "(?=a)" }), "look-around"),
             (json!({ "pattern": "((a{999}){999}){999}" }), "too large"),
@@ -413,16 +421,24 @@ mod tests {
                 json!({ "$defs": { "a/ %": wrong } }),
                 json!({ "$defs": { "a": { "$defs": { "b": { "if": wrong } } } } }),
             ] {
-                let error = check(&schema(&extra)).unwrap_err();
+                let error = check(&schema(&extra), RESERVED).unwrap_err();
                 assert!(error.contains(expected), "{extra}: {error}");
             }
         }
     }
 
     #[test]
+    fn only_the_keywords_given_are_reserved() {
+        let schema = schema(&json!({ "x-engine-asset": "image" }));
+        assert!(check(&schema, &[]).is_ok());
+        assert!(check(&schema, &["x-other-"]).is_ok());
+        check(&schema, RESERVED).unwrap_err();
+    }
+
+    #[test]
     fn a_reference_cannot_reach_out_through_an_unknown_keyword() {
         let hidden = json!({ "a": { "$ref": "https://example.com/a.json" }, "$ref": "#/a" });
-        check(&schema(&hidden)).unwrap_err();
+        check(&schema(&hidden), RESERVED).unwrap_err();
     }
 
     #[test]
@@ -442,7 +458,7 @@ mod tests {
             (deep, "deeper than"),
             (json!({ "anyOf": patterns }), "patterns"),
         ] {
-            let error = check(&schema(&extra)).unwrap_err();
+            let error = check(&schema(&extra), RESERVED).unwrap_err();
             assert!(error.contains(expected), "{error}");
         }
     }
@@ -460,7 +476,7 @@ mod tests {
             // Not what the config itself has to be.
             "$defs": { "layer": { "type": "array", "items": { "required": ["depth"] } } }
         }));
-        let schema = ConfigSchema::parse(&schema).unwrap();
+        let schema = ConfigSchema::parse(&schema, RESERVED).unwrap();
         for config in [
             json!({ "text": "a" }),
             json!({ "text": "a", "speed": 2, "layers": { "sea": [{ "depth": 1 }] } }),

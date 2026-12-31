@@ -9167,6 +9167,7 @@ dependencies = [
  "http-body-util",
  "jiff",
  "maud",
+ "runeengine_manifest",
  "runeengine_registry_core",
  "runeengine_rmod",
  "runeengine_rmod_api",
@@ -9236,6 +9237,7 @@ name = "runeengine_rpak_web"
 version = "0.0.0"
 dependencies = [
  "js-sys",
+ "runeengine_manifest",
  "runeengine_rpak",
  "semver",
  "wasm-bindgen",
@@ -9324,6 +9326,7 @@ name = "runeengine_web_server"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "runeengine_manifest",
  "runeengine_rmod",
  "runeengine_rpak",
  "runeengine_toolchain",

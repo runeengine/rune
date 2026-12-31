@@ -5,13 +5,19 @@
 use crate::mods::Build;
 use crate::size;
 use rmod::Compat;
-use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
-use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
+use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package, ProjectFiles};
+use rune_manifest::{LOCK_FILE_NAME, MANIFEST_FILE_NAME, Manifest, RUNTIME_NAME, rune_versions};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+
+/// What Rune calls the files of the format in a project directory.
+const PROJECT_FILES: ProjectFiles<'_> = ProjectFiles {
+    manifest: MANIFEST_FILE_NAME,
+    lock: LOCK_FILE_NAME,
+};
 
 /// Whether `path` is named as an rpak.
 pub fn is_rpak(path: &Path) -> bool {
@@ -51,7 +57,7 @@ pub fn pack(
         .collect::<Result<Vec<_>, rmod::Error>>()
         .map_err(|e| e.to_string())?;
     let (package, excluded) =
-        Package::from_project_dir(&project_dir, mods).map_err(|e| e.to_string())?;
+        Package::from_project_dir(&project_dir, PROJECT_FILES, mods).map_err(|e| e.to_string())?;
     let archive = package.to_archive();
     // As `rune run` will: it may be too large.
     Package::from_archive(&archive, Limits::default()).map_err(|e| e.to_string())?;
@@ -64,7 +70,11 @@ pub fn pack(
              with (`rune` in [compat]), so the rpak may be run with any"
         );
     }
-    let others: Vec<&str> = manifest.compat.others().collect();
+    let others: Vec<&str> = manifest
+        .compat
+        .runtimes()
+        .filter(|name| *name != RUNTIME_NAME)
+        .collect();
     if !others.is_empty() {
         eprintln!(
             "warning: [compat] in {MANIFEST_FILE_NAME} has runtimes that `rune` knows nothing of, \
@@ -130,7 +140,7 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
         let sizes = contents.iter().filter(|(path, _)| path.starts_with(prefix));
         sizes.map(|(_, data)| data.len() as u64).sum::<u64>()
     };
-    let rune = |compat: &Compat| match compat.rune() {
+    let rune = |compat: &Compat| match rune_versions(compat) {
         Ok(Some(requirement)) => requirement.to_string(),
         Ok(None) => "any version (none is declared)".to_owned(),
         Err(e) => e.to_string(),
@@ -209,7 +219,7 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
     // Under another name first, so that a directory by its hash always has everything.
     let staging = rpaks.join(format!(".{hash}-{}", std::process::id()));
     let unpacked = package
-        .unpack(&staging)
+        .unpack(&staging, PROJECT_FILES)
         .map_err(|e| e.to_string())
         .and_then(|()| match std::fs::rename(&staging, &dir) {
             // Another `rune` was faster.
@@ -246,5 +256,5 @@ pub fn mods(dir: &Path) -> Result<ModList, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    crate::mods::list(dir, requirement, mods)
+    crate::mods::list(dir, requirement.as_ref(), mods)
 }

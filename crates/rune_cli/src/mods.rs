@@ -36,7 +36,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
     let manifest = Manifest::from_project_dir(project_dir).map_err(|e| e.to_string())?;
     let requirement = manifest.rune().map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
-        return list(project_dir, requirement, Vec::new());
+        return list(project_dir, requirement.as_ref(), Vec::new());
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
@@ -86,7 +86,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ModLis
     }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(project_dir, requirement, resolved)
+    list(project_dir, requirement.as_ref(), resolved)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those

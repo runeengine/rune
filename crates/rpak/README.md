@@ -2,7 +2,7 @@
 
 The rpak package format.
 
-An rpak is a packaged Rune project: its mods and assets bundled so it can be published to the
+An rpak is a packaged project of a runtime, such as Rune: its mods and assets bundled so it can be published to the
 rpak registry, downloaded and run by the rpak app. An rpak can be a game or an
 application.
 
@@ -17,8 +17,8 @@ and UI dependencies.
 An rpak archive (`<name>-<version>.rpak`) is a gzip-compressed tar of regular files:
 
 ```text
-rpak.toml                      the project's `rune.toml`, as its author wrote it
-rpak.lock                      its `rune.lock`, if it has one
+rpak.toml                      the project's manifest, as its author wrote it
+rpak.lock                      its lockfile, if it has one
 mods/<alias>/rmod.toml         every mod the manifest declares, wherever it came from
 mods/<alias>/<entry>
 mods/<alias>/<schema>          that of its config, if the mod takes one
@@ -26,8 +26,9 @@ config/<alias>.toml            what the project configures a mod with, as its au
 assets/...                     the project's assets
 ```
 
-- The manifest and lockfile are named the same whatever runtime an rpak is for. Unpacking names them
-  `rune.toml` and `rune.lock` again (see
+- The manifest and lockfile are named the same whatever runtime an rpak is for. What they are
+  called in a project directory is given to packing and unpacking (`ProjectFiles`): `rune.toml` and
+  `rune.lock` for Rune (see
   [`docs/design/rpak-format.md`](https://github.com/runeengine/rune/blob/main/docs/design/rpak-format.md)).
 - Every mod is bundled, so running an rpak needs no registry and no mod store. A mod is
   always at `mods/<alias>`, by what `rune.toml` calls it and not by its own name: its `path` in

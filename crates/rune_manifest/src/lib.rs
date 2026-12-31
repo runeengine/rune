@@ -29,7 +29,7 @@ mod lock;
 
 pub use lock::{LOCK_FILE_NAME, LockError, LockedMod, Lockfile, Source};
 
-use rmod::{Compat, NotForRune, RuntimeTables, ScopedRequirement};
+use rmod::{Compat, CompatError, RuntimeTables, ScopedRequirement};
 use semver::{Version, VersionReq};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Visitor};
@@ -41,6 +41,27 @@ use std::str::FromStr;
 
 /// File name of the manifest inside a project directory.
 pub const MANIFEST_FILE_NAME: &str = "rune.toml";
+
+/// What Rune is called among runtimes: in `[compat]` and `[runtime.<name>]` of projects and mods.
+pub const RUNTIME_NAME: &str = "rune";
+
+/// What the keywords start with that Rune adds to the JSON Schema of a mod's config. None of them
+/// means anything yet, so all are refused.
+pub const RESERVED_KEYWORDS: &[&str] = &["x-rune-"];
+
+/// The Rune versions that something with `compat` works with: `None` for any. Fails if it is only
+/// for other runtimes.
+pub fn rune_versions(compat: &Compat) -> Result<Option<VersionReq>, CompatError> {
+    compat.versions_of(RUNTIME_NAME)
+}
+
+/// Checks that `compat` says of Rune, if anything, which versions will do.
+pub fn check_compat(compat: &Compat) -> Result<(), CompatError> {
+    match rune_versions(compat) {
+        Ok(_) | Err(CompatError::OtherRuntimes { .. }) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
 
 /// The tables at the top level of a manifest. All other names are reserved for the format.
 const TABLES: [&str; 4] = ["project", "compat", "mods", "runtime"];
@@ -190,10 +211,10 @@ impl Manifest {
     }
 
     /// The Rune versions the project works with (`compat.rune`), which `rune run` picks a toolchain
-    /// by. `None` accepts any version. Fails with [`Error::NotForRune`] if it is only for other
+    /// by. `None` accepts any version. Fails with [`Error::Compat`] if it is only for other
     /// runtimes.
-    pub fn rune(&self) -> Result<Option<&VersionReq>, Error> {
-        self.compat.rune().map_err(Error::NotForRune)
+    pub fn rune(&self) -> Result<Option<VersionReq>, Error> {
+        rune_versions(&self.compat).map_err(Error::Compat)
     }
 
     fn validate(&self) -> Result<(), Error> {
@@ -201,6 +222,7 @@ impl Manifest {
         if !rmod::is_valid_name(name) {
             return Err(Error::Invalid(invalid_name(name)));
         }
+        check_compat(&self.compat).map_err(Error::Compat)?;
         let mut aliases = HashMap::new();
         for (name, dependency) in &self.mods {
             if !rmod::is_valid_bare_name(name) {
@@ -266,8 +288,8 @@ pub enum Error {
     Parse(toml::de::Error),
     /// The manifest parsed but its contents are inconsistent.
     Invalid(String),
-    /// The project is for other runtimes than Rune.
-    NotForRune(NotForRune),
+    /// The project is for other runtimes than Rune, or does not say well for which versions of it.
+    Compat(CompatError),
 }
 
 impl fmt::Display for Error {
@@ -276,7 +298,7 @@ impl fmt::Display for Error {
             Self::Io { path, source } => write!(f, "failed to read {}: {source}", path.display()),
             Self::Parse(source) => write!(f, "failed to parse manifest: {source}"),
             Self::Invalid(message) => write!(f, "invalid manifest: {message}"),
-            Self::NotForRune(source) => write!(f, "the project {source}"),
+            Self::Compat(source) => write!(f, "the project {source}"),
         }
     }
 }
@@ -286,7 +308,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::Parse(source) => Some(source),
-            Self::Invalid(_) | Self::NotForRune(_) => None,
+            Self::Invalid(_) | Self::Compat(_) => None,
         }
     }
 }
@@ -399,14 +421,14 @@ mod tests {
         let both = parse("[compat]\nrune = \"0.3\"\nother = \"1\"\n[runtime.other]\na = 1\n");
         assert_eq!(
             both.rune().unwrap(),
-            Some(&VersionReq::parse("0.3").unwrap())
+            Some(VersionReq::parse("0.3").unwrap())
         );
         assert_eq!(
             parse("[compat]\nother = \"1\"")
                 .rune()
                 .unwrap_err()
                 .to_string(),
-            "the project works with `other`, not with Rune"
+            "the project works with `other`, not with `rune`"
         );
     }
 
@@ -482,5 +504,16 @@ mod tests {
         .parse::<Manifest>()
         .unwrap_err();
         assert!(matches!(err, Error::Invalid(_)), "{err}");
+    }
+
+    #[test]
+    fn what_is_said_of_rune_has_to_be_versions() {
+        let parse = |compat: &str| {
+            format!("[project]\nname = \"a\"\nversion = \"0.1.0\"\n[compat]\n{compat}")
+                .parse::<Manifest>()
+        };
+        parse("other = \"stone age\"").unwrap();
+        let error = parse("rune = \"new\"").unwrap_err().to_string();
+        assert!(error.contains("`rune` \"new\", which is not"), "{error}");
     }
 }

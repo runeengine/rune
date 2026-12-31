@@ -20,6 +20,7 @@ path = "src/main.rs"
 clap.workspace = true
 rmod.workspace = true
 rpak.workspace = true
+rune_manifest.workspace = true
 rune_toolchain.workspace = true
 tiny_http.workspace = true
 

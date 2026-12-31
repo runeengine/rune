@@ -104,7 +104,7 @@ pub fn pick(
     offline: bool,
 ) -> Result<Option<Toolchain>, String> {
     let manifest = Manifest::from_project_dir(&launch.project_dir).map_err(|e| e.to_string())?;
-    let requirement = manifest.rune().map_err(|e| e.to_string())?.cloned();
+    let requirement = manifest.rune().map_err(|e| e.to_string())?;
     let policy = InstallPolicy::from_env()?;
     let wanted = match &requirement {
         Some(requirement) => format!("{requirement} (from {MANIFEST_FILE_NAME})"),

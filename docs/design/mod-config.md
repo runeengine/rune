@@ -95,8 +95,10 @@ be allowed later:
 - **`$schema` is required**, so that editors read the file as Rune does.
 - **Patterns have no look-around or backreferences.** Without them, checking takes time linear in the
   text, so no published pattern can make a check hang.
-- **Keywords that start with `x-rune-` are refused until they mean something**, `x-rune-asset` too, for
-  now. Otherwise mods published before could have one with a mistake in it.
+- **Keywords that a runtime has reserved are refused until they mean something.** Otherwise mods
+  published before could have one with a mistake in it. The format of rmods knows no runtime, so `rmod`
+  is given what they start with: `x-rune-` by the tools of Rune, which refuse `x-rune-asset` too, for
+  now. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
 
 ### Written from code
 

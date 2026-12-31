@@ -20,14 +20,15 @@
   the content hash. Mods without one keep their hash. Earlier versions cannot read such rmods.
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
-- The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs.
-- `NotForRune`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
+- The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs. Both are
+  given what the keywords start with that a runtime has reserved.
+- `CompatError`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 
 ### Changed
 
 - Breaking: `Error::MissingConfigSchema` and `Error::InvalidConfigSchema` are new, and have to be
   handled where errors are matched exhaustively.
-- Breaking: `Compat::rune` is a method, which fails for what is only for other runtimes.
+- Breaking: `Compat::versions_of`, which is given the name of a runtime, replaces `Compat::rune`.
 - `is_valid_name` accepts names with a scope, which are two directories deep as a path.
 
 ## 0.1.0 - 2026-12-25

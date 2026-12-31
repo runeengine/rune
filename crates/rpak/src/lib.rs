@@ -1,14 +1,14 @@
 //! The rpak package format.
 //!
-//! An rpak is a packaged Rune project (a game or an application) that can be published to
-//! the rpak registry, downloaded and run by the rpak app. It bundles the project's
-//! `rune.toml` and `rune.lock`, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets,
-//! every mod it declares and the configs it gives them, so that running it needs neither a registry nor a mod store.
+//! An rpak is a packaged project (a game or an application) of a runtime, such as Rune, that can
+//! be published to the rpak registry, downloaded and run by the rpak app. It bundles the project's
+//! manifest and lockfile, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets, every mod
+//! it declares and the configs it gives them, so that running it needs neither a registry nor a
+//! mod store.
 //!
-//! A [`Package`] is held in memory: this crate is also used where there is no file system,
-//! such as in a browser. Only
-//! [`Package::from_project_dir`], [`read_configs`] and [`Package::unpack`] use files. The format is a draft and
-//! will change.
+//! A [`Package`] is held in memory: this crate is also used where there is no file system, such as
+//! in a browser. Only [`Package::from_project_dir`], [`read_configs`] and [`Package::unpack`] use
+//! files. The format is a draft and will change.
 
 mod configs;
 mod ignore_file;
@@ -17,6 +17,7 @@ mod package;
 pub use configs::{CONFIG_DIR, config_path, read_configs};
 pub use package::{
     ARCHIVE_EXTENSION, ASSETS_DIR, LOCK_NAME, Limits, MANIFEST_NAME, MODS_DIR, Package,
+    ProjectFiles,
 };
 
 use std::fmt;

@@ -24,6 +24,7 @@ on:
       - "crates/rmod/**"
       - "crates/rmod_api/**"
       - "crates/rmod_manifest/**"
+      - "crates/rune_manifest/**"
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml

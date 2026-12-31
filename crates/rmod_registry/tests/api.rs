@@ -147,7 +147,13 @@ async fn publish_index_download_yank() {
             .content_hash()
     );
     assert_eq!(entry.dependencies["@alice/math"].to_string(), "^0.3");
-    assert_eq!(entry.compat.rune().unwrap().unwrap().to_string(), "^0.0.1");
+    assert_eq!(
+        rune_manifest::rune_versions(&entry.compat)
+            .unwrap()
+            .unwrap()
+            .to_string(),
+        "^0.0.1"
+    );
     assert!(!entry.yanked);
 
     let (status, downloaded) = registry
@@ -672,5 +678,29 @@ async fn schemas_of_configs_are_checked() {
 
     let local = schema.replace("REF", "#/$defs/a");
     let (status, body) = registry.publish(&alice, archive(&local)).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+}
+
+#[tokio::test]
+async fn versions_of_rune_are_checked_and_those_of_other_runtimes_are_not() {
+    let registry = TestRegistry::new();
+    let alice = registry.token("alice", Grant::full()).await;
+    registry.scope("alice", "alice").await;
+    let archive = |compat: &str| {
+        let manifest = format!(
+            "[mod]\nname = \"@alice/ui\"\nversion = \"1.0.0\"\nentry = \"ui.wasm\"\n\n\
+             [compat]\n{compat}\n"
+        );
+        let package = Package::new(manifest, b"component".to_vec());
+        package.unwrap().to_archive()
+    };
+    let (status, body) = registry.publish(&alice, archive("rune = \"new\"")).await;
+    assert_eq!(
+        (status, error_code(&body)),
+        (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
+    );
+    let (status, body) = registry
+        .publish(&alice, archive("other = \"stone age\""))
+        .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
 }

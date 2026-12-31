@@ -260,7 +260,7 @@ mod tests {
                     version: Version::new(1, 2, 0),
                     dependencies: [("@alice/math".to_owned(), VersionReq::parse("^0.3").unwrap())]
                         .into(),
-                    compat: VersionReq::parse("0.0.1").unwrap().into(),
+                    compat: Compat::with("rune", &VersionReq::parse("^0.0.1").unwrap()),
                     checksum,
                     content_hash,
                     yanked: false,

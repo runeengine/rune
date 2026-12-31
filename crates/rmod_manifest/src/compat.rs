@@ -1,4 +1,4 @@
-//! The tables that name runtimes, which `rmod.toml` and `rune.toml` share: `[compat]` and
+//! The tables that name runtimes, which the manifests of mods and of projects share: `[compat]` and
 //! `[runtime.<name>]` (see `docs/design/rpak-format.md`).
 
 use semver::VersionReq;
@@ -7,105 +7,117 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-/// What Rune is called among runtimes.
-const RUNE: &str = "rune";
-
 /// The `[compat]` table: the runtimes something works with, any one of which is enough, and the
 /// versions of each that will do. Without any, it works with every version of every runtime.
+///
+/// No runtime is known here: whoever reads this says which it is about. How the others write
+/// versions is their own matter.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     try_from = "BTreeMap<String, String>",
     into = "BTreeMap<String, String>"
 )]
 pub struct Compat {
-    rune: Option<VersionReq>,
-    /// Runtimes other than Rune. How they write versions is their own matter.
-    others: BTreeMap<String, String>,
+    runtimes: BTreeMap<String, String>,
 }
 
 impl Compat {
-    /// The Rune versions it works with: `None` for any.
-    pub fn rune(&self) -> Result<Option<&VersionReq>, NotForRune> {
-        if self.rune.is_none() && !self.others.is_empty() {
-            return Err(NotForRune {
-                runtimes: self.others.keys().cloned().collect(),
-            });
+    /// For the runtime `name` alone, at `versions`.
+    pub fn with(name: &str, versions: &VersionReq) -> Self {
+        Self {
+            runtimes: BTreeMap::from([(name.to_owned(), versions.to_string())]),
         }
-        Ok(self.rune.as_ref())
     }
 
-    /// Names of the runtimes other than Rune it works with.
-    pub fn others(&self) -> impl Iterator<Item = &str> {
-        self.others.keys().map(String::as_str)
+    /// The versions of the runtime `name` it works with, `None` for any. For runtimes whose
+    /// versions are semantic ones. Fails if it is only for other runtimes.
+    pub fn versions_of(&self, name: &str) -> Result<Option<VersionReq>, CompatError> {
+        match self.runtimes.get(name) {
+            Some(versions) => match VersionReq::parse(versions) {
+                Ok(requirement) => Ok(Some(requirement)),
+                Err(e) => Err(CompatError::InvalidVersions {
+                    runtime: name.to_owned(),
+                    versions: versions.clone(),
+                    reason: e.to_string(),
+                }),
+            },
+            None if self.is_empty() => Ok(None),
+            None => Err(CompatError::OtherRuntimes {
+                runtime: name.to_owned(),
+                others: self.runtimes.keys().cloned().collect(),
+            }),
+        }
+    }
+
+    /// Names of the runtimes it says it works with.
+    pub fn runtimes(&self) -> impl Iterator<Item = &str> {
+        self.runtimes.keys().map(String::as_str)
     }
 
     /// Whether it names no runtime, and so works with any.
     pub fn is_empty(&self) -> bool {
-        self.rune.is_none() && self.others.is_empty()
-    }
-}
-
-/// For Rune alone, at these versions.
-impl From<VersionReq> for Compat {
-    fn from(rune: VersionReq) -> Self {
-        Self {
-            rune: Some(rune),
-            others: BTreeMap::new(),
-        }
+        self.runtimes.is_empty()
     }
 }
 
 impl TryFrom<BTreeMap<String, String>> for Compat {
     type Error = String;
 
-    fn try_from(mut runtimes: BTreeMap<String, String>) -> Result<Self, Self::Error> {
+    fn try_from(runtimes: BTreeMap<String, String>) -> Result<Self, Self::Error> {
         check_names(runtimes.keys())?;
-        let rune = runtimes
-            .remove(RUNE)
-            .map(|versions| {
-                VersionReq::parse(&versions).map_err(|e| {
-                    format!("`{versions}`, for `{RUNE}`, is not a version requirement: {e}")
-                })
-            })
-            .transpose()?;
-        Ok(Self {
-            rune,
-            others: runtimes,
-        })
+        Ok(Self { runtimes })
     }
 }
 
 impl From<Compat> for BTreeMap<String, String> {
     fn from(compat: Compat) -> Self {
-        let mut runtimes = compat.others;
-        if let Some(rune) = compat.rune {
-            runtimes.insert(RUNE.to_owned(), rune.to_string());
-        }
-        runtimes
+        compat.runtimes
     }
 }
 
-/// Something works with other runtimes, but not with Rune.
+/// Why something does not work with a runtime, by its [`Compat`]. Written to follow what it is
+/// about, as in "the project works with ...".
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotForRune {
-    /// Names of the runtimes it works with.
-    pub runtimes: Vec<String>,
+pub enum CompatError {
+    /// It works with others, but not with `runtime`.
+    OtherRuntimes {
+        runtime: String,
+        others: Vec<String>,
+    },
+    /// What it says of `runtime` is not a version requirement.
+    InvalidVersions {
+        runtime: String,
+        versions: String,
+        reason: String,
+    },
 }
 
-impl fmt::Display for NotForRune {
+impl fmt::Display for CompatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "works with `{}`, not with Rune",
-            self.runtimes.join("`, `")
-        )
+        match self {
+            Self::OtherRuntimes { runtime, others } => {
+                write!(
+                    f,
+                    "works with `{}`, not with `{runtime}`",
+                    others.join("`, `")
+                )
+            }
+            Self::InvalidVersions {
+                runtime,
+                versions,
+                reason,
+            } => write!(
+                f,
+                "works with `{runtime}` {versions:?}, which is not a version requirement: {reason}"
+            ),
+        }
     }
 }
 
-impl std::error::Error for NotForRune {}
+impl std::error::Error for CompatError {}
 
-/// The `[runtime.<name>]` tables: settings that only one runtime reads. Rune has none yet, so only
-/// whose they are is kept.
+/// The `[runtime.<name>]` tables: settings that only one runtime reads. Only whose they are
+/// is kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "BTreeMap<String, BTreeMap<String, IgnoredAny>>")]
 pub struct RuntimeTables {
@@ -153,23 +165,29 @@ mod tests {
         let parse = |toml: &str| toml::from_str::<Compat>(toml);
         let requirement = VersionReq::parse("0.3").unwrap();
 
-        assert_eq!(parse("").unwrap().rune(), Ok(None));
+        assert_eq!(parse("").unwrap().versions_of("engine"), Ok(None));
+        let one = parse("engine = \"0.3\"").unwrap();
+        assert_eq!(one.versions_of("engine"), Ok(Some(requirement.clone())));
         assert_eq!(
-            parse("rune = \"0.3\"").unwrap().rune(),
-            Ok(Some(&requirement))
+            Compat::with("engine", &requirement).versions_of("engine"),
+            Ok(Some(requirement.clone()))
         );
         // Versions of others are not read.
-        let both = parse("other = \"stone age\"\nrune = \"0.3\"").unwrap();
-        assert_eq!(both.rune(), Ok(Some(&requirement)));
-        assert_eq!(both.others().collect::<Vec<_>>(), ["other"]);
+        let both = parse("other = \"stone age\"\nengine = \"0.3\"").unwrap();
+        assert_eq!(both.versions_of("engine"), Ok(Some(requirement)));
+        assert_eq!(both.runtimes().collect::<Vec<_>>(), ["engine", "other"]);
+        assert_eq!(
+            both.versions_of("other").unwrap_err().to_string(),
+            "works with `other` \"stone age\", which is not a version requirement: unexpected \
+             character 's' while parsing major version number"
+        );
         let others = parse("b = \"1\"\na-2 = \"1\"").unwrap();
         assert_eq!(
-            others.rune().unwrap_err().to_string(),
-            "works with `a-2`, `b`, not with Rune"
+            others.versions_of("engine").unwrap_err().to_string(),
+            "works with `a-2`, `b`, not with `engine`"
         );
 
         for (toml, expected) in [
-            ("rune = \"new\"", "`new`, for `rune`"),
             ("\"my runtime\" = \"1\"", "ASCII letters"),
             ("\"r\u{fc}ne\" = \"1\"", "ASCII letters"),
             ("\"\" = \"1\"", "ASCII letters"),
@@ -182,7 +200,7 @@ mod tests {
 
     #[test]
     fn is_written_as_it_is_read() {
-        let toml = "other = \"any\"\nrune = \"^0.3\"\n";
+        let toml = "engine = \"0.3\"\nother = \"any\"\n";
         let compat: Compat = toml::from_str(toml).unwrap();
         assert_eq!(toml::to_string(&compat).unwrap(), toml);
     }

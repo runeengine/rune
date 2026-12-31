@@ -67,7 +67,7 @@ fn it_works_with_the_newest_installed_runtime() {
     assert_succeeds(&output);
     assert!(output.stderr.is_empty(), "{output:?}");
     let manifest = Manifest::from_project_dir(dir.path().join("game")).unwrap();
-    assert_eq!(manifest.rune().unwrap(), Some(&"0.3.10".parse().unwrap()));
+    assert_eq!(manifest.rune().unwrap(), Some("0.3.10".parse().unwrap()));
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn a_template_is_copied_and_renamed() {
     let manifest = Manifest::from_project_dir(dir.path().join("games/my_game")).unwrap();
     assert_eq!(manifest.project.name, "my_game");
     assert_eq!(manifest.project.version.to_string(), "0.2.0");
-    assert_eq!(manifest.rune().unwrap(), Some(&"0.1".parse().unwrap()));
+    assert_eq!(manifest.rune().unwrap(), Some("0.1".parse().unwrap()));
     assert!(read("games/my_game/rune.toml").contains("# its name"));
     assert!(!dir.path().join("games/my_game/.git").exists());
 

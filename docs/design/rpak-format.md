@@ -151,6 +151,23 @@ A project that still has it is then taken to work with any version, as an unknow
 - **`[ext.<name>]`**: easily taken for mods, which are what extends a project.
 - **`[platform.<name>]`**: reads as an operating system or a processor.
 
+## What the crates know of runtimes
+
+`rmod_manifest`, `rmod` and `rpak`, which read and write the formats, know no runtime. What is one's own
+is given to them by whoever uses them, and for Rune it is written down once, in `rune_manifest`:
+
+| | Given to | For Rune |
+|---|---|---|
+| The name in `[compat]` | `Compat::versions_of` | `rune` |
+| What its keywords start with in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_config_schema` | `x-rune-` |
+| The manifest and lockfile in a project directory | `rpak::ProjectFiles` | `rune.toml`, `rune.lock` |
+
+So these crates read the versions of a runtime only when asked for that runtime. That `compat.rune` is a
+version requirement is checked by the tools and registries of Rune.
+
+`rpak` still takes the data model of the manifest from `rune_manifest`, which holds both the format and
+what is Rune's. To tell them apart is to split that crate, which has not been done.
+
 ## What stays tied to Rune
 
 This makes the manifest neutral, not the contents. Mods import Rune's host API, and assets have the

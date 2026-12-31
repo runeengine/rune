@@ -401,10 +401,13 @@ async fn publish<A: AccountStore, P: PackageStore, B: BlobStore>(
         e => ApiError::invalid_package(e.to_string()),
     })?;
     package
-        .check_config_schema()
+        .check_config_schema(rune_manifest::RESERVED_KEYWORDS)
         .map_err(|e| ApiError::invalid_package(e.to_string()))?;
     let manifest = package.manifest();
     let name = &manifest.module.name;
+    // Other runtimes know themselves how their versions are written.
+    rune_manifest::check_compat(&manifest.compat)
+        .map_err(|e| ApiError::invalid_package(format!("`{name}` {e}")))?;
     let Some(scope) = rmod::split_scope(name).0 else {
         return Err(ApiError::invalid_package(format!(
             "mods in a registry are named in a scope, as in `@{}/{name}`",

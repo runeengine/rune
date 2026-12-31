@@ -78,6 +78,7 @@ pub fn resolve(
     })?;
 
     let rune = manifest.rune().map_err(Error::ProjectManifest)?;
+    let rune = rune.as_ref();
     let mut resolved = Vec::new();
     let mut manifests = Vec::new();
     let mut unresolved = Vec::new();

@@ -88,7 +88,7 @@ fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
         .map(|dir| Manifest::from_project_dir(&dir))
         .transpose()?;
     let (project, not_for_rune) = match project.as_ref().map(Manifest::rune) {
-        Some(Ok(requirement)) => (Some(requirement.cloned()), None),
+        Some(Ok(requirement)) => (Some(requirement), None),
         Some(Err(e)) => (None, Some(e)),
         None => (None, None),
     };
@@ -171,7 +171,7 @@ fn gc(toolchains: &Toolchains, dry_run: bool) -> Result<(), Box<dyn std::error::
         // The project's requirement as it is now, or else as it was when last run.
         let rune = match Manifest::from_project_dir(&project.dir) {
             Ok(manifest) => match manifest.rune() {
-                Ok(requirement) => requirement.cloned(),
+                Ok(requirement) => requirement,
                 // It is for other runtimes now, and needs none of these.
                 Err(_) => continue,
             },
@@ -239,7 +239,7 @@ fn remember(toolchains: &Toolchains, launch: &Launch) {
     let Ok(requirement) = manifest.rune() else {
         return;
     };
-    if let Err(e) = toolchains.remember_project(&launch.project_dir, requirement) {
+    if let Err(e) = toolchains.remember_project(&launch.project_dir, requirement.as_ref()) {
         eprintln!("warning: could not remember this project for `rune toolchain gc`: {e}");
     }
 }

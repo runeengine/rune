@@ -33,7 +33,11 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     let version: Option<Version> = version.map(|version| version.parse()).transpose()?;
     let package = Package::from_archive(archive, Limits::default())?;
     let project = &package.manifest().project;
-    check("the project", package.manifest().rune()?, version.as_ref())?;
+    check(
+        "the project",
+        package.manifest().rune()?.as_ref(),
+        version.as_ref(),
+    )?;
 
     let entries: Vec<String> = package
         .mods()
@@ -51,9 +55,9 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
 
     let mods = Array::new();
     for (alias, module) in package.mods() {
-        let compat = module.manifest().compat.rune();
+        let compat = rune_manifest::rune_versions(&module.manifest().compat);
         let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
-        check(&format!("mod `{alias}`"), compat, version.as_ref())?;
+        check(&format!("mod `{alias}`"), compat.as_ref(), version.as_ref())?;
         mods.push(&object(&[
             ("name", alias.into()),
             ("hash", module.content_hash().to_string().into()),

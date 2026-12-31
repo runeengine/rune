@@ -61,7 +61,7 @@ impl FakeRegistry {
             .to_archive();
         self.publish_archive(name, version, false, archive);
         let (entry, _) = self.mods.get_mut(name).unwrap().last_mut().unwrap();
-        entry.compat = compat.parse::<semver::VersionReq>().unwrap().into();
+        entry.compat = rmod::Compat::with("rune", &compat.parse().unwrap());
     }
 
     fn set_yanked(&mut self, name: &str, yanked: bool) {

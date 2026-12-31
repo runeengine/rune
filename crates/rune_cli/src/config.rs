@@ -23,7 +23,7 @@ pub fn check(project_dir: &Path, mods: &[ResolvedMod]) -> Result<(), String> {
         let schema = std::fs::read_to_string(schema)
             .map_err(|e| format!("{}: {e}", schema.display()))
             .and_then(|text| {
-                ConfigSchema::parse(&text)
+                ConfigSchema::parse(&text, rune_manifest::RESERVED_KEYWORDS)
                     .map_err(|e| format!("invalid config schema {}: {e}", schema.display()))
             });
         let config = configs.get(&module.alias);

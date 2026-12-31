@@ -389,8 +389,8 @@ fn finds_mods_whose_compat_does_not_contain_the_project_requirement() {
     let mods = resolve_project(&project, &store).unwrap();
     let wide = mods.iter().find(|m| m.name == "wide").unwrap();
     assert_eq!(
-        wide.compat.rune(),
-        Ok(Some(&VersionReq::parse(">=0.2, <0.5").unwrap()))
+        rune_manifest::rune_versions(&wide.compat),
+        Ok(Some(VersionReq::parse(">=0.2, <0.5").unwrap()))
     );
 
     let names = |requirement: Option<&str>| -> Vec<String> {
