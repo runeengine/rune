@@ -19,7 +19,8 @@ export interface Project {
   title: string;
   files: { path: string; data: Uint8Array }[];
   /**
-   * In the order they are loaded. `name` is what the project calls the mod. `component` is still
+   * In the order they are loaded. `name` is what the runtime calls the mod: its alias, if the project
+   * has one for it. `component` is still
    * to be compiled, and not in `files`. `config` is there if the mod takes one.
    */
   mods: { name: string; hash: string; component: Uint8Array; config?: Config }[];
@@ -60,25 +61,42 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
         }
     }
 
-    let mods = Array::new();
+    // Whoever packed it checked them by the schemas.
+    let mut configs = Vec::new();
     for (alias, module) in package.mods() {
+        let file = alias.and_then(|alias| Some((alias, package.configs().get(alias)?)));
+        let file = file.map(|(alias, config)| {
+            config_to_json(config)
+                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(alias))))
+        });
+        let file = file
+            .transpose()?
+            .and_then(|config| config.as_object().cloned());
+        configs.push((module.manifest(), file));
+    }
+    let configs = rmod::Configs::new(configs).map_err(|errors| {
+        let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        JsError::new(&errors.join("\n"))
+    })?;
+
+    let mods = Array::new();
+    let names = package.mods();
+    let names = names.map(|(alias, module)| (alias, module.manifest().module.name.as_str()));
+    for (id, (_, module)) in rune_manifest::mod_ids(names)
+        .into_iter()
+        .zip(package.mods())
+    {
         let compat = rune_versions(&module.manifest().compat);
-        let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
-        check(&format!("mod `{alias}`"), compat, version.as_ref())?;
+        let compat = compat.map_err(|e| JsError::new(&format!("mod `{id}` {e}")))?;
+        check(&format!("mod `{id}`"), compat, version.as_ref())?;
         let mut fields = vec![
-            ("name", alias.into()),
+            ("name", (&id).into()),
             ("hash", module.content_hash().to_string().into()),
             ("component", Uint8Array::from(module.entry()).into()),
         ];
-        if module.manifest().config.is_some() {
-            // Whoever packed it checked it by the schema.
-            let config = package.configs().get(alias).map_or("", String::as_str);
-            let json = config_to_json(config)
-                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(alias))))?;
-            let config = object(&[
-                ("mod", (&module.manifest().module.name).into()),
-                ("json", json.to_string().into()),
-            ]);
+        let own_name = &module.manifest().module.name;
+        if let Some(json) = configs.get(own_name) {
+            let config = object(&[("mod", own_name.into()), ("json", json.to_string().into())]);
             fields.push(("config", config.into()));
         }
         mods.push(&object(&fields));

@@ -65,6 +65,8 @@ struct VersionRow {
     yanked: bool,
     published_at: Datetime,
     published_by: String,
+    /// Only written with a row: it is not in [`VERSION_FIELDS`], as it can be large.
+    config_schema: Option<String>,
 }
 
 impl From<&VersionRecord> for VersionRow {
@@ -81,6 +83,7 @@ impl From<&VersionRecord> for VersionRow {
             yanked: record.yanked,
             published_at: to_datetime(record.published_at),
             published_by: record.published_by.0.clone(),
+            config_schema: None,
         }
     }
 }
@@ -160,7 +163,12 @@ impl PackageStore for SurrealPackageStore {
         Ok(versions)
     }
 
-    async fn publish(&self, record: VersionRecord, scope: &ScopeId) -> Result<(), PublishError> {
+    async fn publish(
+        &self,
+        record: VersionRecord,
+        config_schema: Option<String>,
+        scope: &ScopeId,
+    ) -> Result<(), PublishError> {
         let name = record.name().to_owned();
         let canonical = canonical_name(&name);
         let existing: Option<ModScopeRow> = self
@@ -172,7 +180,10 @@ impl PackageStore for SurrealPackageStore {
             .map_err(backend)?
             .take(0)
             .map_err(backend)?;
-        let row = VersionRow::from(&record);
+        let row = VersionRow {
+            config_schema,
+            ..VersionRow::from(&record)
+        };
         match existing {
             Some(existing) if existing.name != name => Err(PublishError::NameTaken {
                 existing: existing.name,
@@ -215,6 +226,27 @@ impl PackageStore for SurrealPackageStore {
                 Ok(())
             }
         }
+    }
+
+    async fn config_schema(
+        &self,
+        name: &str,
+        version: &Version,
+    ) -> Result<Option<String>, StoreError> {
+        let schemas: Vec<Option<String>> = self
+            .db
+            .query(
+                "SELECT VALUE config_schema FROM rmod_version
+                 WHERE name = $name AND version_key = $version_key",
+            )
+            .bind(("name", name.to_owned()))
+            .bind(("version_key", version_key(version)))
+            .await
+            .and_then(|r| r.check())
+            .map_err(backend)?
+            .take(0)
+            .map_err(backend)?;
+        Ok(schemas.into_iter().next().flatten())
     }
 
     async fn search(&self, query: &str, offset: u64, limit: u64) -> Result<SearchPage, StoreError> {

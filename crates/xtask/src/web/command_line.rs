@@ -66,7 +66,10 @@ pub async fn works(browser: &Browser, version: &str) -> Result<()> {
     page.close().await?;
 
     fs::write(project.join("assets/note.txt"), "changed")?;
-    fs::write(project.join("config/spinner.toml"), "text = 'Changed'")?;
+    fs::write(
+        project.join("config/spinner.toml"),
+        "text = 'Changed'\nimage = 'mark.png'",
+    )?;
     let (page, second) = runs_with(browser, &rune.address, "changed", "Changed").await?;
     let downloaded: Vec<(u64, bool)> = page.evaluate(DOWNLOADED).await?;
     same(

@@ -132,14 +132,24 @@ pub trait PackageStore: Send + Sync {
     }
 
     /// Records a new version published in `scope`, creating the mod if it does not exist yet.
+    /// `config_schema` is that of its archive, if it has one.
     ///
     /// The mod stays with the scope of its first version. Its name alone does not tell: whoever
     /// keeps the scopes may have lost one, and someone else have made it again.
     fn publish(
         &self,
         record: VersionRecord,
+        config_schema: Option<String>,
         scope: &ScopeId,
     ) -> impl Future<Output = Result<(), PublishError>> + Send;
+
+    /// The config schema of `name` at `version`, if it takes a config. Apart from the record, as it can be large
+    /// and few need it.
+    fn config_schema(
+        &self,
+        name: &str,
+        version: &Version,
+    ) -> impl Future<Output = Result<Option<String>, StoreError>> + Send;
 
     /// Mods whose name contains `query`, reading `-` as `_` in both: the names of `limit`
     /// of them from `offset`, in name order, and how many match in all. An empty query
@@ -183,6 +193,7 @@ struct MemoryMod {
     name: String,
     scope: ScopeId,
     versions: Vec<VersionRecord>,
+    config_schemas: Vec<(Version, String)>,
 }
 
 impl MemoryPackageStore {
@@ -207,7 +218,13 @@ impl PackageStore for MemoryPackageStore {
         Ok(versions.collect())
     }
 
-    async fn publish(&self, record: VersionRecord, scope: &ScopeId) -> Result<(), PublishError> {
+    async fn publish(
+        &self,
+        record: VersionRecord,
+        config_schema: Option<String>,
+        scope: &ScopeId,
+    ) -> Result<(), PublishError> {
+        let config_schema = config_schema.map(|schema| (record.version().clone(), schema));
         let mut mods = self.mods();
         let canonical = canonical_name(record.name());
         match mods
@@ -227,6 +244,7 @@ impl PackageStore for MemoryPackageStore {
                     return Err(PublishError::VersionExists);
                 }
                 existing.versions.push(record);
+                existing.config_schemas.extend(config_schema);
                 Ok(())
             }
             None => {
@@ -234,10 +252,23 @@ impl PackageStore for MemoryPackageStore {
                     name: record.name().to_owned(),
                     scope: scope.clone(),
                     versions: vec![record],
+                    config_schemas: config_schema.into_iter().collect(),
                 });
                 Ok(())
             }
         }
+    }
+
+    async fn config_schema(
+        &self,
+        name: &str,
+        version: &Version,
+    ) -> Result<Option<String>, StoreError> {
+        let mods = self.mods();
+        let found = mods.iter().find(|m| m.name == name);
+        let mut schemas = found.into_iter().flat_map(|m| &m.config_schemas);
+        let schema = schemas.find(|(of, _)| of == version);
+        Ok(schema.map(|(_, schema)| schema.clone()))
     }
 
     async fn search(&self, query: &str, offset: u64, limit: u64) -> Result<SearchPage, StoreError> {
@@ -301,14 +332,19 @@ pub(crate) mod tests {
         let scope = ScopeId("alice's scope".into());
         assert!(store.versions("ui").await.unwrap().is_empty());
 
+        let schema = Some("{}".to_owned());
         store
-            .publish(record("ui", "1.1.0", "alice"), &scope)
+            .publish(record("ui", "1.1.0", "alice"), schema.clone(), &scope)
             .await
             .unwrap();
         store
-            .publish(record("ui", "1.0.0", "alice"), &scope)
+            .publish(record("ui", "1.0.0", "alice"), None, &scope)
             .await
             .unwrap();
+        for (version, expected) in [("1.1.0", schema), ("1.0.0", None), ("3.0.0", None)] {
+            let found = store.config_schema("ui", &version.parse().unwrap()).await;
+            assert_eq!(found.unwrap(), expected, "{version}");
+        }
         let versions: Vec<_> = store
             .versions("ui")
             .await
@@ -323,21 +359,21 @@ pub(crate) mod tests {
         );
 
         let err = store
-            .publish(record("ui", "1.0.0", "alice"), &scope)
+            .publish(record("ui", "1.0.0", "alice"), None, &scope)
             .await
             .unwrap_err();
         assert!(matches!(err, PublishError::VersionExists), "{err}");
         let err = store
-            .publish(record("ui", "1.0.0+build", "alice"), &scope)
+            .publish(record("ui", "1.0.0+build", "alice"), None, &scope)
             .await
             .unwrap_err();
         assert!(matches!(err, PublishError::VersionExists), "{err}");
         store
-            .publish(record("my_ui", "1.0.0", "alice"), &scope)
+            .publish(record("my_ui", "1.0.0", "alice"), None, &scope)
             .await
             .unwrap();
         let err = store
-            .publish(record("my-ui", "2.0.0", "bob"), &scope)
+            .publish(record("my-ui", "2.0.0", "bob"), None, &scope)
             .await
             .unwrap_err();
         assert!(
@@ -388,7 +424,9 @@ pub(crate) mod tests {
 
         // A mod stays with the scope that published it first.
         let other = ScopeId("another of the same name".into());
-        let published = store.publish(record("ui", "2.0.0", "bob"), &other).await;
+        let published = store
+            .publish(record("ui", "2.0.0", "bob"), None, &other)
+            .await;
         assert!(
             matches!(published, Err(PublishError::OtherScope)),
             "{published:?}"

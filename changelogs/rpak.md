@@ -14,7 +14,9 @@
 - The configs a project gives its mods, `config/<alias>.toml`: `Package::with_configs`,
   `Package::configs`, `read_configs`, `config_path` and `config_to_json`, which makes the JSON
   that a mod gets.
+- Mods that only others depend on, in `deps/<name>/`. They have no alias: `Package::new` and
+  `Package::from_project_dir` take `None` for them, and `Package::mods` gives it.
 - `ProjectFiles`, what a runtime calls the manifest and lockfile in a project directory.
-- `.rpakignore`, which leaves assets out.
+- `.rpakignore`, which leaves assets out, and `list_assets`, which says what is left.
 - Assets whose paths not every system can have, such as two that differ only in case, are refused, with
   `Error::Asset`.

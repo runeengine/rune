@@ -17,6 +17,9 @@ mod create;
 mod credentials;
 mod fetch;
 mod home;
+mod pick;
+#[cfg(feature = "cli")]
+mod publish;
 mod resolve;
 mod store;
 
@@ -24,7 +27,7 @@ pub use build::build_mod;
 pub use compat::{Incompatible, fits, incompatible_mods};
 pub use create::{CreatedMod, init_mod, new_mod};
 pub use credentials::Credentials;
-pub use fetch::{Installed, ModSource, install, select};
+pub use fetch::{Installed, ModSource, install};
 pub use home::{RUNE_HOME_ENV, RuneHome};
 pub use resolve::{ModOrigin, ResolvedMod, Unresolved, resolve, resolve_project};
 pub use store::{ModStore, StoredMod};
@@ -72,6 +75,12 @@ pub enum Error {
     NoScope { scope: String, registry: String },
     /// Some of a project's mods could not be resolved.
     Unresolved(Vec<Unresolved>),
+    /// Whether the mods that a project needs fit together was not found out in the time there is for it.
+    TooHard,
+    /// The mods of a project cannot be given configs, such as if two write the same item of one.
+    Configs(Vec<rmod::PassError>),
+    /// What a mod writes in the configs of the mods it depends on does not fit them.
+    Passed(Vec<String>),
     /// The project's `compat.rune` allows Rune versions some of its mods do not work
     /// with (their `compat.rune`). `None` allows any version.
     Incompatible {
@@ -118,6 +127,24 @@ impl fmt::Display for Error {
                 write!(f, "could not resolve mods:")?;
                 for module in mods {
                     write!(f, "\n  {module}")?;
+                }
+                Ok(())
+            }
+            Self::TooHard => f.write_str(
+                "it takes too long to find versions of all mods that fit together; allow fewer \
+                 versions in [mods] of rune.toml",
+            ),
+            Self::Configs(errors) => {
+                f.write_str("the mods cannot be configured:")?;
+                for error in errors {
+                    write!(f, "\n  {error}")?;
+                }
+                Ok(())
+            }
+            Self::Passed(errors) => {
+                f.write_str("what the mod gives the mods it depends on does not fit them:")?;
+                for error in errors {
+                    write!(f, "\n  {error}")?;
                 }
                 Ok(())
             }

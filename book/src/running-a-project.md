@@ -43,24 +43,39 @@ requirement, such as `physics = "@alice/physics@1.2"`, to get it from a registry
 registry are in a scope, here `@alice`. What comes before the `=` is an alias, the project's own
 name for the mod.
 
+Mods can need other mods. Those need not be in `rune.toml`: `rune run` finds versions that fit together, and
+puts them in the packed project too. Name one there if you want to configure it or choose its version.
+
 ## Configs of mods
 
 Some mods can be configured. The values go in `config/<alias>.toml`, where the alias is what
-`rune.toml` calls the mod:
+`rune.toml` calls the mod. This writes one to start from, with every value the mod takes as a comment:
+
+```sh
+rune config new physics
+```
+
+Remove the `#` before a value to write it:
 
 ```toml
 # config/physics.toml
 gravity = 9.8
 ```
 
+Where a mod takes an image or another file, write its path inside `assets`, as in
+`background = "img/sky.png"`.
+
 Which values there are is in the mod's JSON Schema, which `[config]` in its `rmod.toml` names.
 `rune run` and `rune pack` check the file by it before anything starts, and say what is wrong. Without a
-file, the mod uses its own values, unless it requires one. Everyone who has the packed project can
+file, the mod uses its own values, unless it requires one. Text editors with support for TOML, such as Taplo
+(Even Better TOML) and Tombi, complete and check it too, by its first line, `#:schema`. It names a copy of the
+schema in `.rune`, which `rune run` keeps up to date and Git ignores. Everyone who has the packed project can
 read these files, so put no secrets there.
 
 ## `rune.lock`
 
-`rune run` writes the exact version of every mod from a registry to `rune.lock`. Commit it with
+`rune run` writes the exact version of every mod from a registry, also of those that other mods need, to
+`rune.lock`. Commit it with
 the project, so that every machine gets the same mods.
 
 ## An example

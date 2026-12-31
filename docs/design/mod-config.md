@@ -1,15 +1,16 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented are steps 2 to 4 of [the steps](#steps): mods have schemas, the
-configs of projects are checked by them, and mods get them. Decided are that a mod takes
+Status: draft design. Implemented are steps 1 to 7 of [the steps](#steps): mods have schemas, the
+configs of projects are checked by them, and mods get them, can use the assets they name, and configure the mods
+they depend on. Decided are that a mod takes
 one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
 only, that a mod passes values on to the mods it depends on without the project seeing those, and
 that only one may write each item of a config. The rest is a proposal. What is implemented,
 and has to be followed today, is in the specifications of [rmods](../../spec/rmod.md) and
 [rpaks](../../spec/rpak.md). This is why it is so, and what is to come.
 
-What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, only the way [a
-config gets to a mod](#passing-them-to-the-mod) has been run, natively and in a browser.
+What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, [how a
+config gets to a mod](#passing-them-to-the-mod) and [how it uses an asset](#using-it) have been run.
 
 ## Goal
 
@@ -99,8 +100,8 @@ be allowed later:
   text, so no published pattern can make a check hang.
 - **Keywords that a runtime has reserved are refused until they mean something.** Otherwise mods
   published before could have one with a mistake in it. The format of rmods knows no runtime, so `rmod`
-  is given what they start with: `x-rune-` by the tools of Rune, which refuse `x-rune-asset` too, for
-  now. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
+  is given them: by the tools of Rune, that they start with `x-rune-`, and that
+  [`x-rune-asset`](#assets) is the only one there is. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
 
 ### Written from code
 
@@ -117,8 +118,11 @@ struct Config {
 }
 ```
 
-`scribe build` could write the file from it. Other languages have such tools too, and the schema can
-always be written by hand.
+An example of the crate, `examples/config_schema.rs`, prints it, and `scribe build` runs that and writes
+the file. So scribe knows nothing of schemars or how a crate is laid out, and what is published is a
+plain file, which people can review and which other tools read without Rust. The example runs outside of the
+runtime, as the `build.rs` of a crate does. Other languages have such tools too, and the schema can always be
+written by hand.
 
 ### Defaults
 
@@ -137,7 +141,8 @@ An rmod held exactly `rmod.toml` and the entry before, and this adds the schema:
   already.
 - In an rpak it is in `mods/<alias>/`, as in the mod's directory, so a project can still be checked
   offline.
-- The registry can show a mod's config on its page without running it.
+- The registry shows a mod's config on its page without running it. It keeps the schema next to the
+  manifest, so as not to unpack an archive for each page.
 
 ### Versions of a mod
 
@@ -231,7 +236,7 @@ The pathfinding gets `max_paths = 200`, `smooth = false` and `diagonal = false`.
   project: `path_limit` stays, and only where it goes changes.
 - **Only for its own `[dependencies]`**, not for those of others. Those in turn pass on what they were
   given, so configs are worked out from the project downwards. Mods that depend on each other in a
-  circle cannot pass values along it.
+  circle cannot pass on values along it, but can have some of their own for each other.
 - **`bind` copies, it does not compute.** Twice a value, or one of two, would be the beginning of a
   language. Both sides may name a table or a list, which is passed whole.
 - **`config` cannot name assets**: a path in it would be one in the assets of a project the mod knows
@@ -258,7 +263,7 @@ What an item is bound to is written in one way only:
 This is how a function passes some of its arguments on to another that its caller never sees, and
 how modules of Terraform pass on their variables.
 
-A dependency is only a string today, and TOML cannot add a table to a string. So one that is
+A dependency is mostly a string, and TOML cannot add a table to a string. So one that is
 given a config is written as a table:
 
 - **`package` is the name of the mod and `version` the versions that will do**, as in Cargo.
@@ -283,13 +288,14 @@ tools to say so before a project finds out.
 | | The mod's author, publishing | The project, before it runs |
 |---|---|---|
 | No value fits both, such as text and a number | **Error** | |
+| A value in `config` does not fit | **Error** | **Error** |
 | Some values fit only the mod's own schema | Warning, in the cases that can be told | **Error**, if such a value is written |
-| The dependency requires the item, the mod does not, and has no value for it in `config` | Warning | **Error**, if it is not written |
+| The dependency requires an item that the mod does not give it for sure | Warning | **Error**, if it is not written |
 | The dependency allows more | Nothing: the mod may be stricter | |
 
 ```text
-error: config/enemies.toml: `path_limit` is 800, but `@bob/pathfinding` takes at most 500
-         `@alice/enemies` passes it on as `max_paths`, and should not allow more
+error: config/enemies.toml: `path_limit`: 800 is greater than the maximum of 500, for
+         `@bob/pathfinding`, which gets it as `max_paths` through `@alice/enemies`
 ```
 
 - **Only simple cases can be told when publishing**: types, limits of numbers and lengths, and lists of
@@ -312,9 +318,36 @@ Those in its `[mods]`. A project may use the pathfinding itself, besides having 
 on it. It then names it in `[mods]` and writes `config/pathfinding.toml` as for any other mod, but has
 no more say than `enemies`: [what that passes](#one-writer-for-each-item) cannot be changed.
 
-**This needs scribe to pick the dependencies of mods by itself.** Today a project has to declare every
-one of them in `[mods]`, so all are in sight, and one it uses looks the same as one that is only there
-for another mod. The rules here hold until then, but hide nothing.
+Scribe [picks the others by itself](#picking-them), so that a project need not know of them. If one requires
+something that no mod gives it, the project has to name it in `[mods]`, to write that. The error says so.
+
+### Picking them
+
+A project has one version of each mod, whoever depends on it. Two would each have their own systems and
+components of the same names, and which one a third mod works with would be chance.
+
+- **Scribe searches for versions that fit together.** It starts with the newest of each, and tries older ones
+  where a requirement is not met. What `rune.lock` pins comes first, so that adding a mod changes no other
+  unless it has to.
+- **It says which requirements do not agree**, and of which mods, if there are none. The project can then
+  name the mod in `[mods]`, use other versions, or do without one of them.
+- **An answer is found if there is one**, as for Cargo. Taking the newest and giving up if it does not fit
+  would be simpler, but would fail for projects that can run. The search is cut off when it takes too long,
+  since registries have what anyone published.
+- **It is a crate without I/O**, `scribe_resolver`, which can be tested against trying everything. PubGrub, which
+  Cargo is moving to and `uv` uses, explains failures better, but its crate is under a license that ours are not to
+  depend on.
+
+**A mod that the project does not name has no alias.** Its own name stands in for it everywhere:
+
+| | |
+|---|---|
+| `rune.lock` | Its own name, as for all mods |
+| In an rpak | `deps/<name>/`, such as `deps/@bob/pathfinding/`. Apart from `mods/`, where a mod with a bare name could have the alias of another |
+| `id` in the list of mods | One made of it, such as `bob-pathfinding`. Runtimes only take lowercase letters, digits, `_` and `-` there, and only show it in messages. If a project uses that as an alias, a number is added |
+
+Making up aliases for them was the other way. They would be written nowhere, change when a project takes
+that alias itself, and have to be known to whoever reads an rpak.
 
 ### One writer for each item
 
@@ -470,10 +503,13 @@ their `pattern`s take need limits, as unpacking archives has.
 ### Writing one
 
 - **Completion**: text editors complete and check TOML by a schema that a first line
-  `#:schema <path>` names. Mods are in the store of each machine, so `rune` would copy the schemas to
-  a fixed place in the project that Git ignores, such as `.rune/schemas/spinner.json`.
-- **A start**: a command could write a mod's file with every value of its schema, its description
-  and default as comments.
+  `#:schema <path>` names. Mods are in the store of each machine, so `rune run` and `rune pack` copy the
+  schemas to a fixed place in the project that Git ignores, such as `.rune/schemas/spinner.json`. They do so
+  before they check the configs, so that an editor helps to correct one. Both Taplo and Tombi, the usual
+  language servers for TOML, complete and check by draft 2020-12, but Taplo does not look at `prefixItems`.
+- **A start**: `rune config new <alias>` writes a mod's file with every value of its schema, its description
+  and default as comments. It leaves all of them out, as a default that is written down no longer changes with
+  the mod.
 - **A form**: an editor for people who do not write text makes a field for each value of the common
   kinds, and shows the rest as text. JSON Schema can say more than any form can show, so authors who
   want a good form have to keep to the simple parts.
@@ -565,18 +601,19 @@ keyword of ours, whose value says what the file has to be:
 | `"file"` | Any |
 
 Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by
-its ending only. It works at any depth, so a list of enemies can have an image for each. More
-kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet.
+its ending only. `rune pack` also checks that the file is not left out of the rpak. It works at any depth, so a list of enemies can have an image for each. More
+kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet. The exact
+rules are in the [specification](../../spec/rmod.md#keywords-of-runtimes).
 
 ### Using it
 
 The path alone is of little use: a mod cannot make a `Sprite` of it. Components pass between a mod
 and Bevy as JSON, and the image of a `Sprite` is a `Handle<Image>`, which does not go through JSON
-as wasvy converts it.
+as wasvy converts it by itself.
 
 Bevy has what is needed. `HandleDeserializeProcessor` reads a handle from a path and starts loading
 the file, and `HandleSerializeProcessor` writes it back. wasvy takes another codec, with
-`with_codec`. Rune would give it one that is `JsonCodec` with these two and the asset server:
+`with_codec`. Rune gives it one that is `JsonCodec` with these two and the asset server:
 
 ```rust
 component(SPRITE, json!({ "image": { "Path": config.background } }))
@@ -586,9 +623,12 @@ component(SPRITE, json!({ "image": { "Path": config.background } }))
   only for what a config names.
 - **It covers only assets that Bevy registers for reflection.** `Image` is. `Font` is not in 0.20,
   so fonts need something else.
-- Whether a component can leave out its other fields, as above, has to be tried.
-- **This is the part to try first**: the rest is ordinary code, but if this does not work, assets
-  need an interface of their own.
+- **A component can leave out its other fields**, as above, if it has a default, as `Sprite` does.
+- **Reading a component whose asset is of no file fails**, such as an image that was drawn while
+  running. JSON has no way to say which it is, and a mod that sets the component again would lose it.
+  One without any asset, such as a `Sprite` that is a plain color, passes.
+- A mod can name any path, not only one from its config. Bevy refuses those that lead out
+  of the directories it reads assets and mods from.
 
 ### What is left out
 
@@ -657,19 +697,20 @@ once there are several.
 
 Each is of use without the next.
 
-1. **Try the codec**: a mod that shows a `Sprite` from a path, natively and in a browser.
+1. **Try the codec** (done): a mod that shows a `Sprite` from a path.
 2. **A schema in mods** (done): `[config]` in `rmod.toml`, and the schema in archives and the content
    hash, checked by `scribe publish` and the registry.
 3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
 4. **Pass** (done): the list of mods, the entities, and `hello_web` with its text and speed in a config.
-5. **Assets**: `x-rune-asset`, with the codec of step 1.
-6. **Dependencies of mods**, picked by scribe without being in `[mods]`. This is a change of its own,
-   which has to settle what names such a mod in rpaks and in the list of mods, as it has no alias.
-7. **Configs of dependencies**: dependencies as tables, with `config` and `bind`, and one writer for
-   each item.
-8. **For people**: completion, a file to start from, schemas from Rust structs, and the config on the
-   registry's pages.
+5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
+6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
+7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
+   each item. The registry does not show conflicts yet, nor is there a command that prints a config with where
+   each value is from.
+8. **For people** (done): [completion and a file to start from](#writing-one),
+   [schemas from Rust structs](#written-from-code), and the config on the registry's pages. Not yet: a form, and
+   [help with `rmod.toml`](#editing-rmodtoml).
 
 Placing and connecting get a design of their own after that.
 
@@ -683,5 +724,3 @@ Placing and connecting get a design of their own after that.
   could have a schema in the same way, but are stored elsewhere.
 - **Other languages**: `title` and `description` in a schema are one string each. An editor for people
   who do not program will want translations.
-- **Drafts of JSON Schema**: whether the usual editors for TOML complete by draft 2020-12 has to be
-  tried. If they do not, draft 7 says nearly as much.

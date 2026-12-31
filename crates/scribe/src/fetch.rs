@@ -2,12 +2,19 @@
 //! the store and writing them down in `rune.lock`.
 
 use crate::compat::{compat_fits, describe_compat, describe_need};
+use crate::pick::{Picks, Project, Reasons};
 use crate::resolve::scope_hint;
 use crate::{Error, ModStore, StoredMod, Unresolved};
 use rmod::{Checksum, Compat, Limits, Package};
 use rmod_api::{IndexVersion, ModIndex};
 use rune_manifest::{LockedMod, Lockfile, Manifest, Source};
+use scribe_resolver::{Batch, Candidate, Dependencies};
 use semver::{Version, VersionReq};
+use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::rc::Rc;
 
 /// A registry mods are downloaded from, or a stand-in in tests.
 pub trait ModSource {
@@ -64,22 +71,6 @@ impl<T: ModSource + ?Sized> ModSource for &T {
     }
 }
 
-/// The newest version in `index` that matches `requirement`, is not yanked and works with
-/// every Rune version `rune` (the project's requirement) allows, per its `compat.rune` (see
-/// [`fits`](crate::fits)): the one a new resolution picks.
-pub fn select<'a>(
-    index: &'a ModIndex,
-    requirement: &VersionReq,
-    rune: Option<&VersionReq>,
-) -> Option<&'a IndexVersion> {
-    index
-        .versions
-        .iter()
-        .filter(|v| !v.yanked && requirement.matches(&v.version))
-        .filter(|v| compat_fits(rune, &v.compat))
-        .max_by(|a, b| a.version.cmp(&b.version))
-}
-
 /// What [`install`] did.
 #[derive(Debug)]
 pub struct Installed {
@@ -89,67 +80,65 @@ pub struct Installed {
     pub downloaded: Vec<StoredMod>,
 }
 
-/// Makes sure the store holds a mod for every dependency `manifest` declares by version,
-/// and returns the lockfile that pins them.
+/// Makes sure the store holds every mod that `manifest`, of the project in `project_dir`, declares by
+/// version, and every one that the project's mods depend on, and returns the lockfile that pins them.
 ///
-/// For each dependency:
-/// - If `lock` pins a version that still matches the requirement and works with the
-///   project's Rune requirement, exactly that mod (same version and content hash) is used,
-///   downloaded from the registry the lockfile names if it is not stored. Locked versions are
-///   used even when they have been yanked since.
-/// - Otherwise, the newest matching version in the store is used: with a `registry`, only
-///   copies from it or local builds (`scribe store add`), the registry's first.
-/// - Failing that, the newest matching version that is not yanked is taken from `registry`:
-///   downloaded, unless the store already holds the same files from elsewhere.
+/// There is one version of each mod, which has to match what the project and all its mods require of it.
+/// Those tried for each are, in this order:
+/// - The one `lock` pins: exactly that mod (same version and content hash), downloaded from the registry
+///   the lockfile names if it is not stored. Locked versions are used even when they have been yanked
+///   since.
+/// - Versions in the store, the newest first: with a `registry`, only copies from it or local builds
+///   (`scribe store add`), the registry's first.
+/// - Versions in `registry` that are not yanked, the newest first: downloaded, unless the store already
+///   holds the same files from elsewhere.
 ///
-/// Mods with a bare name are only looked for in the store: those in registries are in a scope.
+/// `registry` is only asked for mods for which nothing in the store will do. Mods with a bare name are only
+/// looked for in the store: those in registries are in a scope.
 ///
 /// A version "works with" the project when its `compat.rune` contains every Rune version the
 /// project's own allows (see [`fits`](crate::fits)); others are never picked.
 ///
-/// `connect` opens the registry at a URL. Every mod that could not be installed is reported
+/// `connect` opens the registry at a URL. Mods that could not be installed are reported
 /// together in [`Error::Unresolved`], after the others are stored.
 pub fn install<S: ModSource>(
     manifest: &Manifest,
+    project_dir: &Path,
     lock: Option<&Lockfile>,
     store: &ModStore,
     registry: Option<&str>,
     connect: impl Fn(&str) -> S,
 ) -> Result<Installed, Error> {
-    let registry_source = registry.map(Source::registry);
-    let rune = rune_manifest::project_versions(manifest).map_err(Error::ProjectManifest)?;
+    let project = Project::read(manifest, project_dir)?;
+    let sources = Sources {
+        store,
+        lock,
+        registry: registry.map(Source::registry),
+        rune: rune_manifest::project_versions(manifest).map_err(Error::ProjectManifest)?,
+        connect,
+        indexes: RefCell::default(),
+    };
+    let Picks {
+        picked,
+        mut unresolved,
+    } = project.pick(&sources)?;
     let mut locked = Vec::new();
     let mut downloaded = Vec::new();
-    let mut unresolved = Vec::new();
-    for (alias, dependency) in &manifest.mods {
-        let (Some(name), Some(requirement)) = (dependency.name(alias), dependency.version()) else {
-            continue;
-        };
-        let pinned = lock
-            .and_then(|lock| lock.get(name))
-            .filter(|pinned| requirement.matches(&pinned.version));
-        let registry = registry_source
-            .as_ref()
-            .filter(|_| !rmod::is_valid_bare_name(name));
-        let new = || install_new(name, requirement, rune, store, registry, &connect);
-        let result = match pinned {
-            // A pinned version that no longer works with the project, whose Rune requirement
-            // changed, is picked again, as one that no longer matches is.
-            Some(pinned) => install_locked(pinned, rune, store, &connect)
-                .and_then(|installed| installed.map_or_else(new, Ok)),
-            None => new(),
-        };
-        match result {
+    for module in picked {
+        match sources.fetch(&module.name, module.id) {
             Ok((module, was_downloaded)) => {
                 locked.push(module.locked());
                 if was_downloaded {
                     downloaded.push(module);
                 }
             }
-            Err(reason) => unresolved.push(Unresolved {
-                name: alias.clone(),
-                reason,
-            }),
+            Err(reason) => {
+                let name = project.alias(&module.name).unwrap_or(&module.name);
+                unresolved.push(Unresolved {
+                    name: name.to_owned(),
+                    reason,
+                });
+            }
         }
     }
     if !unresolved.is_empty() {
@@ -162,127 +151,211 @@ pub fn install<S: ModSource>(
     })
 }
 
-/// The stored mod `pinned` names, downloaded if needed. Also says whether it was downloaded.
-/// `None` if it does not work with `rune`, the project's Rune requirement.
-fn install_locked<S: ModSource>(
-    pinned: &LockedMod,
-    rune: Option<&VersionReq>,
-    store: &ModStore,
-    connect: &impl Fn(&str) -> S,
-) -> Result<Option<(StoredMod, bool)>, String> {
-    if let Some(stored) = store.find_locked(pinned).map_err(|e| e.to_string())? {
-        if !compat_fits(rune, &stored.compat()) {
-            return Ok(None);
-        }
-        // The same files, perhaps stored from elsewhere: still locked to where they were.
-        let source = pinned.source.clone();
-        return Ok(Some((StoredMod { source, ..stored }, false)));
-    }
-    let Source::Registry(url) = &pinned.source else {
-        return Err(format!(
-            "{} {} is locked as a local build that is not in the store; add it with \
-             `scribe store add <DIR>`, or remove it from {} to pick another",
-            pinned.name,
-            pinned.version,
-            rune_manifest::LOCK_FILE_NAME
-        ));
-    };
-    let source = connect(url);
-    let index = source
-        .index(&pinned.name)?
-        .ok_or_else(|| format!("not found in {url}, where it is locked from"))?;
-    let entry = index
-        .versions
-        .iter()
-        .find(|v| v.version == pinned.version)
-        .ok_or_else(|| format!("locked version {} is not in {url}", pinned.version))?;
-    if entry.content_hash != pinned.content_hash {
-        return Err(format!(
-            "{url} lists another content hash for {} than {}: the version was replaced or \
-             the registry is not the one it was locked from",
-            pinned.version,
-            rune_manifest::LOCK_FILE_NAME
-        ));
-    }
-    if !compat_fits(rune, &entry.compat) {
-        return Ok(None);
-    }
-    download(&pinned.name, entry, store, &source).map(|module| Some((module, true)))
+/// The index of a mod, or `None` if the registry has no such mod.
+type Answer = Option<Rc<ModIndex>>;
+
+/// The mods that can be installed: those pinned, in the store and in registries.
+struct Sources<'a, C> {
+    store: &'a ModStore,
+    lock: Option<&'a Lockfile>,
+    /// Where new mods are looked for.
+    registry: Option<Source>,
+    rune: Option<&'a VersionReq>,
+    connect: C,
+    /// What registries answered, by their URL and the name of the mod.
+    indexes: RefCell<BTreeMap<(String, String), Answer>>,
 }
 
-/// The newest stored mod matching `requirement` that may be used with `registry`, or else
-/// the newest downloaded from it. Also says whether it was downloaded.
-fn install_new<S: ModSource>(
-    name: &str,
-    requirement: &VersionReq,
-    rune: Option<&VersionReq>,
-    store: &ModStore,
-    registry: Option<&Source>,
-    connect: &impl Fn(&str) -> S,
-) -> Result<(StoredMod, bool), String> {
-    // With a registry, a stored copy of the same name and version from another registry is
-    // another mod: only copies from that registry, or local builds, are used.
-    let stored = store
-        .entries(name)
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|m| requirement.matches(&m.version))
-        .filter(|m| registry.is_none_or(|r| m.source == *r || m.source == Source::Local))
-        .filter(|m| compat_fits(rune, &m.compat()))
-        .max_by_key(|m| (m.version.clone(), Some(&m.source) == registry));
-    if let Some(stored) = stored {
-        return Ok((stored, false));
-    }
-    let Some(Source::Registry(url)) = registry else {
-        let stored = store.entries(name).map_err(|e| e.to_string())?;
-        let unfit: Vec<_> = stored
-            .iter()
-            .filter(|m| requirement.matches(&m.version))
-            .map(|m| (m.version.clone(), m.compat()))
-            .collect();
-        if !unfit.is_empty() {
-            return Err(no_version_works(requirement, rune, unfit));
+/// A version of a mod that can be installed.
+#[derive(Clone)]
+enum Stock {
+    Pinned(LockedMod),
+    Stored(StoredMod),
+    /// In the registry at this URL.
+    Listed(String, IndexVersion),
+}
+
+impl<S: ModSource, C: Fn(&str) -> S> Sources<'_, C> {
+    /// The index of the mod `name` in the registry at `url`, asked for once.
+    fn index(&self, url: &str, name: &str) -> Result<Answer, String> {
+        let key = (url.to_owned(), name.to_owned());
+        if let Some(index) = self.indexes.borrow().get(&key) {
+            return Ok(index.clone());
         }
-        return Err(format!(
-            "no version matching `{requirement}` in {} (stored: {}){}",
-            store.root().display(),
-            list_or_none(stored.into_iter().map(|m| m.version)),
-            scope_hint(name, requirement)
-        ));
-    };
-    let source = connect(url);
-    let index = source
-        .index(name)?
-        .ok_or_else(|| format!("not found in {url}"))?;
-    let entry = select(&index, requirement, rune).ok_or_else(|| {
-        let unfit: Vec<_> = index
+        let index = (self.connect)(url).index(name)?.map(Rc::new);
+        self.indexes.borrow_mut().insert(key, index.clone());
+        Ok(index)
+    }
+
+    /// URL of the registry that new versions of the mod `name` are looked for in, if any: mods with a bare
+    /// name are in none.
+    fn registry_for(&self, name: &str) -> Option<&str> {
+        match &self.registry {
+            Some(Source::Registry(url)) if !rmod::is_valid_bare_name(name) => Some(url),
+            _ => None,
+        }
+    }
+
+    /// The version that `pinned` names, in the store or else in the registry it was locked from.
+    fn find_pinned(&self, pinned: &LockedMod) -> Result<Stock, String> {
+        if let Some(stored) = self.store.find_locked(pinned).map_err(|e| e.to_string())? {
+            // The same files, perhaps stored from elsewhere: still locked to where they were.
+            let source = pinned.source.clone();
+            return Ok(Stock::Stored(StoredMod { source, ..stored }));
+        }
+        let Source::Registry(url) = &pinned.source else {
+            return Err(format!(
+                "{} {} is locked as a local build that is not in the store; add it with \
+                 `scribe store add <DIR>`, or remove it from {} to pick another",
+                pinned.name,
+                pinned.version,
+                rune_manifest::LOCK_FILE_NAME
+            ));
+        };
+        let index = self
+            .index(url, &pinned.name)?
+            .ok_or_else(|| format!("not found in {url}, where it is locked from"))?;
+        let entry = index
             .versions
             .iter()
-            .filter(|v| !v.yanked && requirement.matches(&v.version))
+            .find(|v| v.version == pinned.version)
+            .ok_or_else(|| format!("locked version {} is not in {url}", pinned.version))?;
+        if entry.content_hash != pinned.content_hash {
+            return Err(format!(
+                "{url} lists another content hash for {} than {}: the version was replaced or \
+                 the registry is not the one it was locked from",
+                pinned.version,
+                rune_manifest::LOCK_FILE_NAME
+            ));
+        }
+        Ok(Stock::Listed(url.clone(), entry.clone()))
+    }
+
+    /// The stored mod that `stock` is, downloaded if needed. Also says whether it was.
+    fn fetch(&self, name: &str, stock: Stock) -> Result<(StoredMod, bool), String> {
+        let (url, entry) = match stock {
+            Stock::Pinned(pinned) => return self.fetch(name, self.find_pinned(&pinned)?),
+            Stock::Stored(stored) => return Ok((stored, false)),
+            Stock::Listed(url, entry) => (url, entry),
+        };
+        if let Some(stored) = self
+            .store
+            .find_exact(name, &entry.version, &entry.content_hash)
+            .map_err(|e| e.to_string())?
+        {
+            // The same files, stored from another registry: locked to this one.
+            let source = Source::registry(&url);
+            return Ok((StoredMod { source, ..stored }, false));
+        }
+        download(name, &entry, self.store, &(self.connect)(&url)).map(|module| (module, true))
+    }
+}
+
+impl<S: ModSource, C: Fn(&str) -> S> scribe_resolver::Source for &Sources<'_, C> {
+    type Id = Stock;
+    type Error = String;
+
+    fn candidates(&self, name: &str, batch: usize) -> Result<Batch<Stock>, String> {
+        let candidate = |version: &Version, id| Candidate {
+            version: version.clone(),
+            id,
+        };
+        let candidates = match batch {
+            0 => {
+                let pinned = self.lock.and_then(|lock| lock.get(name));
+                let pinned = pinned.map(|p| candidate(&p.version, Stock::Pinned(p.clone())));
+                pinned.into_iter().collect()
+            }
+            1 => {
+                // With a registry, a stored copy of the same name and version from another registry is
+                // another mod: only copies from that registry, or local builds, are used.
+                let registry = self
+                    .registry
+                    .as_ref()
+                    .filter(|_| self.registry_for(name).is_some());
+                let mut stored = self.store.entries(name).map_err(|e| e.to_string())?;
+                stored.retain(|m| {
+                    registry.is_none_or(|r| m.source == *r || m.source == Source::Local)
+                });
+                stored.sort_by_key(|m| Reverse((m.version.clone(), Some(&m.source) == registry)));
+                let stored = stored.into_iter();
+                stored
+                    .map(|m| candidate(&m.version, Stock::Stored(m.clone())))
+                    .collect()
+            }
+            2 => {
+                let Some(url) = self.registry_for(name) else {
+                    return Ok(None);
+                };
+                let index = self.index(url, name)?;
+                let listed = index.iter().flat_map(|index| &index.versions);
+                let mut listed: Vec<_> = listed.filter(|v| !v.yanked).collect();
+                listed.sort_by(|a, b| b.version.cmp(&a.version));
+                let listed = listed.into_iter();
+                listed
+                    .map(|v| candidate(&v.version, Stock::Listed(url.to_owned(), v.clone())))
+                    .collect()
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(candidates))
+    }
+
+    fn dependencies(&self, _: &str, id: &Stock) -> Result<Option<Dependencies>, String> {
+        let of_pinned;
+        let id = match id {
+            Stock::Pinned(pinned) => {
+                of_pinned = self.find_pinned(pinned)?;
+                &of_pinned
+            }
+            id => id,
+        };
+        let (compat, dependencies) = match id {
+            Stock::Stored(stored) => (stored.compat(), stored.dependencies()?),
+            Stock::Listed(_, entry) => (entry.compat.clone(), entry.dependencies.clone()),
+            Stock::Pinned(_) => unreachable!("`find_pinned` says where it is"),
+        };
+        // One that does not work with the project, whose Rune requirement may have changed since it was
+        // pinned, is not picked.
+        Ok(compat_fits(self.rune, &compat).then_some(dependencies))
+    }
+}
+
+impl<S: ModSource, C: Fn(&str) -> S> Reasons for &Sources<'_, C> {
+    fn why_none(&self, name: &str, requirement: &VersionReq) -> Result<String, String> {
+        let Some(url) = self.registry_for(name) else {
+            let stored = self.store.entries(name).map_err(|e| e.to_string())?;
+            let unfit: Vec<_> = stored
+                .iter()
+                .filter(|m| requirement.matches(&m.version))
+                .map(|m| (m.version.clone(), m.compat()))
+                .collect();
+            if !unfit.is_empty() {
+                return Ok(no_version_works(requirement, self.rune, unfit));
+            }
+            return Ok(format!(
+                "no version matching `{requirement}` in {} (stored: {}){}",
+                self.store.root().display(),
+                list_or_none(stored.into_iter().map(|m| m.version)),
+                scope_hint(name, requirement)
+            ));
+        };
+        let Some(index) = self.index(url, name)? else {
+            return Ok(format!("not found in {url}"));
+        };
+        let available = || index.versions.iter().filter(|v| !v.yanked);
+        let unfit: Vec<_> = available()
+            .filter(|v| requirement.matches(&v.version))
             .map(|v| (v.version.clone(), v.compat.clone()))
             .collect();
         if !unfit.is_empty() {
-            return no_version_works(requirement, rune, unfit);
+            return Ok(no_version_works(requirement, self.rune, unfit));
         }
-        let available = index
-            .versions
-            .iter()
-            .filter(|v| !v.yanked)
-            .map(|v| v.version.clone());
-        format!(
+        Ok(format!(
             "no version matching `{requirement}` in {url} (available: {})",
-            list_or_none(available)
-        )
-    })?;
-    if let Some(stored) = store
-        .find_exact(name, &entry.version, &entry.content_hash)
-        .map_err(|e| e.to_string())?
-    {
-        // The same files, stored from another registry: locked to this one.
-        let source = Source::registry(url);
-        return Ok((StoredMod { source, ..stored }, false));
+            list_or_none(available().map(|v| v.version.clone()))
+        ))
     }
-    download(name, entry, store, &source).map(|module| (module, true))
 }
 
 /// Why none of the versions matching `requirement`, which work with these runtimes, can
@@ -336,6 +409,13 @@ fn download(
             name, entry.version, module.name, module.version
         ));
     }
+    // What was picked went by the index.
+    if package.manifest().requirements() != entry.dependencies {
+        return Err(format!(
+            "{} {} does not have the dependencies the index lists",
+            name, entry.version
+        ));
+    }
     if package.content_hash() != entry.content_hash {
         return Err(format!(
             "the files of {} do not have the content hash the index lists",
@@ -345,40 +425,4 @@ fn download(
     store
         .add_package(&package, Source::registry(source.url()), false)
         .map_err(|e| e.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rmod::ContentHash;
-
-    fn version(v: &str, yanked: bool) -> IndexVersion {
-        IndexVersion {
-            version: v.parse().unwrap(),
-            dependencies: Default::default(),
-            compat: Compat::default(),
-            checksum: Checksum::of(v.as_bytes()),
-            content_hash: ContentHash::of_files([("rmod.toml", v.as_bytes())]),
-            yanked,
-        }
-    }
-
-    #[test]
-    fn selects_newest_matching_unyanked() {
-        let index = ModIndex {
-            name: "ui".into(),
-            versions: vec![
-                version("1.0.0", false),
-                version("1.2.0", false),
-                version("1.3.0", true),
-                version("2.0.0", false),
-            ],
-        };
-        let pick =
-            |req: &str| select(&index, &req.parse().unwrap(), None).map(|v| v.version.to_string());
-        assert_eq!(pick("1").as_deref(), Some("1.2.0"));
-        assert_eq!(pick("=1.3.0"), None);
-        assert_eq!(pick("*").as_deref(), Some("2.0.0"));
-        assert_eq!(pick("3"), None);
-    }
 }

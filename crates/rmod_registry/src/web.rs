@@ -19,9 +19,11 @@ use jiff::Timestamp;
 use maud::{Html, display, html};
 use registry_core::web::{WebResult, page, signed_in_login};
 use registry_core::{AccountDirectory, SiteStore, StoreError, if_available};
+use rmod::{Inside, OutlineItem};
 use rmod_api::paths;
 use semver::Version;
 use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 /// Page the header's search box sends its words to.
@@ -293,6 +295,14 @@ where
 
     let module = &shown.manifest.module;
     let shown_version = shown.version();
+    let config_schema = registry.packages.config_schema(&name, shown_version);
+    let config_schema: Option<Value> = match config_schema.await? {
+        // It was checked when it was published.
+        Some(schema) => {
+            Some(serde_json::from_str(&schema).map_err(|e| StoreError::Backend(e.into()))?)
+        }
+        None => None,
+    };
     let date = |t: Timestamp| t.strftime("%Y-%m-%d").to_string();
     let content = html! {
         h1 { (name) " " span.tag { (display(shown_version)) } }
@@ -330,15 +340,20 @@ where
             tr { th { "Archive" } td { a href=(paths::download(&name, shown_version)) { "Download" } } }
         }
 
+        @if let Some(schema) = &config_schema {
+            h2 { "Config" }
+            (config_section(alias, schema))
+        }
+
         h2 { "Dependencies" }
         @if shown.manifest.dependencies.is_empty() {
             p.muted { "None." }
         } @else {
             table {
-                @for (dependency, requirement) in &shown.manifest.dependencies {
+                @for (name, dependency) in &shown.manifest.dependencies {
                     tr {
-                        td { a href=(mod_path(dependency)) { (dependency) } }
-                        td { code { (display(requirement)) } }
+                        td { a href=(mod_path(name)) { (name) } }
+                        td { code { (display(&dependency.version)) } }
                     }
                 }
             }
@@ -376,6 +391,74 @@ where
     };
     let title = format!("{name} {shown_version}");
     Ok(page(&registry.web, login.as_deref(), &title, content).into_response())
+}
+
+/// What a project can write in the config of a mod, by its `schema`.
+fn config_section(alias: &str, schema: &Value) -> Html {
+    let outline = rmod::outline(schema, rune_manifest::CONFIG_KEYWORDS);
+    let mut rows = Vec::new();
+    config_rows(&mut rows, &outline.items, "");
+    html! {
+        p {
+            "A project writes these in " code { "config/" (alias) ".toml" } ", which "
+            code { "rune config new " (alias) } " makes. " code { (alias) } " is what it calls the mod."
+        }
+        @if rows.is_empty() {
+            p.muted { "None." }
+        } @else {
+            table {
+                @for (path, item) in &rows {
+                    tr {
+                        td { code { (path) } }
+                        td {
+                            @for text in [item.title, item.description].into_iter().flatten() {
+                                div { (cut(text)) }
+                            }
+                            div.muted {
+                                (cut(&item.kind))
+                                @if item.required { "; required" }
+                                @if let Some(default) = item.default {
+                                    "; " code { (cut(&default.to_string())) } " by default"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        @if outline.is_cut {
+            p.muted { "There is more, which the schema in the archive describes." }
+        }
+    }
+}
+
+/// Adds `items`, which are in what `path` leads to, and those in them to `rows`, by their paths.
+fn config_rows<'a>(
+    rows: &mut Vec<(String, &'a OutlineItem<'a>)>,
+    items: &'a [OutlineItem<'a>],
+    path: &str,
+) {
+    for item in items {
+        let path = format!("{path}{}", cut(item.name));
+        rows.push((path.clone(), item));
+        match &item.inside {
+            Some(Inside::Table(items)) => config_rows(rows, items, &format!("{path}.")),
+            Some(Inside::Named(items)) => config_rows(rows, items, &format!("{path}.<name>.")),
+            Some(Inside::List(items)) => config_rows(rows, items, &format!("{path}[].")),
+            None => {}
+        }
+    }
+}
+
+/// The start of `text`, if it is long: with `$ref`s, a schema can have the same text many times.
+fn cut(text: &str) -> String {
+    const MAX: usize = 500;
+    let mut chars = text.chars();
+    let mut start: String = chars.by_ref().take(MAX).collect();
+    if chars.next().is_some() {
+        start += "...";
+    }
+    start
 }
 
 /// `bytes` for people, such as `12.3 KiB`.

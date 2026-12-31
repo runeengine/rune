@@ -25,7 +25,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   versions of `rune` cannot read either.
 - `rmod.toml` can name a JSON Schema of the mod's config, with `[config]`. `rune scribe publish`
   checks it. A project writes the config in `config/<alias>.toml`, which `rune run` and `rune pack`
-  check by the schema, and rpaks hold. The mod gets it as JSON. Earlier versions of `rune` cannot read
+  check by the schema, and rpaks hold. The mod gets it as JSON. With `"x-rune-asset": "image"` in the
+  schema, a string is the path of an image in `assets`, which has to be there. Earlier versions of `rune` cannot read
   such mods, and earlier runtimes cannot run them.
 - `rune scribe scope create`, `list`, `add` and `remove`, for the scopes that mods in a registry are
   named in, and who publishes the mods in them.
@@ -41,6 +42,18 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
+
+- Mods that other mods depend on need not be in `rune.toml`: `rune run`, `rune pack` and
+  `rune scribe install` pick versions of all that fit together, and say which requirements do not agree if there
+  are none. In an rpak they are in `deps/`. Earlier versions of `rune` cannot read such an rpak, nor run such a
+  project.
+- Mods can configure the mods they depend on, with `config` and `bind` in `[dependencies.<alias>]` of
+  `rmod.toml`. Two that write the same item cannot be in one project. Earlier versions of `rune` cannot read such
+  an `rmod.toml`.
+- `rune config new MOD` writes a config to start from, with every value the mod takes as a comment. Text
+  editors complete and check configs by a copy of the schema in `.rune`, which `rune run` and `rune pack` make.
+- `rune scribe build`, `rune run` and `rune pack` write the config schema of a mod that has an example
+  `examples/config_schema.rs` which prints it, such as from a Rust struct.
 
 ### Changed
 

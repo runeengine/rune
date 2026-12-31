@@ -342,8 +342,8 @@ async fn index<A, S, P: PackageStore, B>(
         versions: versions
             .into_iter()
             .map(|record| IndexVersion {
+                dependencies: record.manifest.requirements(),
                 version: record.manifest.module.version,
-                dependencies: record.manifest.dependencies,
                 compat: record.manifest.compat,
                 checksum: record.checksum,
                 content_hash: record.content_hash,
@@ -438,7 +438,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
         e => ApiError::invalid_package(e.to_string()),
     })?;
     package
-        .check_config_schema(rune_manifest::RESERVED_KEYWORDS)
+        .check_config_schema(rune_manifest::CONFIG_KEYWORDS)
         .map_err(|e| ApiError::invalid_package(e.to_string()))?;
     let manifest = package.manifest();
     let name = &manifest.module.name;
@@ -487,7 +487,11 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
     };
     registry
         .packages
-        .publish(record, &publisher.scope)
+        .publish(
+            record,
+            package.config_schema().map(str::to_owned),
+            &publisher.scope,
+        )
         .await
         .map_err(|e| match e {
             PublishError::VersionExists => ApiError::new(

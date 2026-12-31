@@ -1828,7 +1828,10 @@ dependencies = [
 name = "bevy_rune"
 version = "0.0.3"
 dependencies = [
+ "anyhow",
  "bevy",
+ "serde",
+ "serde_json",
  "wasvy",
  "wasvy_runtime",
 ]
@@ -9045,6 +9048,7 @@ dependencies = [
  "bevy",
  "bevy_rune",
  "log",
+ "runeengine_manifest",
  "runeengine_scribe",
 ]
 
@@ -9065,6 +9069,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+ "toml",
  "toml_edit",
 ]
 
@@ -9203,10 +9208,8 @@ dependencies = [
  "ignore",
  "runeengine_rmod",
  "runeengine_rpak_manifest",
- "serde_json",
  "tar",
  "tempfile",
- "toml",
 ]
 
 [[package]]
@@ -9250,6 +9253,7 @@ version = "0.0.0"
 dependencies = [
  "js-sys",
  "runeengine_manifest",
+ "runeengine_rmod",
  "runeengine_rpak",
  "semver",
  "wasm-bindgen",
@@ -9289,6 +9293,7 @@ dependencies = [
  "runeengine_rmod",
  "runeengine_rmod_api",
  "runeengine_rmod_client",
+ "runeengine_scribe_resolver",
  "semver",
  "serde",
  "serde_json",
@@ -9313,7 +9318,10 @@ dependencies = [
 
 [[package]]
 name = "runeengine_scribe_resolver"
-version = "0.0.1"
+version = "0.1.0"
+dependencies = [
+ "semver",
+]
 
 [[package]]
 name = "runeengine_toolchain"

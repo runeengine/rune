@@ -1,7 +1,7 @@
 //! `scribe build`: building a mod written in Rust.
 
 use crate::Error;
-use rmod::{MANIFEST_FILE_NAME, Manifest};
+use rmod::{ConfigSchema, MANIFEST_FILE_NAME, Manifest};
 use semver::Version;
 use serde::Deserialize;
 use std::fs;
@@ -11,6 +11,10 @@ use std::process::{Command, Stdio};
 
 /// The target mods are built for.
 const TARGET: &str = "wasm32-wasip2";
+
+/// The example of a crate that prints the schema of the mod's config, so that it can be made of the types
+/// that read the config.
+const SCHEMA_EXAMPLE: &str = "config_schema";
 
 /// What is read of the messages of `cargo build --message-format json`.
 #[derive(Deserialize)]
@@ -36,6 +40,9 @@ struct CargoPackage {
 
 /// Builds the crate in the mod directory `dir` with Cargo, for release, and copies the wasm
 /// component it makes to the entry `rmod.toml` names. Returns where that is.
+///
+/// If the crate has an example called `config_schema`, in `examples/config_schema.rs`, runs that on this
+/// machine and writes what it prints to the config schema that `rmod.toml` names.
 ///
 /// Fails before building if the crate has another version than the mod. A crate without a version
 /// can be of any mod. With `offline`, Cargo downloads nothing.
@@ -64,20 +71,80 @@ pub fn build_mod(dir: &Path, offline: bool) -> Result<PathBuf, Error> {
         )));
     }
 
+    if dir.join(format!("examples/{SCHEMA_EXAMPLE}.rs")).is_file() {
+        write_schema(dir, &manifest, offline)?;
+    }
     let component = run_cargo(dir, &crate_manifest, offline)?;
     let entry = dir.join(&manifest.module.entry);
-    let io_error = |path: &Path, source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(parent) = entry.parent() {
+    let built = fs::read(&component).map_err(|e| io_error(&component, e))?;
+    write_changed(&entry, &built)?;
+    Ok(entry)
+}
+
+/// Writes `contents` to `path`, and makes the directories it is in, unless it is there already.
+fn write_changed(path: &Path, contents: &[u8]) -> Result<(), Error> {
+    if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?;
     }
-    let built = fs::read(&component).map_err(|e| io_error(&component, e))?;
-    if fs::read(&entry).ok().as_ref() != Some(&built) {
-        fs::write(&entry, built).map_err(|e| io_error(&entry, e))?;
+    if fs::read(path).ok().as_deref() != Some(contents) {
+        fs::write(path, contents).map_err(|e| io_error(path, e))?;
     }
-    Ok(entry)
+    Ok(())
+}
+
+fn io_error(path: &Path, source: io::Error) -> Error {
+    Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// Runs [`SCHEMA_EXAMPLE`] of the crate in `dir`, and writes the schema it prints to where `manifest` says.
+/// One that could not be published is refused.
+fn write_schema(dir: &Path, manifest: &Manifest, offline: bool) -> Result<(), Error> {
+    let example = format!("examples/{SCHEMA_EXAMPLE}.rs");
+    let Some(config) = &manifest.config else {
+        let reason = format!(
+            "{example} is for a config schema, but {MANIFEST_FILE_NAME} names none: add \
+             `schema = \"config.schema.json\"` under [config]"
+        );
+        return Err(failed(dir, reason));
+    };
+    let mut cargo = Command::new("cargo");
+    cargo.args(["run", "--quiet", "--example", SCHEMA_EXAMPLE]);
+    // Also if the crate says that it is built for wasm.
+    if let Some(host) = host(dir) {
+        cargo.args(["--target", &host]);
+    }
+    let output = cargo
+        .args(offline.then_some("--offline"))
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| cannot_run_cargo(dir, e))?;
+    if !output.status.success() {
+        let reason = format!("{example} failed ({})", output.status);
+        return Err(failed(dir, reason));
+    }
+    let invalid = |e: String| failed(dir, format!("{example} prints no config schema: {e}"));
+    let schema = String::from_utf8(output.stdout).map_err(|e| invalid(e.to_string()))?;
+    ConfigSchema::parse(&schema, rune_manifest::CONFIG_KEYWORDS, |_, _| Ok(()))
+        .and_then(|schema| schema.check_bound(manifest))
+        .map_err(invalid)?;
+    write_changed(&dir.join(&config.schema), schema.as_bytes())
+}
+
+/// The target of this machine, if the Rust used in `dir` can tell.
+fn host(dir: &Path) -> Option<String> {
+    let output = Command::new("rustc")
+        .args(["--print", "host-tuple"])
+        .current_dir(dir)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let host = String::from_utf8(output.stdout).ok()?;
+    (output.status.success() && !host.trim().is_empty()).then(|| host.trim().to_owned())
 }
 
 fn failed(dir: &Path, reason: String) -> Error {

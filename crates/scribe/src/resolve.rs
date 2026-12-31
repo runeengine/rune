@@ -1,7 +1,11 @@
-//! Finds the directory of every mod a project declares, without network access.
+//! Finds the directory of every mod a project needs, without network access.
 
+use crate::compat::compat_fits;
+use crate::pick::{Picks, Project, Reasons};
+use crate::store::StoredMod;
 use crate::{Error, ModStore};
-use rune_manifest::{LockedMod, Lockfile, Manifest, ModDependency};
+use rune_manifest::{LockedMod, Lockfile, Manifest};
+use scribe_resolver::{Batch, Candidate, Dependencies, Source};
 use semver::{Version, VersionReq};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -11,15 +15,16 @@ use std::path::{Path, PathBuf};
 pub enum ModOrigin {
     /// A `path` dependency: a mod directory of the project's own.
     Path,
-    /// A version requirement, satisfied by a mod in the shared store.
+    /// A version requirement of the project or of another mod, satisfied by a mod in the shared store.
     Store,
 }
 
 /// A mod ready to be loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedMod {
-    /// What the project calls the mod: its key in `rune.toml`.
-    pub alias: String,
+    /// What the project calls the mod: its key in `rune.toml`. `None` for one that is not there, but
+    /// that another mod depends on.
+    pub alias: Option<String>,
     /// The mod's own name, from its `rmod.toml`.
     pub name: String,
     pub version: Version,
@@ -36,7 +41,7 @@ pub struct ResolvedMod {
     pub compat: rmod::Compat,
 }
 
-/// A declared mod that could not be resolved.
+/// A mod that could not be resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unresolved {
     /// The mod's key in `rune.toml`, or its own name if it is not there but another mod needs it.
@@ -51,149 +56,152 @@ impl fmt::Display for Unresolved {
 }
 
 /// Reads `rune.toml` and, if there is one, `rune.lock` in `project_dir`, and resolves the
-/// mods they declare.
+/// mods that the project needs.
 pub fn resolve_project(project_dir: &Path, store: &ModStore) -> Result<Vec<ResolvedMod>, Error> {
     let manifest = rune_manifest::read_manifest(project_dir).map_err(Error::ProjectManifest)?;
     let lock = rune_manifest::read_lockfile(project_dir).map_err(Error::Lockfile)?;
     resolve(&manifest, project_dir, store, lock.as_ref())
 }
 
-/// Resolves the mods declared in `manifest`, read from `project_dir`.
+/// Resolves the mods that `manifest`, read from `project_dir`, declares, and those they depend on: first the
+/// declared ones, by alias, then the others, by name.
 ///
-/// `path` dependencies are resolved against `project_dir`; others are looked up in `store`:
-/// exactly the mod `lock` pins if it has the dependency, else the newest stored version that
-/// matches and whose `compat.rune` contains the project's `rune` requirement, or failing that
-/// the newest that matches. Nothing is downloaded: run [`install`](crate::install) first. Every mod that
-/// cannot be resolved is reported together in [`Error::Unresolved`], as are mods whose own
-/// dependencies are not among the resolved mods.
+/// `path` mods are resolved against `project_dir`; others are looked up in `store`: exactly the mod
+/// `lock` pins if it has one of the name, else the newest stored version that fits what the project and all
+/// mods require, preferably one whose `compat.rune` contains the project's `rune` requirement. Nothing is
+/// downloaded: run [`install`](crate::install) first. Mods that cannot be resolved are reported together
+/// in [`Error::Unresolved`].
 pub fn resolve(
     manifest: &Manifest,
     project_dir: &Path,
     store: &ModStore,
     lock: Option<&Lockfile>,
 ) -> Result<Vec<ResolvedMod>, Error> {
-    let project_dir = std::path::absolute(project_dir).map_err(|source| Error::Io {
-        path: project_dir.to_path_buf(),
-        source,
-    })?;
-
+    let project = Project::read(manifest, project_dir)?;
     let rune = rune_manifest::project_versions(manifest).map_err(Error::ProjectManifest)?;
+    let Picks {
+        picked,
+        mut unresolved,
+    } = project.pick(Stored { store, lock, rune })?;
+
     let mut resolved = Vec::new();
-    let mut manifests = Vec::new();
-    let mut unresolved = Vec::new();
-    for (alias, dependency) in &manifest.mods {
-        let pinned = dependency
-            .name(alias)
-            .and_then(|name| lock.and_then(|lock| lock.get(name)));
-        match resolve_one(alias, dependency, &project_dir, store, pinned, rune) {
-            Ok((module, mod_manifest)) => {
-                resolved.push(module);
-                manifests.push(mod_manifest);
-            }
+    let mut add =
+        |name: &str, alias: Option<&str>, resolve: Result<ResolvedMod, String>| match resolve {
+            Ok(module) => resolved.push(module),
             Err(reason) => unresolved.push(Unresolved {
-                name: alias.clone(),
+                name: alias.unwrap_or(name).to_owned(),
                 reason,
             }),
+        };
+    for module in &project.local {
+        let alias = Some(module.alias.as_str());
+        let dir = module.dir.clone();
+        add(&module.fixed.name, alias, resolve_dir(alias, dir, None));
+    }
+    for module in picked {
+        let alias = project.alias(&module.name);
+        let stored = match module.id {
+            Stock::Pinned(pinned) => find_pinned(&pinned, store),
+            Stock::Any(stored) => Ok(stored),
+        };
+        let result = stored.and_then(|stored| {
+            let locked = stored.locked();
+            resolve_dir(alias, stored.dir, Some(locked))
+        });
+        add(&module.name, alias, result);
+    }
+    if !unresolved.is_empty() {
+        return Err(Error::Unresolved(unresolved));
+    }
+    // `None` would be first.
+    resolved.sort_by(|a, b| {
+        let key = |module: &ResolvedMod| (module.alias.is_none(), module.alias.clone());
+        key(a).cmp(&key(b)).then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(resolved)
+}
+
+/// The mods in the store, and those that `rune.lock` pins, which are not looked for elsewhere.
+struct Stored<'a> {
+    store: &'a ModStore,
+    lock: Option<&'a Lockfile>,
+    rune: Option<&'a VersionReq>,
+}
+
+#[derive(Clone)]
+enum Stock {
+    Pinned(LockedMod),
+    Any(StoredMod),
+}
+
+impl Source for Stored<'_> {
+    type Id = Stock;
+    type Error = String;
+
+    fn candidates(&self, name: &str, batch: usize) -> Result<Batch<Stock>, String> {
+        if let Some(pinned) = self.lock.and_then(|lock| lock.get(name)) {
+            return Ok((batch == 0).then(|| {
+                vec![Candidate {
+                    version: pinned.version.clone(),
+                    id: Stock::Pinned(pinned.clone()),
+                }]
+            }));
         }
+        // Preferably a version that works with the project's Rune requirement; else, one that does not,
+        // so that it is said which mods do not.
+        let wanted = match batch {
+            0 => true,
+            1 => false,
+            _ => return Ok(None),
+        };
+        let stored = self.store.entries(name).map_err(|e| e.to_string())?;
+        let mut candidates: Vec<_> = stored
+            .into_iter()
+            .filter(|stored| compat_fits(self.rune, &stored.compat()) == wanted)
+            .map(|stored| Candidate {
+                version: stored.version.clone(),
+                id: Stock::Any(stored),
+            })
+            .collect();
+        // Those with the same version stay in order, as with `ModStore::find`.
+        candidates.sort_by(|a, b| b.version.cmp(&a.version));
+        Ok(Some(candidates))
     }
 
-    // `rune.toml` can only tell for those it names; what a `path` mod is called is known now.
-    for (i, module) in resolved.iter().enumerate() {
-        if let Some(other) = resolved[..i].iter().find(|m| m.name == module.name) {
-            unresolved.push(Unresolved {
-                name: module.alias.clone(),
-                reason: format!("is the same mod as `{}`, `{}`", other.alias, module.name),
-            });
+    fn dependencies(&self, _: &str, id: &Stock) -> Result<Option<Dependencies>, String> {
+        match id {
+            Stock::Pinned(pinned) => find_pinned(pinned, self.store)?.dependencies(),
+            Stock::Any(stored) => stored.dependencies(),
         }
-    }
-
-    // The resolver will pick versions for mods' own dependencies. Until then, they must be
-    // declared by the project too.
-    for (module, mod_manifest) in resolved.iter().zip(&manifests) {
-        for (dependency, requirement) in &mod_manifest.dependencies {
-            let satisfied = resolved
-                .iter()
-                .any(|other| &other.name == dependency && requirement.matches(&other.version));
-            // One that is declared but could not be resolved is reported already.
-            let reported = unresolved.iter().any(|u| {
-                let declared = manifest.mods.get(&u.name);
-                declared.and_then(|d| d.name(&u.name)).unwrap_or(&u.name) == dependency
-            });
-            if !satisfied && !reported {
-                unresolved.push(Unresolved {
-                    name: dependency.clone(),
-                    reason: format!(
-                        "required by `{}` as `{requirement}`, but not declared in rune.toml",
-                        module.name
-                    ),
-                });
-            }
-        }
-    }
-
-    if unresolved.is_empty() {
-        Ok(resolved)
-    } else {
-        Err(Error::Unresolved(unresolved))
+        .map(Some)
     }
 }
 
-fn resolve_one(
-    alias: &str,
-    dependency: &ModDependency,
-    project_dir: &Path,
-    store: &ModStore,
-    pinned: Option<&LockedMod>,
-    rune: Option<&VersionReq>,
-) -> Result<(ResolvedMod, rmod::Manifest), String> {
-    let (dir, origin, locked) = match dependency.path() {
-        Some(path) => (project_dir.join(path), ModOrigin::Path, None),
-        None => {
-            let requirement = dependency
-                .version()
-                .expect("rune.toml dependencies have a version or a path");
-            let name = dependency
-                .name(alias)
-                .expect("mods that are not given by path are named");
-            let stored = match pinned {
-                Some(pinned) if !requirement.matches(&pinned.version) => {
-                    return Err(format!(
-                        "{} pins {}, which does not match `{requirement}`; run `scribe install`",
-                        rune_manifest::LOCK_FILE_NAME,
-                        pinned.version
-                    ));
-                }
-                Some(pinned) => store
-                    .find_locked(pinned)
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| {
-                        format!(
-                            "{} {} ({}) pinned by {} is not in the store; run `scribe install`",
-                            pinned.name,
-                            pinned.version,
-                            pinned.source,
-                            rune_manifest::LOCK_FILE_NAME
-                        )
-                    })?,
-                // Preferably a version that works with the project's Rune requirement; else,
-                // as before such a check, the newest that matches (`scribe install` reports it).
-                None => match store
-                    .find_for_rune(name, requirement, rune, None)
-                    .and_then(|found| match found {
-                        Some(found) => Ok(Some(found)),
-                        None => store.find(name, requirement, None),
-                    })
-                    .map_err(|e| e.to_string())?
-                {
-                    Some(stored) => stored,
-                    None => return Err(not_stored(name, requirement, store)?),
-                },
-            };
-            let locked = stored.locked();
-            (stored.dir, ModOrigin::Store, Some(locked))
+impl Reasons for Stored<'_> {
+    fn why_none(&self, name: &str, requirement: &VersionReq) -> Result<String, String> {
+        match self.lock.and_then(|lock| lock.get(name)) {
+            Some(pinned) => Ok(format!(
+                "{} pins {}, which does not match `{requirement}`; run `scribe install`",
+                rune_manifest::LOCK_FILE_NAME,
+                pinned.version
+            )),
+            None => not_stored(name, requirement, self.store),
         }
-    };
-    resolve_dir(alias, dependency, dir, origin, locked)
+    }
+}
+
+/// The stored mod that `pinned`, of `rune.lock`, names.
+fn find_pinned(pinned: &LockedMod, store: &ModStore) -> Result<StoredMod, String> {
+    let stored = store.find_locked(pinned).map_err(|e| e.to_string())?;
+    stored.ok_or_else(|| {
+        format!(
+            "{} {} ({}) pinned by {} is not in the store; run `scribe install`",
+            pinned.name,
+            pinned.version,
+            pinned.source,
+            rune_manifest::LOCK_FILE_NAME
+        )
+    })
 }
 
 /// Why no stored mod matches `requirement`.
@@ -225,56 +233,45 @@ pub(crate) fn scope_hint(name: &str, requirement: &VersionReq) -> String {
     }
 }
 
-/// Reads the mod directory `dir` and checks it is the mod `dependency` declares.
+/// Reads the mod directory `dir`, which is in the store if it is `locked`, and checks that the files it names
+/// are there.
 fn resolve_dir(
-    alias: &str,
-    dependency: &ModDependency,
+    alias: Option<&str>,
     dir: PathBuf,
-    origin: ModOrigin,
     locked: Option<LockedMod>,
-) -> Result<(ResolvedMod, rmod::Manifest), String> {
-    let mod_manifest = rmod::Manifest::from_mod_dir(&dir).map_err(|e| e.to_string())?;
-    let name = &mod_manifest.module.name;
-    if dependency
-        .name(alias)
-        .is_some_and(|declared| declared != name)
-    {
+) -> Result<ResolvedMod, String> {
+    let manifest = rmod::Manifest::from_mod_dir(&dir).map_err(|e| e.to_string())?;
+    if let Some(locked) = locked.as_ref().filter(|l| l.name != manifest.module.name) {
         return Err(format!(
-            "{} declares the name `{name}`",
-            dir.join(rmod::MANIFEST_FILE_NAME).display()
+            "{} declares the name `{}`, not `{}`",
+            dir.join(rmod::MANIFEST_FILE_NAME).display(),
+            manifest.module.name,
+            locked.name
         ));
     }
-    let version = mod_manifest.module.version.clone();
-    if let Some(requirement) = dependency.version()
-        && !requirement.matches(&version)
-    {
-        return Err(format!(
-            "{} is version {version}, which does not match `{requirement}`",
-            dir.display()
-        ));
-    }
-    let entry = dir.join(&mod_manifest.module.entry);
+    let entry = dir.join(&manifest.module.entry);
     if !entry.is_file() {
         return Err(format!("entry {} does not exist", entry.display()));
     }
-    let config_schema = mod_manifest
+    let config_schema = manifest
         .config
         .as_ref()
         .map(|config| dir.join(&config.schema));
     if let Some(schema) = config_schema.as_ref().filter(|schema| !schema.is_file()) {
         return Err(format!("config schema {} does not exist", schema.display()));
     }
-
-    let module = ResolvedMod {
-        alias: alias.to_owned(),
-        name: name.clone(),
-        version,
-        origin,
+    Ok(ResolvedMod {
+        alias: alias.map(str::to_owned),
+        name: manifest.module.name,
+        version: manifest.module.version,
+        origin: match locked {
+            Some(_) => ModOrigin::Store,
+            None => ModOrigin::Path,
+        },
         dir,
         entry,
         config_schema,
         locked,
-        compat: mod_manifest.compat.clone(),
-    };
-    Ok((module, mod_manifest))
+        compat: manifest.compat,
+    })
 }

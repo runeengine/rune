@@ -2,7 +2,7 @@
 //! mod list (see "Resolving mods" in `docs/design/toolchains.md`): runtimes never read
 //! `rune.lock`, so its format can change with the front alone.
 
-use crate::config::Config;
+use crate::config::{Config, Purpose};
 use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 pub struct ProjectMods {
     /// Without the configs, which are only files once [`write_list`] writes them.
     pub list: ModList,
-    /// By the aliases of the mods: one for each mod that takes a config.
+    /// By the ids of the mods: one for each mod that takes a config.
     configs: BTreeMap<String, Config>,
 }
 
@@ -43,11 +43,28 @@ pub enum Build {
 /// Mods of the project's own are then built, as `build` says; `offline` holds for Cargo too.
 ///
 /// [`REGISTRY_ENV`]: scribe::cli::REGISTRY_ENV
-pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ProjectMods, String> {
+pub fn resolve(
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+    purpose: Purpose,
+) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
+    let resolved = find(&manifest, project_dir, offline, build)?;
+    list(project_dir, requirement, resolved, purpose)
+}
+
+/// The mods of `manifest`, that of the project in `project_dir`, as [`resolve`] finds and builds them, but not
+/// yet checked. Their schemas are copied for editors.
+pub fn find(
+    manifest: &Manifest,
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+) -> Result<Vec<ResolvedMod>, String> {
     if manifest.mods.is_empty() {
-        return list(project_dir, requirement, Vec::new());
+        return Ok(Vec::new());
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
@@ -72,7 +89,8 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<Projec
         lock
     } else {
         let installed = scribe::install(
-            &manifest,
+            manifest,
+            project_dir,
             lock.as_ref(),
             &store,
             registry.as_deref(),
@@ -93,11 +111,14 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<Projec
         Some(installed.lockfile)
     };
     if build != Build::Never {
-        build_mods(&manifest, project_dir, offline, build)?;
+        build_mods(manifest, project_dir, offline, build)?;
     }
     let resolved =
-        scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(project_dir, requirement, resolved)
+        scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
+    if let Err(e) = crate::config_file::write_schemas(project_dir, &resolved) {
+        eprintln!("warning: could not copy the config schemas of mods for editors: {e}");
+    }
+    Ok(resolved)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
@@ -135,11 +156,12 @@ fn build_mods(
 }
 
 /// The mods `resolved`, of the project in `project_dir` with `requirement`, if all of them fit it, and
-/// the project's configs fit them.
+/// the project's configs fit them (see [`crate::config::read`]).
 pub fn list(
     project_dir: &Path,
     requirement: Option<&VersionReq>,
     resolved: Vec<ResolvedMod>,
+    purpose: Purpose,
 ) -> Result<ProjectMods, String> {
     let incompatible = scribe::incompatible_mods(requirement, &resolved);
     if !incompatible.is_empty() {
@@ -149,16 +171,19 @@ pub fn list(
         }
         .to_string());
     }
-    let configs = crate::config::read(project_dir, &resolved)?;
+    let names = resolved.iter().map(|m| (m.alias.as_deref(), &*m.name));
+    let ids = rune_manifest::mod_ids(names);
+    let resolved: Vec<_> = ids.into_iter().zip(resolved).collect();
+    let configs = crate::config::read(project_dir, &resolved, purpose)?;
     let mods = resolved
         .into_iter()
-        .map(|module| LaunchMod {
+        .map(|(id, module)| LaunchMod {
             entry: module
                 .entry
                 .strip_prefix(&module.dir)
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
-            id: module.alias,
+            id,
             name: None,
             version: module.version,
             dir: module.dir,
@@ -173,7 +198,7 @@ pub fn list(
 /// Name of the mod list in a project's run directory.
 const MOD_LIST_FILE_NAME: &str = "mods.toml";
 
-/// Directory of the configs in a project's run directory, called `<alias>.json`.
+/// Directory of the configs in a project's run directory, called `<id>.json`.
 const CONFIG_DIR: &str = "config";
 
 /// Writes the list of `mods` and their configs, for the project in `project_dir` (absolute), and

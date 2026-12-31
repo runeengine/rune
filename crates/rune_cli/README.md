@@ -99,6 +99,11 @@ and the binary is `rune`.
   - `gc [--dry-run]`: remove the installed toolchains that no project run so far would pick
     (each project's requirement as its `rune.toml` says now), keeping the newest, and forget
     projects whose `rune.toml` is gone. Linked toolchains are kept.
+- `rune config new MOD [--project DIR] [--offline]`: writes `config/MOD.toml`, with every value the mod
+  takes as a comment, by the schema of its config. `MOD` is what `rune.toml` calls the mod. A file that is there is
+  kept, which is an error. The first line, `#:schema`, is for text editors: it names a copy of the schema in
+  `.rune/schemas`, which this, `rune run` and `rune pack` keep up to date. `.rune` can be deleted, and has a
+  `.gitignore` for itself.
 - `rune self uninstall [--yes] [--keep-data] [--dry-run]`: undoes what Rune's installers did: removes the executable, what
   they added to `PATH` (lines in shell profiles, or the user's `PATH` on Windows) and their
   receipt. It asks first, then whether to delete the runtimes, mods and credentials in `~/.rune`

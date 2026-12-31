@@ -236,7 +236,7 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
         Package::new(
             manifest.to_owned(),
             Some(lock.clone()),
-            [("ui".to_owned(), module.clone())],
+            [(Some("ui".to_owned()), module.clone())],
             [(asset.to_owned(), Vec::new())].into(),
         )
     };
@@ -327,4 +327,262 @@ fn a_config_needs_a_mod_with_a_good_schema() {
         "[project]\nname = \"game\"\nversion = \"0.1.0\"\n",
     );
     assert_fails(&project.pack(&["game"]), "`ui` is not in [mods]");
+}
+
+#[test]
+fn configs_name_assets_that_are_there() {
+    let project = with_config(
+        r##"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "enemies": { "items": { "properties": { "image": { "$ref": "#/$defs/image" } } } }
+            },
+            "$defs": { "image": { "type": "string", "x-rune-asset": "image" } }
+        }"##,
+    );
+    project.write("game/assets/img/a.png", "png");
+    project.write("game/assets/raw/b.png", "png");
+    project.write("game/assets/c.txt", "text");
+    project.write("game/.rpakignore", "/assets/raw/\n");
+    let pack = |image: &str| {
+        let config = format!("[[enemies]]\n[[enemies]]\nimage = '{image}'\n");
+        project.write("game/config/ui.toml", &config);
+        project.pack(&["game"])
+    };
+    for (image, expected) in [
+        ("img/b.png", "there is no file `assets/img/b.png`"),
+        ("raw/b.png", "`assets/raw/b.png` is left out of rpaks"),
+        ("c.txt", "`c.txt` is not an image"),
+        ("../game/assets/img/a.png", "must be a relative path"),
+        ("rmod-ui://a.png", "must not contain"),
+    ] {
+        let output = pack(image);
+        assert_fails(&output, "config/ui.toml: `enemies[1].image`: ");
+        assert_fails(&output, expected);
+    }
+    let output = pack("img/a.png");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn mods_that_only_others_need_are_packed_too() {
+    let project = Project::new("game", "0.3");
+    let module = |name: &str, more: &str| {
+        format!("[mod]\nname = \"{name}\"\nversion = \"1.2.0\"\nentry = \"a.wasm\"\n{more}")
+    };
+    project.write(
+        "ui/rmod.toml",
+        &module("ui", "[dependencies]\npaths = \"@bob/paths@1\"\n").replace("a.wasm", "ui.wasm"),
+    );
+    assert_fails(
+        &project.pack(&["game"]),
+        "mod `@bob/paths`: required by `ui`",
+    );
+
+    let paths = module("@bob/paths", "");
+    project.write("paths/rmod.toml", &paths);
+    project.write("paths/a.wasm", "component");
+    let store = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rune"))
+            .args(["scribe", "store"])
+            .args(args)
+            .current_dir(project.dir.path())
+            .env("RUNE_HOME", project.path("home"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    store(&["add", "paths"]);
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let package = read(&project.path("game-0.1.0.rpak"));
+    assert!(package.files().contains_key("deps/@bob/paths/a.wasm"));
+    let output = inspect(&project.path("game-0.1.0.rpak"), &[]);
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        shown.contains("@bob/paths (needed by another mod) 1.2.0"),
+        "{shown}"
+    );
+
+    // One that needs a config has to be named by the project, which can write it then.
+    store(&["remove", "@bob/paths", "1.2.0"]);
+    project.write(
+        "paths/rmod.toml",
+        &format!("{paths}[config]\nschema = \"schema.json\"\n"),
+    );
+    project.write("paths/schema.json", SCHEMA);
+    store(&["add", "paths"]);
+    assert_fails(
+        &project.pack(&["game"]),
+        "add the mod to [mods] in rune.toml",
+    );
+    let manifest = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    project.write(
+        "game/rune.toml",
+        &format!("{manifest}paths = \"@bob/paths@1\"\n"),
+    );
+    project.write("game/config/paths.toml", "text = 'a'\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let package = read(&project.path("game-0.1.0.rpak"));
+    assert!(package.files().contains_key("mods/paths/a.wasm"));
+}
+
+#[test]
+fn mods_configure_those_they_depend_on() {
+    let project = with_config(
+        r##"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "limit": { "type": "integer" },
+                "icon": { "type": "string", "x-rune-asset": "image" },
+                "text": { "type": "string" }
+            }
+        }"##,
+    );
+    let manifest = |name: &str, more: &str| {
+        format!(
+            "[mod]\nname = \"{name}\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+             [config]\nschema = \"config.schema.json\"\n{more}"
+        )
+    };
+    let paths = |more: &str| {
+        let own = "[dependencies.paths]\npackage = \"@bob/paths\"\nversion = \"0.2\"\n";
+        project.write(
+            "ui/rmod.toml",
+            &manifest("@alice/ui", &format!("{own}{more}")),
+        );
+    };
+    project.write("paths/rmod.toml", &manifest("@bob/paths", ""));
+    project.write("paths/ui.wasm", "component");
+    project.write(
+        "paths/config.schema.json",
+        r##"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["max"],
+            "properties": {
+                "max": { "type": "integer", "maximum": 500 },
+                "icon": { "type": "string", "x-rune-asset": "image" },
+                "smooth": { "type": "boolean" }
+            }
+        }"##,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rune"))
+        .args(["scribe", "store", "add", "paths"])
+        .current_dir(project.dir.path())
+        .env("RUNE_HOME", project.path("home"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    project.write("game/assets/a.png", "png");
+
+    let config = |text: &str| project.write("game/config/ui.toml", text);
+    let fails = |expected: &str| {
+        let output = project.pack(&["game"]);
+        assert_fails(&output, expected);
+        let shown = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(shown.trim_end().lines().count(), 1, "{shown}");
+    };
+    // It is said of the item that the project wrote, not of one that it does not know.
+    paths("bind = { max = \"limit\", icon = true }\n");
+    config("limit = 800\n");
+    fails(
+        "config/ui.toml: `limit`: 800 is greater than the maximum of 500, for `@bob/paths`, which \
+         gets it as `max` through `@alice/ui`",
+    );
+    config("");
+    fails("config/ui.toml: `limit` is missing: \"max\" is a required property, for `@bob/paths`");
+    config("limit = 5\nicon = 'b.png'\n");
+    let output = project.pack(&["game"]);
+    assert_fails(
+        &output,
+        "`icon`: there is no file `assets/b.png`, for `@alice/ui`",
+    );
+    assert_fails(
+        &output,
+        "`icon`: there is no file `assets/b.png`, for `@bob/paths`",
+    );
+    config("limit = 5\nicon = 'a.png'\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+
+    config("");
+    paths("config = { max = 900 }\n");
+    fails("`@alice/ui` sets `max` of `@bob/paths`: 900 is greater than");
+    paths("config = { max = 5, sped = 1 }\n");
+    fails("`@alice/ui` sets `sped` of `@bob/paths`: ");
+    for icon in ["a.png", "b.png"] {
+        paths(&format!("config = {{ max = 5, icon = \"{icon}\" }}\n"));
+        fails("`@alice/ui` sets `icon` of `@bob/paths`: a mod cannot name an asset");
+    }
+    paths("config = { smooth = true }\n");
+    fails("`@bob/paths`, which another mod depends on, needs a config: \"max\" is");
+    paths("bind.max = \"limits\"\n");
+    // Anything could be there by the schema, but nothing says so.
+    assert_fails(
+        &project.pack(&["game"]),
+        "it has no `limits`, which `bind` passes to `@bob/paths` as `max`",
+    );
+
+    // The project can write what the mod leaves.
+    paths("config = { max = 5 }\n");
+    let toml = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    project.write(
+        "game/rune.toml",
+        &format!("{toml}paths = \"@bob/paths@0.2\"\n"),
+    );
+    project.write("game/config/paths.toml", "smooth = true\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    project.write("game/config/paths.toml", "max = 5\n");
+    fails("config/paths.toml: `max` is already written by `@alice/ui`");
+}
+
+#[test]
+fn a_config_can_be_started_from_a_file() {
+    let project = Project::new("game", "0.3");
+    let new = |alias: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rune"))
+            .args(["config", "new", alias, "--project", "game", "--offline"])
+            .current_dir(project.dir.path())
+            .env("RUNE_HOME", project.path("home"))
+            .output()
+            .unwrap()
+    };
+    assert_fails(&new("other"), "there is no mod `other`");
+    assert_fails(&new("ui"), "takes no config");
+    assert!(!project.path("game/config").exists());
+
+    let manifest = fs::read_to_string(project.path("ui/rmod.toml")).unwrap();
+    let config = "[config]\nschema = \"config.schema.json\"\n";
+    project.write("ui/rmod.toml", &(manifest + config));
+    let schema = r#"{
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": { "speed": { "type": "number", "default": 0.5 } },
+        "required": ["speed"]
+    }"#;
+    project.write("ui/config.schema.json", schema);
+    // Also for a config that is not valid yet.
+    let output = new("ui");
+    assert!(output.status.success(), "{output:?}");
+    let text = fs::read_to_string(project.path("game/config/ui.toml")).unwrap();
+    let schema_path = text.lines().next().unwrap().strip_prefix("#:schema ");
+    let schema_path = project.path("game/config").join(schema_path.unwrap());
+    assert_eq!(fs::read_to_string(schema_path).unwrap(), schema);
+    let ignored = fs::read_to_string(project.path("game/.rune/.gitignore")).unwrap();
+    assert!(ignored.lines().any(|line| line == "*"), "{ignored}");
+
+    assert_fails(&project.pack(&["game"]), "\"speed\" is a required property");
+    project.write("game/config/ui.toml", &text.replace("#speed", "speed"));
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let packed = read(&project.path("game-0.1.0.rpak"));
+    assert!(!packed.files().keys().any(|file| file.contains(".rune")));
+
+    assert_fails(&new("ui"), "already exists");
 }

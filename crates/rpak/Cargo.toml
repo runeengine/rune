@@ -18,9 +18,7 @@ flate2.workspace = true
 ignore.workspace = true
 rmod.workspace = true
 rpak_manifest.workspace = true
-serde_json.workspace = true
 tar.workspace = true
-toml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

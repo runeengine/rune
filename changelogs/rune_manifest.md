@@ -17,8 +17,9 @@
   version requirement. Earlier versions ignore all three.
 - `Manifest::compat`, `Manifest::runtime`, `Project::title`,
   `Project::display_name`, `check_top_level`, `invalid_name` and `Error::NotForRuntime`.
-- What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `RESERVED_KEYWORDS`,
-  `PROJECT_FILES`, `project_versions` and `rune_versions`.
+- `mod_ids`, what the runtime calls each mod of a project.
+- What the formats of mods and projects have for Rune: `RUNTIME_NAME`, `CONFIG_KEYWORDS`,
+  `PROJECT_FILES`, `project_versions`, `rune_versions` and `check_asset`.
 
 ### Changed
 

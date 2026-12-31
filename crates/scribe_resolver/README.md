@@ -2,13 +2,14 @@
 
 Dependency resolver for [scribe](https://github.com/runeengine/rune/tree/main/crates/scribe).
 
-Given the mods declared in `rune.toml` and the versions available in the rmod registry, it
-selects a set of versions that satisfies every requirement, including the mods' own
-dependencies.
+Given what a project requires, and the versions of mods there are, it picks one version of each mod
+that is needed, so that every requirement is met, those of the mods on each other included. If there is no
+such set of versions, it says which requirements do not agree.
 
-It is pure logic with no I/O: available versions are passed in, so it can be tested in
-isolation and reused by other tools (for example if rpaks come to depend on mods).
+It is pure logic with no I/O: a `Source` answers which versions there are and what they depend on, and is
+only asked for what matters. So it can be tested in isolation and reused by other tools.
 
 ## Status
 
-Not implemented yet.
+Implemented, and used by scribe. The search is backtracking with conflict sets, and is cut off after
+100,000 versions tried.

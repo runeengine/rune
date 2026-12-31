@@ -40,6 +40,16 @@ async fn registry() -> (Router, Arc<TestRegistry>) {
 
 /// Publishes `name` at `version` as alice, straight to the store.
 async fn publish(registry: &TestRegistry, name: &str, version: &str, extra: &str) {
+    publish_with_schema(registry, name, version, extra, None).await;
+}
+
+async fn publish_with_schema(
+    registry: &TestRegistry,
+    name: &str,
+    version: &str,
+    extra: &str,
+    config_schema: Option<&str>,
+) {
     let alice = registry
         .accounts
         .user_by_identity(&Identity {
@@ -64,7 +74,11 @@ async fn publish(registry: &TestRegistry, name: &str, version: &str, extra: &str
         published_at: Timestamp::from_second(1_800_000_000).unwrap(),
         published_by: UserId(alice.id.0),
     };
-    registry.packages.publish(record, &scope).await.unwrap();
+    registry
+        .packages
+        .publish(record, config_schema.map(str::to_owned), &scope)
+        .await
+        .unwrap();
 }
 
 async fn get(app: &Router, path: &str) -> (StatusCode, String) {
@@ -284,4 +298,33 @@ async fn signs_in_only_the_browser_that_started() {
     assert_eq!(location.as_deref(), Some("/account"));
     let (status, ..) = get("/account", session.as_deref()).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_mod_shows_its_config() {
+    let (app, registry) = registry().await;
+    let config = "[config]\nschema = \"config.schema.json\"\n";
+    let schema = r##"{
+        "properties": {
+            "speed": { "type": "number", "maximum": 3, "default": 0.5, "description": "How <fast>" },
+            "image": { "type": "string", "x-rune-asset": "image" },
+            "layers": { "additionalProperties": { "properties": { "depth": { "type": "integer" } } } }
+        },
+        "required": ["image"]
+    }"##;
+    publish_with_schema(&registry, "@alice/ui", "1.0.0", config, Some(schema)).await;
+    publish(&registry, "@alice/ui", "1.1.0", "").await;
+
+    let (_, html) = get(&app, "/mods/@alice/ui/1.0.0").await;
+    for part in [
+        "config/ui.toml",
+        "How &lt;fast&gt;",
+        "number, at most 3; <code>0.5</code> by default",
+        "path of an asset (image); required",
+        "<code>layers.&lt;name&gt;.depth</code>",
+    ] {
+        assert!(html.contains(part), "{part}: {html}");
+    }
+    let (_, html) = get(&app, "/mods/@alice/ui").await;
+    assert!(!html.contains("<h2>Config</h2>"), "{html}");
 }

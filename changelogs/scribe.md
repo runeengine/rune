@@ -19,6 +19,13 @@
   `cli::ScopeCommand`, and `Error::NoScope`.
 - Mods that take a config: their schema is stored, and `publish` checks it.
   `ResolvedMod::config_schema` has its path.
+- What mods depend on is picked, downloaded, locked and resolved without being in `rune.toml`, with versions
+  that fit together.
+- `Error::TooHard`, if finding them takes too long.
+- `publish` checks what a mod writes in the configs of those it depends on, and `install` that no two mods
+  write the same: `Error::Passed` and `Error::Configs`.
+- `build_mod` runs the example `config_schema` of a crate, if it has one, and writes the config schema of the mod
+  with what it prints.
 
 ### Changed
 
@@ -33,9 +40,13 @@
   refused, and mods that are not are never picked.
 - A mod given by `path` may be called something else in its `rmod.toml` than in `rune.toml`.
 - `install` looks for mods with a bare name only in the store: those in registries are in a scope.
+- Breaking: `install` takes the project directory, as it reads the `rmod.toml` of mods given by `path`.
+- Breaking: `ResolvedMod::alias` is `None` for a mod that is not in `rune.toml`, but that another depends on.
+- An archive whose dependencies are not those in the index of its registry is refused.
 
 ### Removed
 
+- Breaking: `select` and `ModStore::find_for_rune`. Which version is picked depends on all mods of a project.
 - Breaking: the commands `owner list`, `owner add` and `owner remove`, with `cli::OwnerCommand` and
   `Error::NotPublished`. The members of a scope publish its mods.
 

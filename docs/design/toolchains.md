@@ -896,8 +896,7 @@ take (the runtime's is the Rune version), so the
   [The front](releasing.md#the-front)).
 
 Crates not implemented yet say `publish = false` too, until they have something to offer:
-`runeengine_rpak_client` and `runeengine_scribe_resolver`. A crate
-published only to hold its name is the name squatting crates.io's usage policy forbids.
+only `runeengine_rpak_client` for now. A crate published only to hold its name is the name squatting crates.io's usage policy forbids.
 Each is published in the change that gives it its first real content, by removing that
 line, and is then a [shared crate](#shared-crates) like the others of its row.
 
@@ -925,14 +924,14 @@ or re-export:
 | `bevy_rune` | `bevy` (`RunePlugin` implements `Plugin`) |
 | `runeengine` | `bevy` (`Rune::run` returns `AppExit`) |
 | `runeengine_rmod_api` | `semver`, `jiff`, `serde` |
-| `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
-| `runeengine_rmod` | `semver` (through types re-exported from `rmod_manifest`) |
-| `runeengine_rmod_client`, `runeengine_cli` | `semver` |
-| `runeengine_rpak` | None |
+| `runeengine_rmod_manifest` | `semver`, `serde`, `serde_json` |
+| `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
+| `runeengine_rmod` | `serde_json`; `semver` (through types re-exported from `rmod_manifest`) |
+| `runeengine_rmod_client`, `runeengine_scribe_resolver`, `runeengine_cli` | `semver` |
+| `runeengine_rpak` | `serde_json` (through `config_to_json` of `rmod_manifest`) |
 | `runeengine_scribe` | `semver`, `serde`; `clap` with `cli` |
 
-- Crates not published yet and not in the table (`rpak_client`, `scribe_resolver`) join the table when
-  they are.
+- Crates not published yet and not in the table (`rpak_client`) join the table when they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.
 - `wasvy` is not in the API of `bevy_rune` today; raising it changes what mods can call,
