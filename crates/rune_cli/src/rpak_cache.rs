@@ -5,7 +5,7 @@
 use crate::cli::RpakCommand;
 use crate::rpak::{inspect, printable};
 use crate::size;
-use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
+use rune_manifest::MANIFEST_FILE_NAME;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -93,7 +93,7 @@ fn unpacked(root: &Path) -> Result<Vec<Unpacked>, String> {
     let mut rpaks = Vec::new();
     for dir in dirs(root)? {
         let Some(hash) = hash(&dir) else { continue };
-        let project = Manifest::from_project_dir(&dir)
+        let project = rune_manifest::read_manifest(&dir)
             .ok()
             .map(|manifest| manifest.project);
         rpaks.push((

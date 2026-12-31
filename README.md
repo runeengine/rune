@@ -95,7 +95,7 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 ```
 
 - [`rune_cli`](crates/rune_cli): every command of `rune`.
-- [`rune_manifest`](crates/rune_manifest): the format of `rune.toml` and `rune.lock`.
+- [`rpak_manifest`](crates/rpak_manifest): the format of `rune.toml` and `rune.lock`.
 - [`rmod`](crates/rmod): what a mod is made of. There are [examples](examples/README.md) of mods.
 
 ## What works

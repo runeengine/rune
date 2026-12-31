@@ -2,7 +2,7 @@
 
 Status: draft design. Implemented, but for what needs a registry for rpaks:
 [checking scopes](#names) when one is published. The formats as they are now are in the READMEs of
-[`rpak`](../../crates/rpak) and [`rune_manifest`](../../crates/rune_manifest).
+[`rpak`](../../crates/rpak) and [`rpak_manifest`](../../crates/rpak_manifest).
 
 How the manifest of an rpak can be a format of its own, that other runtimes than Rune's could read,
 of which `rune.toml` is the form in a Rune project.
@@ -152,6 +152,21 @@ A project that still has it is then taken to work with any version, as an unknow
   project runs.
 - **`[ext.<name>]`**: easily taken for mods, which are what extends a project.
 - **`[platform.<name>]`**: reads as an operating system or a processor.
+
+## What the crates know of runtimes
+
+`rmod_manifest`, `rpak_manifest`, `rmod` and `rpak`, which read and write the formats, know no
+runtime. What is one's own is given to them by whoever uses them, and for Rune it is written down
+once, in `rune_manifest`:
+
+| | Given to | For Rune |
+|---|---|---|
+| The name in `[compat]` | `Compat::versions` | `rune` |
+| What its keywords start with in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_config_schema` | `x-rune-` |
+| The manifest and lockfile in a project directory | `ProjectFiles` | `rune.toml`, `rune.lock` |
+
+`rune_manifest` builds on these crates, and none of them on it. It also finds the two files in a project
+directory, and re-exports the types of `rpak_manifest`, so that Rune's tools need only the one.
 
 ## What stays tied to Rune
 

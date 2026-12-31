@@ -1,6 +1,5 @@
 //! `rune new` and `rune init`.
 
-use rune_manifest::Manifest;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -46,10 +45,10 @@ fn a_new_project_can_be_packed() {
     assert!(stderr.contains("rune toolchain install"), "{stderr}");
 
     let project = dir.path().join("games/my_game");
-    let manifest = Manifest::from_project_dir(&project).unwrap();
+    let manifest = rune_manifest::read_manifest(&project).unwrap();
     assert_eq!(manifest.project.name, "my_game");
     assert_eq!(manifest.project.version.to_string(), "0.1.0");
-    assert_eq!(manifest.rune().unwrap(), None);
+    assert_eq!(rune_manifest::project_versions(&manifest).unwrap(), None);
     assert!(manifest.mods.is_empty());
     assert!(project.join("assets").is_dir());
     assert!(project.join(".gitignore").is_file());
@@ -66,8 +65,11 @@ fn it_works_with_the_newest_installed_runtime() {
     let output = rune(dir.path(), &["new", "game"]);
     assert_succeeds(&output);
     assert!(output.stderr.is_empty(), "{output:?}");
-    let manifest = Manifest::from_project_dir(dir.path().join("game")).unwrap();
-    assert_eq!(manifest.rune().unwrap(), Some(&"0.3.10".parse().unwrap()));
+    let manifest = rune_manifest::read_manifest(dir.path().join("game")).unwrap();
+    assert_eq!(
+        rune_manifest::project_versions(&manifest).unwrap(),
+        Some(&"0.3.10".parse().unwrap())
+    );
 }
 
 #[test]
@@ -88,7 +90,7 @@ fn init_keeps_the_files_that_are_there() {
 
     // In the current directory by default, whose name it takes.
     assert_succeeds(&rune(&project, &["init"]));
-    let manifest = Manifest::from_project_dir(&project).unwrap();
+    let manifest = rune_manifest::read_manifest(&project).unwrap();
     assert_eq!(manifest.project.name, "game");
     let read = |path: &str| fs::read_to_string(project.join(path)).unwrap();
     assert_eq!(read("assets/a.png"), "png");
@@ -121,7 +123,7 @@ fn a_name_is_written_as_that_of_a_mod() {
 
     let name = "@alice/my_game";
     assert_succeeds(&rune(dir.path(), &["new", "game", "--name", name]));
-    let manifest = Manifest::from_project_dir(dir.path().join("game")).unwrap();
+    let manifest = rune_manifest::read_manifest(dir.path().join("game")).unwrap();
     assert_eq!(manifest.project.name, name);
 }
 
@@ -186,16 +188,19 @@ fn a_template_is_copied_and_renamed() {
 
     new(&["games/my_game"]);
     assert_eq!(read("games/my_game/assets/note.txt"), "second");
-    let manifest = Manifest::from_project_dir(dir.path().join("games/my_game")).unwrap();
+    let manifest = rune_manifest::read_manifest(dir.path().join("games/my_game")).unwrap();
     assert_eq!(manifest.project.name, "my_game");
     assert_eq!(manifest.project.version.to_string(), "0.2.0");
-    assert_eq!(manifest.rune().unwrap(), Some(&"0.1".parse().unwrap()));
+    assert_eq!(
+        rune_manifest::project_versions(&manifest).unwrap(),
+        Some(&"0.1".parse().unwrap())
+    );
     assert!(read("games/my_game/rune.toml").contains("# its name"));
     assert!(!dir.path().join("games/my_game/.git").exists());
 
     new(&["old", "--tag", "v1", "--name", "@alice/old"]);
     assert_eq!(read("old/assets/note.txt"), "first");
-    let manifest = Manifest::from_project_dir(dir.path().join("old")).unwrap();
+    let manifest = rune_manifest::read_manifest(dir.path().join("old")).unwrap();
     assert_eq!(manifest.project.name, "@alice/old");
 }
 
@@ -277,7 +282,7 @@ fn a_repository_can_have_several_templates() {
     assert_eq!(names(&game), ["mods", "rune.toml"]);
     // Nothing is left beside it.
     assert_eq!(names(&games), ["game"]);
-    let manifest = Manifest::from_project_dir(&game).unwrap();
+    let manifest = rune_manifest::read_manifest(&game).unwrap();
     assert_eq!(manifest.project.name, "game");
 
     fs::remove_dir_all(&game).unwrap();

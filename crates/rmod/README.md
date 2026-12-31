@@ -11,6 +11,9 @@ This crate owns the package format: building and unpacking archives. The mod man
 manifests without the packaging dependencies. Like [`rpak`](https://github.com/runeengine/rune/tree/main/crates/rpak), this crate must stay
 free of server, network and UI dependencies.
 
+It also knows no runtime: what is a runtime's own, such as its name, is given by whoever uses this
+crate. For Rune, that is in [`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest).
+
 ## Archives
 
 An rmod archive (`<name>-<version>.rmod`) is a gzip-compressed tar holding exactly these regular
@@ -59,8 +62,10 @@ never replaced, so scribe and the registry only publish a mod if its schema
   at the top. Nothing is ever fetched;
 - has at most 256 patterns, which are regular expressions without look-around or backreferences, so
   that checking a text takes time linear in its length;
-- has no keyword of older drafts (`definitions`, `dependencies`), and none that starts with
-  `x-rune-`. Those are reserved.
+- has no keyword of older drafts (`definitions`, `dependencies`), and none that a
+  runtime has reserved. Which those are is given to the check, as what they start with: `x-rune-` for
+  Rune. A runtime that adds keywords calls them `x-<its name>-...`, and those of others are not looked
+  at.
 
 `Package::check_config_schema` checks this, with the feature `config`, which also has `ConfigSchema` to
 check configs by a schema. Reading a package does not, so

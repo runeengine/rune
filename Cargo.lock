@@ -9074,9 +9074,9 @@ name = "runeengine_manifest"
 version = "0.1.0"
 dependencies = [
  "runeengine_rmod",
+ "runeengine_rpak_manifest",
  "semver",
- "serde",
- "toml",
+ "tempfile",
 ]
 
 [[package]]
@@ -9167,6 +9167,7 @@ dependencies = [
  "http-body-util",
  "jiff",
  "maud",
+ "runeengine_manifest",
  "runeengine_registry_core",
  "runeengine_rmod",
  "runeengine_rmod_api",
@@ -9201,8 +9202,8 @@ version = "0.0.1"
 dependencies = [
  "flate2",
  "ignore",
- "runeengine_manifest",
  "runeengine_rmod",
+ "runeengine_rpak_manifest",
  "tar",
  "tempfile",
 ]
@@ -9214,6 +9215,17 @@ version = "0.0.1"
 [[package]]
 name = "runeengine_rpak_client"
 version = "0.0.1"
+
+[[package]]
+name = "runeengine_rpak_manifest"
+version = "0.1.0"
+dependencies = [
+ "runeengine_rmod",
+ "semver",
+ "serde",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "runeengine_rpak_registry"
@@ -9325,6 +9337,7 @@ name = "runeengine_web_server"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "runeengine_manifest",
  "runeengine_rmod",
  "runeengine_rpak",
  "runeengine_toolchain",

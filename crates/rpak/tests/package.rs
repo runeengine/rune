@@ -1,8 +1,14 @@
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use rpak::{Error, Limits, Package};
+use rpak::{Error, Limits, Package, ProjectFiles};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+/// What a runtime may call the files in its project directories.
+const NAMES: ProjectFiles<'_> = ProjectFiles {
+    manifest: "engine.toml",
+    lock: "engine.lock",
+};
 
 const PROJECT: &str = r#"
 [project]
@@ -195,7 +201,7 @@ fn rejects_files_that_do_not_belong() {
     let cases: [(&str, tar::EntryType, &str); 8] = [
         ("run.sh", regular, "unexpected file"),
         // Named so in a project directory, not here.
-        ("rune.toml", regular, "unexpected file"),
+        ("engine.toml", regular, "unexpected file"),
         ("mods/stray", regular, "unexpected file"),
         ("mods/ui/extra", regular, "unexpected file"),
         ("assets/../../up", regular, "not a relative path"),
@@ -221,19 +227,20 @@ fn rejects_an_archive_that_expands_too_much() {
 #[test]
 fn a_project_directory_is_packed_with_its_assets_and_lock() {
     let dir = tempfile::tempdir().unwrap();
-    let missing = Package::from_project_dir(dir.path(), mods()).unwrap_err();
-    assert!(missing.to_string().contains("rune.toml"), "{missing}");
+    let missing = Package::from_project_dir(dir.path(), NAMES, mods()).unwrap_err();
+    assert!(missing.to_string().contains("engine.toml"), "{missing}");
 
-    std::fs::write(dir.path().join("rune.toml"), PROJECT).unwrap();
+    std::fs::write(dir.path().join("engine.toml"), PROJECT).unwrap();
     std::fs::create_dir_all(dir.path().join("assets/img")).unwrap();
     std::fs::write(dir.path().join("assets/img/a.png"), "png").unwrap();
     // Not part of a package.
     std::fs::write(dir.path().join("notes.txt"), "notes").unwrap();
-    let from_dir = || Package::from_project_dir(dir.path(), mods()).map(|(package, _)| package);
+    let from_dir =
+        || Package::from_project_dir(dir.path(), NAMES, mods()).map(|(package, _)| package);
     assert_eq!(from_dir().unwrap(), package());
 
     let lock = lock(module("physics", "1.2.3", "").content_hash());
-    std::fs::write(dir.path().join("rune.lock"), &lock).unwrap();
+    std::fs::write(dir.path().join("engine.lock"), &lock).unwrap();
     let locked = Package::new(PROJECT.to_owned(), Some(lock), mods(), assets()).unwrap();
     assert_eq!(from_dir().unwrap(), locked);
 }
@@ -245,9 +252,9 @@ fn a_package_is_unpacked_as_a_project_directory() {
     let lock = lock(module("physics", "1.2.3", "").content_hash());
     let package =
         || Package::new(PROJECT.to_owned(), Some(lock.clone()), mods(), assets()).unwrap();
-    package().unpack(&unpacked).unwrap();
+    package().unpack(&unpacked, NAMES).unwrap();
     for (path, data) in package().files() {
-        let path = path.replace("rpak.", "rune.");
+        let path = path.replace("rpak.", "engine.");
         assert_eq!(std::fs::read(unpacked.join(&path)).unwrap(), data, "{path}");
     }
     assert!(!unpacked.join("rpak.toml").exists());
@@ -259,12 +266,12 @@ fn a_package_is_unpacked_as_a_project_directory() {
         })
         .collect();
     assert_eq!(
-        Package::from_project_dir(&unpacked, mods).unwrap().0,
+        Package::from_project_dir(&unpacked, NAMES, mods).unwrap().0,
         package()
     );
 
     // Not into a directory that has something else.
-    package().unpack(&unpacked).unwrap_err();
+    package().unpack(&unpacked, NAMES).unwrap_err();
 }
 
 #[test]
@@ -272,8 +279,8 @@ fn only_the_formats_own_tables_are_packed() {
     let dir = tempfile::tempdir().unwrap();
     let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
     let pack = |tables: &str| {
-        std::fs::write(dir.path().join("rune.toml"), format!("{project}{tables}")).unwrap();
-        Package::from_project_dir(dir.path(), [])
+        std::fs::write(dir.path().join("engine.toml"), format!("{project}{tables}")).unwrap();
+        Package::from_project_dir(dir.path(), NAMES, [])
     };
     let (package, _) = pack("[compat]\nother = \"1\"\n[runtime.other]\na = 1\n").unwrap();
     // As its author wrote it.
@@ -291,14 +298,14 @@ fn pack_assets(files: &[&str], ignore: Option<&str>) -> Result<(Vec<String>, Vec
         std::fs::write(path, data).unwrap();
     };
     let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n";
-    write(&dir.path().join("rune.toml"), project);
+    write(&dir.path().join("engine.toml"), project);
     for file in files {
         write(&dir.path().join("assets").join(file), "data");
     }
     if let Some(ignore) = ignore {
         write(&dir.path().join(".rpakignore"), ignore);
     }
-    let (package, excluded) = Package::from_project_dir(dir.path(), [])?;
+    let (package, excluded) = Package::from_project_dir(dir.path(), NAMES, [])?;
     assert!(excluded.iter().all(|file| file.size == 4));
     let packed = package
         .files()
@@ -373,8 +380,8 @@ fn an_unpacked_package_packs_the_same_with_what_was_taken_back() {
     let package = Package::new(project.to_owned(), None, [], assets.into()).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let unpacked = dir.path().join("rpak");
-    package.unpack(&unpacked).unwrap();
-    let (again, excluded) = Package::from_project_dir(&unpacked, []).unwrap();
+    package.unpack(&unpacked, NAMES).unwrap();
+    let (again, excluded) = Package::from_project_dir(&unpacked, NAMES, []).unwrap();
     assert_eq!(again, package);
     assert!(excluded.is_empty());
 }
@@ -445,17 +452,23 @@ fn configs_are_packed_for_mods_that_take_one() {
 
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path().join("a");
-    package.unpack(&dir).unwrap();
+    package.unpack(&dir, NAMES).unwrap();
     let mods = || {
         ["ui", "physics"].map(|alias| {
             let module = rmod::Package::from_mod_dir(dir.join("mods").join(alias));
             (alias.to_owned(), module.unwrap())
         })
     };
-    assert_eq!(Package::from_project_dir(&dir, mods()).unwrap().0, package);
+    assert_eq!(
+        Package::from_project_dir(&dir, NAMES, mods()).unwrap().0,
+        package
+    );
     // Left behind by a system, rather than mistyped.
     std::fs::write(dir.join("config/.DS_Store"), "").unwrap();
-    assert_eq!(Package::from_project_dir(&dir, mods()).unwrap().0, package);
+    assert_eq!(
+        Package::from_project_dir(&dir, NAMES, mods()).unwrap().0,
+        package
+    );
 
     for (name, expected) in [
         ("physics.toml", "takes no config"),
@@ -465,7 +478,7 @@ fn configs_are_packed_for_mods_that_take_one() {
     ] {
         let path = dir.join("config").join(name);
         std::fs::write(&path, "").unwrap();
-        let error = Package::from_project_dir(&dir, mods()).unwrap_err();
+        let error = Package::from_project_dir(&dir, NAMES, mods()).unwrap_err();
         assert!(error.to_string().contains(expected), "{name}: {error}");
         std::fs::remove_file(path).unwrap();
 

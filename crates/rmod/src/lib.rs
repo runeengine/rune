@@ -61,7 +61,7 @@ pub enum Error {
     MissingEntry { path: PathBuf },
     /// A mod directory does not contain the config schema its `rmod.toml` names.
     MissingConfigSchema { path: PathBuf },
-    /// The schema of a mod's config, at `path` in the mod directory, is not one Rune accepts.
+    /// The schema of a mod's config, at `path` in the mod directory, is not one that can be published.
     InvalidConfigSchema { path: PathBuf, reason: String },
     /// An archive is malformed, or holds other files than `rmod.toml` and those it names.
     InvalidArchive(String),

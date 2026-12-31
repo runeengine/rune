@@ -656,7 +656,7 @@ registries move at different speeds:
 | Front | `runeengine_cli` | Auto-updated; released often |
 | rpak app | `runeengine_rpak_app` | Updated on players' machines, at the pace of the app |
 | Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
-| Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
+| Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
 
 - Crates within a release share its version and move in lockstep.
 - **The rpak app is a release of its own**, although it is a front too (see
@@ -711,7 +711,7 @@ semantic versioning:
   `cargo install` without `--locked` picks the newest version in it. A breaking change
   published as a compatible one would break the build of releases already published.
 - **Why not join one release**: they are not shared by the same releases. `rune_manifest`
-  is used by the front alone, `rmod_api` by the front and registries, `rune_toolchain` by the
+  is used by the front and registries, `rmod_api` by the front and registries, `rune_toolchain` by the
   front and runtimes. Joined to one release, a fix to any of them would wait for, or force,
   a release of that one.
 - **Dependencies inside the workspace** name both the path and the version
@@ -917,13 +917,13 @@ or re-export:
 | `bevy_rune` | `bevy` (`RunePlugin` implements `Plugin`) |
 | `runeengine` | `bevy` (`Rune::run` returns `AppExit`) |
 | `runeengine_rmod_api` | `semver`, `jiff`, `serde` |
-| `runeengine_rmod_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
+| `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
 | `runeengine_rmod` | `semver` (through types re-exported from `rmod_manifest`) |
 | `runeengine_rmod_client`, `runeengine_cli` | `semver` |
 | `runeengine_rpak` | None |
 | `runeengine_scribe` | `semver`, `serde`; `clap` with `cli` |
 
-- Crates not published yet (`rpak_client`, `scribe_resolver`) join the table when
+- Crates not published yet and not in the table (`rpak_client`, `scribe_resolver`) join the table when
   they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.

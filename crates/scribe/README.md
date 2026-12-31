@@ -37,7 +37,7 @@ touches the network, so the runtime can use it.
 ## Installing and `rune.lock`
 
 `install` makes sure the store holds every mod `rune.toml` declares by version, then writes
-`rune.lock` (see [`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest)), which pins each one by version, source
+`rune.lock` (see [`rpak_manifest`](https://github.com/runeengine/rune/tree/main/crates/rpak_manifest)), which pins each one by version, source
 and content hash. For each mod:
 
 Only versions that work with the project are picked: those whose `compat.rune` contains

@@ -272,15 +272,17 @@ impl Package {
         self.config_schema.as_deref()
     }
 
-    /// Checks that the schema of the mod's config, if it takes one, is one that
-    /// [Rune accepts](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas).
-    /// What publishes a mod does this, so that no version with another is ever published.
+    /// Checks that the schema of the mod's config, if it takes one, is
+    /// [one that can be published](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas),
+    /// without keywords that start with one of `reserved` (see
+    /// [`ConfigSchema::parse`](crate::ConfigSchema::parse)). What publishes a mod does this, so that
+    /// no version with another is ever published.
     #[cfg(feature = "config")]
-    pub fn check_config_schema(&self) -> Result<(), Error> {
+    pub fn check_config_schema(&self, reserved: &[&str]) -> Result<(), Error> {
         let (Some(schema), Some(config)) = (&self.config_schema, &self.manifest.config) else {
             return Ok(());
         };
-        match crate::config_schema::check(schema) {
+        match crate::config_schema::check(schema, reserved) {
             Ok(_) => Ok(()),
             Err(reason) => Err(Error::InvalidConfigSchema {
                 path: config.schema.clone(),

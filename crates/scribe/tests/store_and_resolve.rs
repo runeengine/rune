@@ -217,10 +217,8 @@ fn resolves_what_rune_lock_pins() {
         resolve_project(&project, &store).unwrap()[0].version,
         Version::new(1, 1, 0)
     );
-    Lockfile::new([older.locked()])
-        .unwrap()
-        .write_to_project_dir(&project)
-        .unwrap();
+    let lock = Lockfile::new([older.locked()]).unwrap();
+    rune_manifest::write_lockfile(&project, &lock).unwrap();
     assert_eq!(
         resolve_project(&project, &store).unwrap()[0].version,
         Version::new(1, 0, 0)
@@ -319,10 +317,8 @@ fn projects_give_mods_aliases() {
     let mods = "physics = \"@alice/physics@1.2\"\nphysics2 = \"@bob/physics@>=1.2, <2\"\n\
                 my_mod = { path = \"mods/mine\" }\n";
     write_project(&project, mods);
-    Lockfile::new([locked.locked()])
-        .unwrap()
-        .write_to_project_dir(&project)
-        .unwrap();
+    let lock = Lockfile::new([locked.locked()]).unwrap();
+    rune_manifest::write_lockfile(&project, &lock).unwrap();
 
     let resolved: Vec<_> = resolve_project(&project, &store)
         .unwrap()

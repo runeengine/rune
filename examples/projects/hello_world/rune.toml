@@ -1,4 +1,4 @@
-# Rune project manifest, parsed by the `rune_manifest` crate.
+# Rune project manifest, parsed by the `rpak_manifest` crate.
 
 [project]
 name = "hello_world"

@@ -5,7 +5,7 @@ use crate::ignore_file::read_assets;
 use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
-use rune_manifest::{LOCK_FILE_NAME, Lockfile, MANIFEST_FILE_NAME, Manifest};
+use rpak_manifest::{Lockfile, Manifest, ProjectFiles};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -15,17 +15,17 @@ use std::path::{Component, Path};
 pub const ARCHIVE_EXTENSION: &str = "rpak";
 
 /// Directory of an archive that holds the bundled mods, each in a directory named by
-/// the alias `rune.toml` gives it.
+/// the alias the manifest gives it.
 pub const MODS_DIR: &str = "mods";
 
 /// Directory of an archive that holds the project's assets, as in a project directory.
 pub const ASSETS_DIR: &str = "assets";
 
-/// The project's manifest in an archive: its `rune.toml`, under a name that is the same whatever
+/// The project's manifest in an archive, under a name that is the same whatever
 /// runtime the rpak is for.
 pub const MANIFEST_NAME: &str = "rpak.toml";
 
-/// The project's lockfile in an archive: its `rune.lock`.
+/// The project's lockfile in an archive.
 pub const LOCK_NAME: &str = "rpak.lock";
 
 /// Limits applied when reading an archive, which may come from anyone.
@@ -59,7 +59,7 @@ pub struct Package {
 }
 
 impl Package {
-    /// Builds a package from the contents of `rune.toml` and `rune.lock`, the project's
+    /// Builds a package from the contents of the manifest and lockfile, the project's
     /// resolved mods by their aliases, and its assets by path inside the assets directory.
     pub fn new(
         manifest_toml: String,
@@ -110,12 +110,13 @@ impl Package {
         Ok(self)
     }
 
-    /// Builds a package from the project directory `dir`: its `rune.toml`, `rune.lock`,
+    /// Builds a package from the project directory `dir`: its manifest and lockfile, called as `names` says,
     /// configs and assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
-    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of `rune.toml` may only
+    /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of the manifest may only
     /// have what the format does.
     pub fn from_project_dir(
         dir: impl AsRef<Path>,
+        names: ProjectFiles<'_>,
         mods: impl IntoIterator<Item = (String, rmod::Package)>,
     ) -> Result<(Self, Vec<Excluded>), Error> {
         let dir = dir.as_ref();
@@ -123,9 +124,9 @@ impl Package {
             let path = dir.join(name);
             std::fs::read_to_string(&path).map_err(|source| Error::Io { path, source })
         };
-        let manifest_toml = read(MANIFEST_FILE_NAME)?;
-        rune_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
-        let lock_toml = match read(LOCK_FILE_NAME) {
+        let manifest_toml = read(names.manifest)?;
+        rpak_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
+        let lock_toml = match read(names.lock) {
             Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
             lock => Some(lock?),
         };
@@ -232,9 +233,9 @@ impl Package {
     }
 
     /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
-    /// out as in an archive, but with the manifest and lockfile named `rune.toml` and `rune.lock`: a
+    /// out as in an archive, but with the manifest and lockfile named as `names` says: a
     /// project directory with its mods in [`MODS_DIR`]. An [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
-    pub fn unpack(&self, dir: impl AsRef<Path>) -> Result<(), Error> {
+    pub fn unpack(&self, dir: impl AsRef<Path>, names: ProjectFiles<'_>) -> Result<(), Error> {
         let dir = dir.as_ref();
         let error = |path: &Path, source| Error::Io {
             path: path.to_owned(),
@@ -246,8 +247,8 @@ impl Package {
         std::fs::create_dir(dir).map_err(|e| error(dir, e))?;
         for (path, data) in self.files() {
             let path = dir.join(match path.as_str() {
-                MANIFEST_NAME => MANIFEST_FILE_NAME,
-                LOCK_NAME => LOCK_FILE_NAME,
+                MANIFEST_NAME => names.manifest,
+                LOCK_NAME => names.lock,
                 path => path,
             });
             let parent = path.parent().expect("it is inside `dir`");
