@@ -29,7 +29,8 @@ use std::path::{Component, Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchMod {
-    /// The mod's name, as declared in `rune.toml` (see [`is_valid_mod_id`]).
+    /// What the runtime calls the mod (see [`is_valid_mod_id`]): its key in `rune.toml`, or one that the
+    /// front made up for a mod that only others depend on. No two are the same.
     pub id: String,
     /// The mod's own name, which it knows its config by. There if `config` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]

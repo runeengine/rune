@@ -34,6 +34,7 @@ image_formats = ["bevy_rune/image_formats"]
 # The `minimal_run` example resolves its project's mods, as a front does. By path alone, without
 # the version `workspace = true` would bring: it is then dropped when this crate is packaged, so
 # that a runtime release does not wait for a release of scribe.
+rune_manifest = { package = "runeengine_manifest", path = "../rune_manifest" }
 scribe = { package = "runeengine_scribe", path = "../scribe" }
 
 [lints]

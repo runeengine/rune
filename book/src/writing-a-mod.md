@@ -61,6 +61,18 @@ version = { from = "Cargo.toml" }
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
 `[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.
 
+## Using other mods
+
+A mod that needs others names them in `rmod.toml`, with the versions that will do:
+
+```toml
+[dependencies]
+pathfinding = "@bob/pathfinding@1.2"
+```
+
+A project with your mod then has them too. It has only one version of each, for all mods that need it, so
+allow as many versions as work.
+
 ## Taking a config
 
 What a project may choose, such as a text or a speed, does not have to be in the code. Describe it in

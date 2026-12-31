@@ -86,6 +86,8 @@ outside the file. Each value is a string that says which mod it is, and which
 
 The requirement must not be left out. The same mod must not be named twice.
 
+A project that has this mod has those too, [without naming them](rpak.md#what-mods-depend-on).
+
 ### Paths
 
 `entry` and `schema` are paths of files, relative to the directory of `rmod.toml`. Each

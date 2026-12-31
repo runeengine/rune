@@ -1,6 +1,6 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented are steps 1 to 5 of [the steps](#steps): mods have schemas, the
+Status: draft design. Implemented are steps 1 to 6 of [the steps](#steps): mods have schemas, the
 configs of projects are checked by them, and mods get them and can use the assets they name. Decided are that a mod takes
 one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
 only, that a mod passes values on to the mods it depends on without the project seeing those, and
@@ -312,9 +312,37 @@ Those in its `[mods]`. A project may use the pathfinding itself, besides having 
 on it. It then names it in `[mods]` and writes `config/pathfinding.toml` as for any other mod, but has
 no more say than `enemies`: [what that passes](#one-writer-for-each-item) cannot be changed.
 
-**This needs scribe to pick the dependencies of mods by itself.** Today a project has to declare every
-one of them in `[mods]`, so all are in sight, and one it uses looks the same as one that is only there
-for another mod. The rules here hold until then, but hide nothing.
+Scribe [picks the others by itself](#picking-them), so that a project need not know of them. Until configs of
+dependencies are implemented, one that requires something in its config has to be named in `[mods]`,
+where the project can write it. The error says so.
+
+### Picking them
+
+A project has one version of each mod, whoever depends on it. Two would each have their own systems and
+components of the same names, and which one a third mod works with would be chance.
+
+- **Scribe searches for versions that fit together.** It starts with the newest of each, and tries older ones
+  where a requirement is not met. What `rune.lock` pins comes first, so that adding a mod changes no other
+  unless it has to.
+- **It says which requirements do not agree**, and of which mods, if there are none. The project can then
+  name the mod in `[mods]`, use other versions, or do without one of them.
+- **An answer is found if there is one**, as for Cargo. Taking the newest and giving up if it does not fit
+  would be simpler, but would fail for projects that can run. The search is cut off when it takes too long,
+  since registries have what anyone published.
+- **It is a crate without I/O**, `scribe_resolver`, which can be tested against trying everything. PubGrub, which
+  Cargo is moving to and `uv` uses, explains failures better, but its crate is under a license that ours are not to
+  depend on.
+
+**A mod that the project does not name has no alias.** Its own name stands in for it everywhere:
+
+| | |
+|---|---|
+| `rune.lock` | Its own name, as for all mods |
+| In an rpak | `deps/<name>/`, such as `deps/@bob/pathfinding/`. Apart from `mods/`, where a mod with a bare name could have the alias of another |
+| `id` in the list of mods | One made of it, such as `bob-pathfinding`. Runtimes only take lowercase letters, digits, `_` and `-` there, and only show it in messages. If a project uses that as an alias, a number is added |
+
+Making up aliases for them was the other way. They would be written nowhere, change when a project takes
+that alias itself, and have to be known to whoever reads an rpak.
 
 ### One writer for each item
 
@@ -668,8 +696,7 @@ Each is of use without the next.
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
 4. **Pass** (done): the list of mods, the entities, and `hello_web` with its text and speed in a config.
 5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
-6. **Dependencies of mods**, picked by scribe without being in `[mods]`. This is a change of its own,
-   which has to settle what names such a mod in rpaks and in the list of mods, as it has no alias.
+6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
 7. **Configs of dependencies**: dependencies as tables, with `config` and `bind`, and one writer for
    each item.
 8. **For people**: completion, a file to start from, schemas from Rust structs, and the config on the

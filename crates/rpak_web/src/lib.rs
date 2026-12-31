@@ -19,7 +19,8 @@ export interface Project {
   title: string;
   files: { path: string; data: Uint8Array }[];
   /**
-   * In the order they are loaded. `name` is what the project calls the mod. `component` is still
+   * In the order they are loaded. `name` is what the runtime calls the mod: its alias, if the project
+   * has one for it. `component` is still
    * to be compiled, and not in `files`. `config` is there if the mod takes one.
    */
   mods: { name: string; hash: string; component: Uint8Array; config?: Config }[];
@@ -61,20 +62,26 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     }
 
     let mods = Array::new();
-    for (alias, module) in package.mods() {
+    let names = package.mods();
+    let names = names.map(|(alias, module)| (alias, module.manifest().module.name.as_str()));
+    for (id, (alias, module)) in rune_manifest::mod_ids(names)
+        .into_iter()
+        .zip(package.mods())
+    {
         let compat = rune_versions(&module.manifest().compat);
-        let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
-        check(&format!("mod `{alias}`"), compat, version.as_ref())?;
+        let compat = compat.map_err(|e| JsError::new(&format!("mod `{id}` {e}")))?;
+        check(&format!("mod `{id}`"), compat, version.as_ref())?;
         let mut fields = vec![
-            ("name", alias.into()),
+            ("name", (&id).into()),
             ("hash", module.content_hash().to_string().into()),
             ("component", Uint8Array::from(module.entry()).into()),
         ];
         if module.manifest().config.is_some() {
             // Whoever packed it checked it by the schema.
-            let config = package.configs().get(alias).map_or("", String::as_str);
+            let config = alias.and_then(|alias| package.configs().get(alias));
+            let config = config.map_or("", String::as_str);
             let json = config_to_json(config)
-                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(alias))))?;
+                .map_err(|e| JsError::new(&format!("{}: {e}", config_path(&id))))?;
             let config = object(&[
                 ("mod", (&module.manifest().module.name).into()),
                 ("json", json.to_string().into()),

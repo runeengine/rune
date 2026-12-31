@@ -7,8 +7,9 @@ use crate::mods::Build;
 use crate::mods::ProjectMods;
 use crate::size;
 use rmod::Compat;
-use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
+use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, DEPENDENCIES_DIR, Excluded, Limits, MODS_DIR, Package};
 use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, rune_versions};
+use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -45,13 +46,8 @@ pub fn pack(
     let project_dir = std::path::absolute(project_dir)
         .map_err(|e| format!("invalid path {}: {e}", project_dir.display()))?;
     let offline = offline || crate::pick::offline_from_env();
-    let mods = crate::mods::resolve(&project_dir, offline, build, Purpose::Pack)?
-        .list
-        .mods
-        .into_iter()
-        .map(|module| Ok((module.id, rmod::Package::from_mod_dir(module.dir)?)))
-        .collect::<Result<Vec<_>, rmod::Error>>()
-        .map_err(|e| e.to_string())?;
+    let mods = crate::mods::resolve(&project_dir, offline, build, Purpose::Pack)?.list;
+    let mods = packages(&project_dir, mods)?;
     let (package, excluded) =
         Package::from_project_dir(&project_dir, PROJECT_FILES, mods).map_err(|e| e.to_string())?;
     let archive = package.to_archive();
@@ -89,6 +85,25 @@ pub fn pack(
         size: archive.len() as u64,
         excluded,
     })
+}
+
+/// The mods in `list`, of the project in `project_dir`, as [`Package::new`] takes them.
+fn packages(
+    project_dir: &Path,
+    list: ModList,
+) -> Result<Vec<(Option<String>, rmod::Package)>, String> {
+    let declared = rune_manifest::read_manifest(project_dir)
+        .map_err(|e| e.to_string())?
+        .mods;
+    let mods = list.mods.into_iter().map(|module| {
+        let package = rmod::Package::from_mod_dir(module.dir).map_err(|e| e.to_string())?;
+        // The ids of the others differ from all aliases.
+        Ok((
+            Some(module.id).filter(|id| declared.contains_key(id)),
+            package,
+        ))
+    });
+    mods.collect()
 }
 
 /// The file name of an rpak: `my_game-0.1.0.rpak`, or `alice-my_game-0.1.0.rpak` for a project in a
@@ -167,10 +182,10 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
             Some(locked) => printable(&locked.source.to_string()),
             None => "not locked".to_owned(),
         };
-        let called = if alias == name {
-            name.clone()
-        } else {
-            format!("{alias}: {name}")
+        let called = match alias {
+            Some(alias) if alias != name => format!("{alias}: {name}"),
+            Some(_) => name.clone(),
+            None => format!("{name} (needed by another mod)"),
         };
         lines.push(format!(
             "  {called} {}  {}  {source}  rune: {}",
@@ -232,25 +247,39 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
 pub fn mods(dir: &Path, purpose: Purpose) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
-    let mods = manifest
-        .mods
-        .keys()
-        .map(|alias| {
-            let dir = dir.join(MODS_DIR).join(alias);
-            let package = rmod::Package::from_mod_dir(&dir).map_err(|e| e.to_string())?;
-            let manifest = package.manifest();
-            Ok(ResolvedMod {
-                alias: alias.clone(),
-                name: manifest.module.name.clone(),
-                version: manifest.module.version.clone(),
-                origin: ModOrigin::Path,
-                entry: dir.join(&manifest.module.entry),
-                config_schema: manifest.config.as_ref().map(|c| dir.join(&c.schema)),
-                dir,
-                locked: None,
-                compat: manifest.compat.clone(),
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let mut mods = Vec::new();
+    let mut left = Vec::new();
+    for alias in manifest.mods.keys() {
+        let (module, dependencies) = bundled(Some(alias), dir.join(MODS_DIR).join(alias))?;
+        mods.push(module);
+        left.extend(dependencies);
+    }
+    // All mods that these depend on, which were there when the rpak was unpacked.
+    while let Some(name) = left.pop() {
+        if !mods.iter().any(|module| module.name == name) {
+            let (module, dependencies) = bundled(None, dir.join(DEPENDENCIES_DIR).join(name))?;
+            mods.push(module);
+            left.extend(dependencies);
+        }
+    }
+    mods[manifest.mods.len()..].sort_by(|a, b| a.name.cmp(&b.name));
     crate::mods::list(dir, requirement, mods, purpose)
+}
+
+/// The mod in `dir` of an unpacked rpak, and the names of those it depends on.
+fn bundled(alias: Option<&str>, dir: PathBuf) -> Result<(ResolvedMod, Vec<String>), String> {
+    let package = rmod::Package::from_mod_dir(&dir).map_err(|e| e.to_string())?;
+    let manifest = package.manifest();
+    let module = ResolvedMod {
+        alias: alias.map(str::to_owned),
+        name: manifest.module.name.clone(),
+        version: manifest.module.version.clone(),
+        origin: ModOrigin::Path,
+        entry: dir.join(&manifest.module.entry),
+        config_schema: manifest.config.as_ref().map(|c| dir.join(&c.schema)),
+        dir,
+        locked: None,
+        compat: manifest.compat.clone(),
+    };
+    Ok((module, manifest.dependencies.keys().cloned().collect()))
 }

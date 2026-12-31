@@ -36,7 +36,8 @@ touches the network, so the runtime can use it.
 
 ## Installing and `rune.lock`
 
-`install` makes sure the store holds every mod `rune.toml` declares by version, then writes
+`install` makes sure the store holds every mod `rune.toml` declares by version, and
+[all that mods depend on](#what-mods-depend-on), then writes
 `rune.lock` (see [`rpak_manifest`](https://github.com/runeengine/rune/tree/main/crates/rpak_manifest)), which pins each one by version, source
 and content hash. For each mod:
 
@@ -67,6 +68,17 @@ afterwards, with every other mod: it fails, naming the mods that do not fit
 (`incompatible_mods`), after writing `rune.lock`. Resolving without `rune.lock` (as the
 runtime does) prefers a stored version that works with the project too, and falls back to
 the newest matching one.
+
+### What mods depend on
+
+Mods that others depend on need not be in `rune.toml`. A project has one version of each mod, which has
+to match what the project and all its mods require. scribe searches for versions that fit together: the
+order above says which it tries first, and it tries others where a requirement is not met. So a locked
+version changes only if it has to. If none fit together, it says which requirements do not agree, and of
+which mods. Those that nothing needs any more are left out of `rune.lock`.
+
+A mod given by `path` is the one that others depend on by its name, whatever its version.
+A mod whose archive has other dependencies than the registry's index says is refused.
 
 Commit `rune.lock` with the project, so that every machine gets the same mods. To move to a
 newer version, change the requirement in `rune.toml` (or remove the mod from `rune.lock`).
@@ -128,7 +140,7 @@ its admin. Its members publish and yank its mods, and its admins also add and re
 
 - Reads `rune.toml` through [`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest) and `rmod.toml` through
   [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod).
-- Picks mod versions with [`scribe_resolver`](https://github.com/runeengine/rune/tree/main/crates/scribe_resolver) (not used yet).
+- Picks mod versions with [`scribe_resolver`](https://github.com/runeengine/rune/tree/main/crates/scribe_resolver).
 - Fetches mods from the rmod registry with [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/rmod_client).
 - Defines the command line shared by the standalone `scribe` binary
   ([`scribe_cli`](https://github.com/runeengine/rune/tree/main/crates/scribe_cli)) and `rune scribe` (behind the `cli` feature).
@@ -139,5 +151,4 @@ its admin. Its members publish and yank its mods, and its admins also add and re
   resolution, downloading missing mods from a registry (`install --registry`, or
   `RUNE_REGISTRY`), `rune.lock`, and every command above.
 - Not yet: `update` (moving locked mods to newer versions), `--locked` (failing instead of
-  changing `rune.lock`), version selection across mods' own dependencies (they must be
-  declared by the project), `add`.
+  changing `rune.lock`), `add`.

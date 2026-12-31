@@ -43,6 +43,11 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   runtime, which no release has yet.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
+- Mods that other mods depend on need not be in `rune.toml`: `rune run`, `rune pack` and
+  `rune scribe install` pick versions of all that fit together, and say which requirements do not agree if there
+  are none. In an rpak they are in `deps/`. Earlier versions of `rune` cannot read such an rpak, nor run such a
+  project.
+
 ### Changed
 
 - `entry` in `rmod.toml` cannot have `\`, `:`, or parts that are `.` or empty, so that it is the same path

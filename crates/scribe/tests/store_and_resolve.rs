@@ -323,7 +323,7 @@ fn projects_give_mods_aliases() {
     let resolved: Vec<_> = resolve_project(&project, &store)
         .unwrap()
         .into_iter()
-        .map(|m| format!("{} {} {}", m.alias, m.name, m.version))
+        .map(|m| format!("{} {} {}", m.alias.unwrap(), m.name, m.version))
         .collect();
     assert_eq!(
         resolved,
@@ -334,13 +334,52 @@ fn projects_give_mods_aliases() {
         ]
     );
 
-    // The mod a dependency is on, not one with the same alias.
+    // The mod a dependency is on, not one with the same alias. It need not be in `rune.toml`.
     write_project(
         &project,
         "world = \"@bob/physics@1\"\nmy_mod = { path = \"mods/mine\" }\n",
     );
+    let resolved: Vec<_> = resolve_project(&project, &store)
+        .unwrap()
+        .into_iter()
+        .map(|m| format!("{:?} {} {}", m.alias, m.name, m.version))
+        .collect();
+    assert_eq!(
+        resolved,
+        [
+            "Some(\"my_mod\") @carol/mine 0.1.0",
+            "Some(\"world\") @bob/physics 1.5.0",
+            "None @alice/physics 1.2.0",
+        ]
+    );
+}
+
+#[test]
+fn a_mod_of_the_project_is_the_one_that_others_depend_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModStore::new(tmp.path().join("store"));
+    let src = write_mod(&tmp.path().join("a"), "ui", "1.5.0", "");
+    store.add(src, false).unwrap();
+    let project = tmp.path().join("game");
+    write_mod(&project.join("mods/ui"), "ui", "1.0.0", "");
+    let menu = project.join("mods/menu");
+    let mods = "my_ui = { path = \"mods/ui\" }\nmenu = { path = \"mods/menu\" }\n";
+    write_project(&project, mods);
+
+    write_mod(&menu, "menu", "0.1.0", "ui = \"1\"\n");
+    let resolved = resolve_project(&project, &store).unwrap();
+    let origins: Vec<_> = resolved.iter().map(|m| (&*m.name, m.origin)).collect();
+    assert_eq!(
+        origins,
+        [("menu", ModOrigin::Path), ("ui", ModOrigin::Path)]
+    );
+
+    write_mod(&menu, "menu", "0.1.0", "ui = \"1.5\"\n");
     let error = resolve_project(&project, &store).unwrap_err();
-    assert_eq!(unresolved_names(error), ["@alice/physics"]);
+    let text = error.to_string();
+    assert!(text.contains("1.0.0 in the project"), "{text}");
+    assert!(text.contains("`^1.5` by `menu` 0.1.0"), "{text}");
+    assert_eq!(unresolved_names(error), ["my_ui"]);
 }
 
 #[test]

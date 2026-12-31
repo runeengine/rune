@@ -30,6 +30,7 @@ rune = { package = "runeengine", version = "0.0.3", path = "crates/rune" }
 rune_manifest = { package = "runeengine_manifest", version = "0.1.0", path = "crates/rune_manifest" }
 rune_toolchain = { package = "runeengine_toolchain", version = "0.1.1", path = "crates/rune_toolchain" }
 scribe = { package = "runeengine_scribe", version = "0.2.0", path = "crates/scribe" }
+scribe_resolver = { package = "runeengine_scribe_resolver", version = "0.1.0", path = "crates/scribe_resolver" }
 wasvy_jco = { path = "crates/wasvy_jco" }
 
 # Engine

@@ -7,7 +7,7 @@ use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
 use rpak_manifest::{Lockfile, Manifest, ProjectFiles};
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
@@ -20,6 +20,9 @@ pub const MODS_DIR: &str = "mods";
 
 /// Directory of an archive that holds the project's assets, as in a project directory.
 pub const ASSETS_DIR: &str = "assets";
+
+/// Directory of an archive that holds the mods that only other mods depend on, each in one named as the mod is.
+pub const DEPENDENCIES_DIR: &str = "deps";
 
 /// The project's manifest in an archive, under a name that is the same whatever
 /// runtime the rpak is for.
@@ -52,6 +55,8 @@ pub struct Package {
     lock_toml: Option<String>,
     /// The bundled mods, by their aliases: exactly those the manifest declares.
     mods: BTreeMap<String, rmod::Package>,
+    /// The bundled mods that are not declared, by their own names: exactly those that others depend on.
+    dependencies: BTreeMap<String, rmod::Package>,
     /// The configs of mods, in TOML, by the aliases of the mods.
     configs: BTreeMap<String, String>,
     /// The assets, by path inside [`ASSETS_DIR`].
@@ -60,11 +65,12 @@ pub struct Package {
 
 impl Package {
     /// Builds a package from the contents of the manifest and lockfile, the project's
-    /// resolved mods by their aliases, and its assets by path inside the assets directory.
+    /// resolved mods, and its assets by path inside the assets directory. Mods come with their aliases,
+    /// or with `None` if the manifest does not declare them, but another mod depends on them.
     pub fn new(
         manifest_toml: String,
         lock_toml: Option<String>,
-        mods: impl IntoIterator<Item = (String, rmod::Package)>,
+        mods: impl IntoIterator<Item = (Option<String>, rmod::Package)>,
         assets: BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, Error> {
         let manifest: Manifest = manifest_toml.parse().map_err(Error::Manifest)?;
@@ -74,12 +80,17 @@ impl Package {
             .transpose()
             .map_err(Error::Lockfile)?;
         let mut by_alias = BTreeMap::new();
+        let mut dependencies = BTreeMap::new();
         for (alias, module) in mods {
-            if by_alias.insert(alias.clone(), module).is_some() {
-                return Err(Error::Mods(format!("mod `{alias}` is bundled twice")));
+            let (key, mods) = match alias {
+                Some(alias) => (alias, &mut by_alias),
+                None => (module.manifest().module.name.clone(), &mut dependencies),
+            };
+            if mods.insert(key.clone(), module).is_some() {
+                return Err(Error::Mods(format!("mod `{key}` is bundled twice")));
             }
         }
-        check_mods(&manifest, lock.as_ref(), &by_alias)?;
+        check_mods(&manifest, lock.as_ref(), &by_alias, &dependencies)?;
         check_assets(&assets)?;
         Ok(Self {
             manifest,
@@ -87,6 +98,7 @@ impl Package {
             lock,
             lock_toml,
             mods: by_alias,
+            dependencies,
             configs: BTreeMap::new(),
             assets,
         })
@@ -105,13 +117,13 @@ impl Package {
     }
 
     /// Builds a package from the project directory `dir`: its manifest and lockfile, called as `names` says,
-    /// configs and assets, and `mods`, its resolved mods by their aliases. Also returns the assets that are
+    /// configs and assets, and `mods`, its resolved mods as in [`new`](Self::new). Also returns the assets that are
     /// left out (see [`IGNORE_FILE_NAME`]), sorted by path. The top level of the manifest may only
     /// have what the format does.
     pub fn from_project_dir(
         dir: impl AsRef<Path>,
         names: ProjectFiles<'_>,
-        mods: impl IntoIterator<Item = (String, rmod::Package)>,
+        mods: impl IntoIterator<Item = (Option<String>, rmod::Package)>,
     ) -> Result<(Self, Vec<Excluded>), Error> {
         let dir = dir.as_ref();
         let read = |name| {
@@ -147,7 +159,7 @@ impl Package {
 
         let mut assets = BTreeMap::new();
         let mut configs = BTreeMap::new();
-        let mut mod_files: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+        let mut mod_files: BTreeMap<_, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
         for (path, data) in files {
             match path.split_once('/') {
                 Some((ASSETS_DIR, inner)) => {
@@ -160,23 +172,34 @@ impl Package {
                 Some((MODS_DIR, inner)) if inner.contains('/') => {
                     let (name, inner) = inner.split_once('/').expect("it holds a `/`");
                     mod_files
-                        .entry(name.to_owned())
+                        .entry((true, name.to_owned()))
+                        .or_default()
+                        .insert(inner.to_owned(), data);
+                }
+                Some((DEPENDENCIES_DIR, inner)) if split_name(inner).is_some() => {
+                    let (name, inner) = split_name(inner).expect("it was just checked");
+                    mod_files
+                        .entry((false, name.to_owned()))
                         .or_default()
                         .insert(inner.to_owned(), data);
                 }
                 _ => return Err(Error::InvalidArchive(format!("unexpected file `{path}`"))),
             }
         }
-        let mods = mod_files
-            .into_iter()
-            .map(|(alias, files)| match rmod::Package::from_files(files) {
-                Ok(module) => Ok((alias, module)),
-                Err(source) => Err(Error::Mod {
-                    name: alias,
-                    source,
-                }),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut mods = Vec::new();
+        for ((is_declared, name), files) in mod_files {
+            let module = rmod::Package::from_files(files).map_err(|source| Error::Mod {
+                name: name.clone(),
+                source,
+            })?;
+            let own_name = &module.manifest().module.name;
+            if !is_declared && *own_name != name {
+                return Err(Error::Mods(format!(
+                    "`{DEPENDENCIES_DIR}/{name}` holds the mod `{own_name}`"
+                )));
+            }
+            mods.push((is_declared.then_some(name), module));
+        }
         Self::new(manifest_toml, lock_toml, mods, assets)?.with_configs(configs)
     }
 
@@ -212,9 +235,10 @@ impl Package {
         if let Some(lock) = &self.lock_toml {
             files.insert(LOCK_NAME.to_owned(), lock.as_bytes());
         }
-        for (name, module) in &self.mods {
+        for (alias, module) in self.mods() {
+            let dir = mod_dir(alias, module);
             for (path, data) in module.files() {
-                files.insert(format!("{MODS_DIR}/{name}/{path}"), data);
+                files.insert(format!("{dir}/{path}"), data);
             }
         }
         for (alias, config) in &self.configs {
@@ -228,7 +252,7 @@ impl Package {
 
     /// Writes the files of the package to `dir`, which is created and must not exist yet, laid
     /// out as in an archive, but with the manifest and lockfile named as `names` says: a
-    /// project directory with its mods in [`MODS_DIR`]. An [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
+    /// project directory with its mods in [`MODS_DIR`] and [`DEPENDENCIES_DIR`]. An [`IGNORE_FILE_NAME`] is added, so that packing it again leaves out nothing.
     pub fn unpack(&self, dir: impl AsRef<Path>, names: ProjectFiles<'_>) -> Result<(), Error> {
         let dir = dir.as_ref();
         let error = |path: &Path, source| Error::Io {
@@ -270,11 +294,12 @@ impl Package {
         self.lock.as_ref()
     }
 
-    /// The bundled mods and their aliases, in the order they are loaded.
-    pub fn mods(&self) -> impl Iterator<Item = (&str, &rmod::Package)> {
-        self.mods
-            .iter()
-            .map(|(alias, module)| (alias.as_str(), module))
+    /// The bundled mods and their aliases, in the order they are loaded: first those that the manifest
+    /// declares, then those that only others depend on, which have none.
+    pub fn mods(&self) -> impl Iterator<Item = (Option<&str>, &rmod::Package)> {
+        let declared = self.mods.iter();
+        let declared = declared.map(|(alias, module)| (Some(alias.as_str()), module));
+        declared.chain(self.dependencies.values().map(|module| (None, module)))
     }
 
     /// The configs the project gives its mods, in TOML, by the aliases of the mods.
@@ -282,12 +307,27 @@ impl Package {
         &self.configs
     }
 
-    /// Path in the archive of the entry component of `module`, which a package has under `alias`.
-    pub fn entry_path(alias: &str, module: &rmod::Package) -> String {
+    /// Path in the archive of the entry component of `module`, which a package has under `alias`, if it has one.
+    pub fn entry_path(alias: Option<&str>, module: &rmod::Package) -> String {
         let info = &module.manifest().module;
         let entry = info.entry.to_str().expect("TOML is UTF-8");
-        format!("{MODS_DIR}/{alias}/{entry}")
+        format!("{}/{entry}", mod_dir(alias, module))
     }
+}
+
+/// The directory in an archive of `module`, which a package has under `alias`, if it has one.
+fn mod_dir(alias: Option<&str>, module: &rmod::Package) -> String {
+    match alias {
+        Some(alias) => format!("{MODS_DIR}/{alias}"),
+        None => format!("{DEPENDENCIES_DIR}/{}", module.manifest().module.name),
+    }
+}
+
+/// The name of a mod that `path` starts with, which may have a scope, and what comes after it.
+fn split_name(path: &str) -> Option<(&str, &str)> {
+    let mut ends = path.match_indices('/').map(|(at, _)| at);
+    let end = ends.nth(usize::from(path.starts_with('@')))?;
+    Some((&path[..end], &path[end + 1..]))
 }
 
 /// The aliases of `mods`, and whether each takes a config.
@@ -297,12 +337,13 @@ fn takes_config(mods: &BTreeMap<String, rmod::Package>) -> BTreeMap<&str, bool> 
         .collect()
 }
 
-/// Checks that `mods` are exactly those `manifest` declares, at versions that fit it, `lock`
-/// and each other.
+/// Checks that `mods` are exactly those `manifest` declares, and `dependencies` those that others
+/// depend on, at versions that fit it, `lock` and each other.
 fn check_mods(
     manifest: &Manifest,
     lock: Option<&Lockfile>,
     mods: &BTreeMap<String, rmod::Package>,
+    dependencies: &BTreeMap<String, rmod::Package>,
 ) -> Result<(), Error> {
     if let Some(name) = mods.keys().find(|name| !manifest.mods.contains_key(*name)) {
         return Err(Error::Mods(format!(
@@ -310,7 +351,7 @@ fn check_mods(
         )));
     }
     let mut by_name = BTreeMap::new();
-    for (alias, module) in mods {
+    for (alias, module) in mods.iter().chain(dependencies) {
         let name = module.manifest().module.name.as_str();
         if let Some((other, _)) = by_name.insert(name, (alias, module)) {
             return Err(Error::Mods(format!(
@@ -341,24 +382,50 @@ fn check_mods(
             )));
         }
         // `path` mods are not locked: they are the project's own files.
-        let locked = lock
-            .filter(|_| dependency.path().is_none())
-            .and_then(|lock| lock.get(own_name));
-        if locked.is_some_and(|locked| locked.content_hash != module.content_hash()) {
-            return Err(Error::Mods(format!(
-                "mod `{name}` is not the one pinned by the lockfile"
-            )));
+        if dependency.path().is_none() {
+            check_lock(name, module, lock)?;
         }
-        for (needed, requirement) in &module.manifest().dependencies {
-            let satisfied = by_name
-                .get(needed.as_str())
-                .is_some_and(|(_, m)| requirement.matches(&m.manifest().module.version));
-            if !satisfied {
+    }
+    for (name, module) in dependencies {
+        check_lock(name, module, lock)?;
+    }
+
+    // From the declared mods on, all that is needed.
+    let mut needed: BTreeSet<&str> = BTreeSet::new();
+    let mut left: Vec<_> = mods.iter().collect();
+    while let Some((alias, module)) = left.pop() {
+        for (name, requirement) in &module.manifest().dependencies {
+            let bundled = by_name
+                .get(name.as_str())
+                .filter(|(_, m)| requirement.matches(&m.manifest().module.version));
+            let Some(bundled) = bundled else {
                 return Err(Error::Mods(format!(
-                    "mod `{name}` needs `{needed}` `{requirement}`, which is not bundled"
+                    "mod `{alias}` needs `{name}` `{requirement}`, which is not bundled"
                 )));
+            };
+            if dependencies.contains_key(name) && needed.insert(name) {
+                left.push(*bundled);
             }
         }
+    }
+    match dependencies
+        .keys()
+        .find(|name| !needed.contains(name.as_str()))
+    {
+        Some(name) => Err(Error::Mods(format!(
+            "mod `{name}` is bundled, but neither declared in the manifest nor needed by another mod"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Checks that `module`, called `name` in messages, is the one `lock` pins, if it has it.
+fn check_lock(name: &str, module: &rmod::Package, lock: Option<&Lockfile>) -> Result<(), Error> {
+    let locked = lock.and_then(|lock| lock.get(&module.manifest().module.name));
+    if locked.is_some_and(|locked| locked.content_hash != module.content_hash()) {
+        return Err(Error::Mods(format!(
+            "mod `{name}` is not the one pinned by the lockfile"
+        )));
     }
     Ok(())
 }

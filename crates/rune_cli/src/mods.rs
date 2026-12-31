@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 pub struct ProjectMods {
     /// Without the configs, which are only files once [`write_list`] writes them.
     pub list: ModList,
-    /// By the aliases of the mods: one for each mod that takes a config.
+    /// By the ids of the mods: one for each mod that takes a config.
     configs: BTreeMap<String, Config>,
 }
 
@@ -78,6 +78,7 @@ pub fn resolve(
     } else {
         let installed = scribe::install(
             &manifest,
+            project_dir,
             lock.as_ref(),
             &store,
             registry.as_deref(),
@@ -155,16 +156,19 @@ pub fn list(
         }
         .to_string());
     }
+    let names = resolved.iter().map(|m| (m.alias.as_deref(), &*m.name));
+    let ids = rune_manifest::mod_ids(names);
+    let resolved: Vec<_> = ids.into_iter().zip(resolved).collect();
     let configs = crate::config::read(project_dir, &resolved, purpose)?;
     let mods = resolved
         .into_iter()
-        .map(|module| LaunchMod {
+        .map(|(id, module)| LaunchMod {
             entry: module
                 .entry
                 .strip_prefix(&module.dir)
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
-            id: module.alias,
+            id,
             name: None,
             version: module.version,
             dir: module.dir,
@@ -179,7 +183,7 @@ pub fn list(
 /// Name of the mod list in a project's run directory.
 const MOD_LIST_FILE_NAME: &str = "mods.toml";
 
-/// Directory of the configs in a project's run directory, called `<alias>.json`.
+/// Directory of the configs in a project's run directory, called `<id>.json`.
 const CONFIG_DIR: &str = "config";
 
 /// Writes the list of `mods` and their configs, for the project in `project_dir` (absolute), and

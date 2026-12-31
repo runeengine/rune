@@ -43,6 +43,9 @@ requirement, such as `physics = "@alice/physics@1.2"`, to get it from a registry
 registry are in a scope, here `@alice`. What comes before the `=` is an alias, the project's own
 name for the mod.
 
+Mods can need other mods. Those need not be in `rune.toml`: `rune run` finds versions that fit together, and
+puts them in the packed project too. Name one there if you want to configure it or choose its version.
+
 ## Configs of mods
 
 Some mods can be configured. The values go in `config/<alias>.toml`, where the alias is what
@@ -63,7 +66,8 @@ read these files, so put no secrets there.
 
 ## `rune.lock`
 
-`rune run` writes the exact version of every mod from a registry to `rune.lock`. Commit it with
+`rune run` writes the exact version of every mod from a registry, also of those that other mods need, to
+`rune.lock`. Commit it with
 the project, so that every machine gets the same mods.
 
 ## An example

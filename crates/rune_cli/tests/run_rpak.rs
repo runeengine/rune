@@ -62,8 +62,11 @@ impl Setup {
             rmod::Package::new(toml, b"component".to_vec()).unwrap()
         };
         let mods = [
-            ("physics".to_owned(), module("@alice/physics", "1.2.3")),
-            ("ui".to_owned(), module("ui", "0.1.0")),
+            (
+                Some("physics".to_owned()),
+                module("@alice/physics", "1.2.3"),
+            ),
+            (Some("ui".to_owned()), module("ui", "0.1.0")),
         ];
         let assets = BTreeMap::from([("img/a.png".to_owned(), b"png".to_vec())]);
         let package = Package::new(PROJECT.to_owned(), None, mods, assets).unwrap();
@@ -87,6 +90,52 @@ impl Setup {
         fs::read_dir(self.path("home/cache/rpaks"))
             .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
             .unwrap_or_default()
+    }
+}
+
+#[test]
+fn mods_that_only_others_need_are_run_too() {
+    let setup = Setup::new();
+    let module = |name: &str, needs: &str| {
+        let toml = format!(
+            "[mod]\nname = \"{name}\"\nversion = \"1.2.3\"\nentry = \"mod.wasm\"\n\
+             [dependencies]\n{needs}"
+        );
+        rmod::Package::new(toml, b"component".to_vec()).unwrap()
+    };
+    let mods = [
+        (
+            Some("ui".to_owned()),
+            module("ui", "paths = \"@bob/paths@1\"\n"),
+        ),
+        (None, module("@bob/paths", "grid = \"@bob/grid@1\"\n")),
+        (None, module("@bob/grid", "")),
+        (Some("bob-grid".to_owned()), module("@alice/grid", "")),
+    ];
+    let project = PROJECT.replace(
+        "physics = \"@alice/physics@1.2\"",
+        "bob-grid = \"@alice/grid@1\"",
+    );
+    let package = Package::new(project, None, mods, BTreeMap::new()).unwrap();
+    let rpak = setup.path("game.rpak");
+    fs::write(&rpak, package.to_archive()).unwrap();
+    let output = setup.run(&rpak, &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let [dir] = setup.unpacked().try_into().unwrap();
+    // Each has an id that the runtime takes, and no two the same.
+    for (id, path) in [
+        ("bob-grid", "mods/bob-grid"),
+        ("ui", "mods/ui"),
+        ("bob-grid-2", "deps/@bob/grid"),
+        ("bob-paths", "deps/@bob/paths"),
+    ] {
+        let dir = dir.join(path);
+        let listed = format!(
+            "id = \"{id}\"\nversion = \"1.2.3\"\ndir = \"{}\"",
+            dir.display()
+        );
+        assert!(stdout.contains(&listed), "{stdout}");
     }
 }
 
@@ -327,10 +376,15 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
                        [compat]\nrune = \"0.0.3\"\n[mods]\nui = { path = \"ui\" }\n";
         // Hidden, as `.rpakignore` can allow.
         let assets = BTreeMap::from([(".img/a.png".to_owned(), b"png".to_vec())]);
-        let package = Package::new(project.to_owned(), None, [("ui".to_owned(), ui)], assets)
-            .unwrap()
-            .with_configs([("ui".to_owned(), config.to_owned())].into())
-            .unwrap();
+        let package = Package::new(
+            project.to_owned(),
+            None,
+            [(Some("ui".to_owned()), ui)],
+            assets,
+        )
+        .unwrap()
+        .with_configs([("ui".to_owned(), config.to_owned())].into())
+        .unwrap();
         let path = setup.path("game.rpak");
         fs::write(&path, package.to_archive()).unwrap();
         setup.run(&path, &[])

@@ -9048,6 +9048,7 @@ dependencies = [
  "bevy",
  "bevy_rune",
  "log",
+ "runeengine_manifest",
  "runeengine_scribe",
 ]
 
@@ -9292,6 +9293,7 @@ dependencies = [
  "runeengine_rmod",
  "runeengine_rmod_api",
  "runeengine_rmod_client",
+ "runeengine_scribe_resolver",
  "semver",
  "serde",
  "serde_json",
@@ -9316,7 +9318,10 @@ dependencies = [
 
 [[package]]
 name = "runeengine_scribe_resolver"
-version = "0.0.1"
+version = "0.1.0"
+dependencies = [
+ "semver",
+]
 
 [[package]]
 name = "runeengine_toolchain"
