@@ -11,18 +11,11 @@ use semver::{BuildMetadata, Version};
 pub const COMPONENT: &str = "rmod_registry";
 
 /// Migrations of the tables of mods and their versions.
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "mods and versions",
-        sql: include_str!("surreal/0001_mods.surql"),
-    },
-    Migration {
-        version: 2,
-        name: "config schemas",
-        sql: include_str!("surreal/0002_config_schemas.surql"),
-    },
-];
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "mods and versions",
+    sql: include_str!("surreal/0001_mods.surql"),
+}];
 
 /// Applies `registry_core`'s migrations, then this registry's.
 pub async fn migrate(db: &Database) -> Result<(), StoreError> {

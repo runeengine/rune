@@ -106,7 +106,7 @@ pub trait PackageStore: Send + Sync {
         config_schema: Option<String>,
     ) -> impl Future<Output = Result<(), PublishError>> + Send;
 
-    /// The config schema of `name` at `version`, if it is known. Apart from the record, as it can be large
+    /// The config schema of `name` at `version`, if it takes a config. Apart from the record, as it can be large
     /// and few need it.
     fn config_schema(
         &self,

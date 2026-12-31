@@ -23,6 +23,7 @@ use rmod::{Inside, OutlineItem};
 use rmod_api::paths;
 use semver::Version;
 use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 /// Page the header's search box sends its words to.
@@ -293,12 +294,11 @@ where
 
     let module = &shown.manifest.module;
     let shown_version = shown.version();
-    let config_schema = match &shown.manifest.config {
-        Some(_) => {
-            registry
-                .packages
-                .config_schema(&name, shown_version)
-                .await?
+    let config_schema = registry.packages.config_schema(&name, shown_version);
+    let config_schema: Option<Value> = match config_schema.await? {
+        // It was checked when it was published.
+        Some(schema) => {
+            Some(serde_json::from_str(&schema).map_err(|e| StoreError::Backend(e.into()))?)
         }
         None => None,
     };
@@ -336,9 +336,9 @@ where
             tr { th { "Archive" } td { a href=(paths::download(&name, shown_version)) { "Download" } } }
         }
 
-        @if let Some(config) = &shown.manifest.config {
+        @if let Some(schema) = &config_schema {
             h2 { "Config" }
-            (config_section(alias, &config.schema.to_string_lossy(), config_schema.as_deref()))
+            (config_section(alias, schema))
         }
 
         h2 { "Dependencies" }
@@ -385,16 +385,9 @@ where
     Ok(page(&registry.web, login.as_deref(), &title, content).into_response())
 }
 
-/// What a project can write in the config of a mod, by its `schema`, which is `file` in the archive.
-fn config_section(alias: &str, file: &str, schema: Option<&str>) -> Html {
-    // It was checked when it was published.
-    let schema = schema.and_then(|schema| serde_json::from_str(schema).ok());
-    let Some(schema) = schema else {
-        return html! {
-            p { "This version takes a config, which " code { (file) } " in its archive describes." }
-        };
-    };
-    let outline = rmod::outline(&schema, rune_manifest::CONFIG_KEYWORDS);
+/// What a project can write in the config of a mod, by its `schema`.
+fn config_section(alias: &str, schema: &Value) -> Html {
+    let outline = rmod::outline(schema, rune_manifest::CONFIG_KEYWORDS);
     let mut rows = Vec::new();
     config_rows(&mut rows, &outline.items, "");
     html! {
@@ -426,7 +419,7 @@ fn config_section(alias: &str, file: &str, schema: Option<&str>) -> Html {
             }
         }
         @if outline.is_cut {
-            p.muted { "There is more, which " code { (file) } " in the archive describes." }
+            p.muted { "There is more, which the schema in the archive describes." }
         }
     }
 }

@@ -311,7 +311,6 @@ async fn a_mod_shows_its_config() {
         },
         "required": ["image"]
     }"##;
-    publish(&registry, "@alice/old", "1.0.0", config).await;
     publish_with_schema(&registry, "@alice/ui", "1.0.0", config, Some(schema)).await;
     publish(&registry, "@alice/ui", "1.1.0", "").await;
 
@@ -325,12 +324,6 @@ async fn a_mod_shows_its_config() {
     ] {
         assert!(html.contains(part), "{part}: {html}");
     }
-    // One that takes none, and one whose schema the registry did not keep yet.
     let (_, html) = get(&app, "/mods/@alice/ui").await;
     assert!(!html.contains("<h2>Config</h2>"), "{html}");
-    let (_, html) = get(&app, "/mods/@alice/old").await;
-    assert!(
-        html.contains("<code>config.schema.json</code> in its archive"),
-        "{html}"
-    );
 }
