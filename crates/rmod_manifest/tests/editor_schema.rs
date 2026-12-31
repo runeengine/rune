@@ -1,10 +1,10 @@
-//! The JSON Schema of `rmod.toml` for text editors, which the book publishes, against what reads the file. It must
+//! The JSON Schema of `rmod.toml` for text editors, in `spec`, against what reads the file. It must
 //! never refuse what that takes.
 
 use rmod_manifest::Manifest;
 use serde_json::Value;
 
-const SCHEMA: &str = include_str!("../../../book/src/schemas/rmod.schema.json");
+const SCHEMA: &str = include_str!("../../../spec/rmod.schema.json");
 const MOD: &str = "[mod]\nname = \"a\"\nversion = \"1.0.0\"\nentry = \"a.wasm\"\n";
 
 fn fits(manifest: &str) -> bool {

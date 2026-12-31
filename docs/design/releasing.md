@@ -669,7 +669,7 @@ The workflows rely on settings made by hand, once:
 
 Fronts ask `https://dist.runeengine.org` for everything (see [Locations are not trusted, hashes
 are](toolchains.md#locations-are-not-trusted-hashes-are)). It holds no files: Cloudflare answers
-with a redirect, set by four Redirect Rules (302, without the query string):
+with a redirect, set by five Redirect Rules (302, without the query string):
 
 | Request URL (wildcard pattern) | Target URL |
 |---|---|
@@ -677,6 +677,7 @@ with a redirect, set by four Redirect Rules (302, without the query string):
 | `http*://dist.runeengine.org/runtime/*/*` | `https://github.com/runeengine/rune/releases/download/v${2}/${3}` |
 | `https://dist.runeengine.org/install.sh` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.sh` |
 | `https://dist.runeengine.org/install.ps1` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.ps1` |
+| `https://dist.runeengine.org/schemas/rmod.schema.json` | `https://raw.githubusercontent.com/runeengine/rune/main/spec/rmod.schema.json` |
 
 - **DNS**: `dist` is an `AAAA` record to `100::`, an address that discards what it is sent, and
   is proxied, so that Cloudflare answers for it. Nothing ever connects to the address.
@@ -695,6 +696,9 @@ with a redirect, set by four Redirect Rules (302, without the query string):
   [`cli-redirects.yml`](../../.github/workflows/cli-redirects.yml), which finds them by their
   `ref`, `dist_install_sh` and `dist_install_ps1`. It then checks that both addresses give the
   new installers. Prereleases, and versions older than the current one, change nothing.
+- **The schema of `rmod.toml`** is for [text editors](mod-config.md#editing-rmodtoml). Its address is in the
+  `rmod.toml` of mods, also of published ones, so it has to stay. It leads to the file on `main`, so changing that
+  takes no release.
 - **Not trusted, for runtimes**: a wrong rule can stop downloads, but not change what is
   installed, which is checked against the signed index.
 - **Trusted, for the installers**: nothing checks the script that is run, so whoever can change
@@ -713,9 +717,6 @@ On `main` it also pushes the built site to `runeengine/docs`, as a single commit
 the last one, so built files do not pile up. The key that can push there is only given to the
 job that does, which runs no other tool. Only the book of `main` is published, not one per
 version.
-
-mdBook copies files that are not chapters as they are. So the site also serves the JSON Schema of `rmod.toml` for
-text editors, `book/src/schemas/rmod.schema.json`, whose address is in the `rmod.toml` of mods and has to stay.
 
 ## Reproducing a build
 
