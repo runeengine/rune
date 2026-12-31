@@ -62,7 +62,8 @@ never replaced, so scribe and the registry only publish a mod if its schema
 - has no keyword of older drafts (`definitions`, `dependencies`), and none that starts with
   `x-rune-`. Those are reserved.
 
-`Package::check_config_schema` checks this, with the feature `config`. Reading a package does not, so
+`Package::check_config_schema` checks this, with the feature `config`, which also has `ConfigSchema` to
+check configs by a schema. Reading a package does not, so
 that runtimes need no JSON Schema.
 
 ```rust
@@ -82,5 +83,5 @@ package.unpack("store/physics/1.2.0")?;
 
 - Implemented: reading packages from mod directories and archives, writing both, archive
   checksums and content hashes.
-- Implemented: checking the schemas of configs. Nothing gives a mod its config yet.
+- Implemented: checking the schemas of configs, and configs by them. Nothing gives a mod its config yet.
 - Not yet: packaging other files (such as assets).

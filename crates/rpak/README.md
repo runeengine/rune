@@ -22,6 +22,7 @@ rpak.lock                      its `rune.lock`, if it has one
 mods/<alias>/rmod.toml         every mod the manifest declares, wherever it came from
 mods/<alias>/<entry>
 mods/<alias>/<schema>          that of its config, if the mod takes one
+config/<alias>.toml            what the project configures a mod with, as its author wrote it
 assets/...                     the project's assets
 ```
 
@@ -34,6 +35,8 @@ assets/...                     the project's assets
 - Reading an archive checks that the bundled mods are exactly those declared, that they match
   the version requirements, each other's dependencies and the content hashes in the lockfile,
   and accepts no other file.
+- Configs are only taken for mods that have a schema. Whether they fit it is not checked here, but by
+  `rune pack` and `rune run`.
 - It caps how much an archive may expand to (`Limits`), since archives come from anyone.
 - Archives are built deterministically, as [rmod](https://github.com/runeengine/rune/tree/main/crates/rmod)'s are.
 
@@ -54,8 +57,8 @@ is written as a `.gitignore`, with paths from the project directory:
 
 - Hidden files (`.*`), `Thumbs.db` and `desktop.ini` are left out without it.
 - `.gitignore` is not read: assets that are built, and so not in Git, belong in the rpak.
-- It only applies to `assets`: nothing else of a project is packed but `rune.toml`, `rune.lock`
-  and mods. It is not packed itself.
+- It only applies to `assets`: nothing else of a project is packed but `rune.toml`, `rune.lock`,
+  mods and their configs. It is not packed itself.
 - `rune run <project dir>` reads the directory as it is, so a file that is left out by mistake is
   only missed by the rpak: run that before sharing it.
 

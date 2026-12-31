@@ -280,10 +280,13 @@ impl Package {
         let (Some(schema), Some(config)) = (&self.config_schema, &self.manifest.config) else {
             return Ok(());
         };
-        crate::config_schema::check(schema).map_err(|reason| Error::InvalidConfigSchema {
-            path: config.schema.clone(),
-            reason,
-        })
+        match crate::config_schema::check(schema) {
+            Ok(_) => Ok(()),
+            Err(reason) => Err(Error::InvalidConfigSchema {
+                path: config.schema.clone(),
+                reason,
+            }),
+        }
     }
 }
 

@@ -239,11 +239,12 @@ pub fn mods(dir: &Path) -> Result<ModList, String> {
                 version: manifest.module.version.clone(),
                 origin: ModOrigin::Path,
                 entry: dir.join(&manifest.module.entry),
+                config_schema: manifest.config.as_ref().map(|c| dir.join(&c.schema)),
                 dir,
                 locked: None,
                 compat: manifest.compat.clone(),
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    crate::mods::list(requirement, mods)
+    crate::mods::list(dir, requirement, mods)
 }

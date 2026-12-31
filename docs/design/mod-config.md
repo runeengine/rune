@@ -1,11 +1,11 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented is step 2 of [the steps](#steps), a schema in mods. Decided are
-that a mod takes one config and gives a JSON Schema for it, that a project writes its configs in
-`config/`, in TOML only, that a mod passes values on to the mods it depends on without the project
-seeing those, and that only one may write each item of a config. The rest is a proposal. What
-manifests hold today is in [`rmod_manifest`](../../crates/rmod_manifest) and
-[`rune_manifest`](../../crates/rune_manifest).
+Status: draft design. Implemented are steps 2 and 3 of [the steps](#steps): mods have schemas, and
+the configs of projects are checked by them, but not given to mods yet. Decided are that a mod takes
+one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
+only, that a mod passes values on to the mods it depends on without the project seeing those, and
+that only one may write each item of a config. The rest is a proposal. What manifests hold today is
+in [`rmod_manifest`](../../crates/rmod_manifest) and [`rune_manifest`](../../crates/rune_manifest).
 
 What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. None of it has been run.
 
@@ -178,7 +178,8 @@ physics2 = "@bob/physics@>=1.2, <2"     # config/physics2.toml
   [placing](#later-placing-and-connecting).
 - **They are not secret**: they are in the rpak, and every mod can read them.
 
-rpaks take `config/` next to `assets/`, with only the files that mods have a schema for.
+rpaks take `config/` next to `assets/`, with only the files that mods have a schema for. They are
+packed as they are written, comments too.
 
 ### Mods that mods depend on
 
@@ -450,10 +451,12 @@ From TOML to JSON, dates become strings, and `nan` and `inf`, which JSON does no
 | An editor | Each value, as it is typed |
 
 A file for an alias that is not in `[mods]`, or for a mod that takes no config, is an error too:
-most likely its name is mistyped. Errors name the file, the value and the mod:
+most likely its name is mistyped. So is anything else in `config/`, such as `spinner.yaml` or a
+directory, but for hidden files, `Thumbs.db` and `desktop.ini`, which systems leave behind.
+Errors name the file, the value and the mod:
 
 ```text
-error: config/spinner.toml: `speed` is "fast", but `@alice/spinner` takes a number
+error: config/spinner.toml: `speed`: "fast" is not of type "number", for `@alice/spinner`
 ```
 
 The [`jsonschema`](https://docs.rs/jsonschema) crate checks draft 2020-12. Its default features fetch
@@ -648,8 +651,8 @@ Each is of use without the next.
 1. **Try the codec**: a mod that shows a `Sprite` from a path, natively and in a browser.
 2. **A schema in mods** (done): `[config]` in `rmod.toml`, and the schema in archives and the content
    hash, checked by `scribe publish` and the registry.
-3. **Configs in projects**: `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
-   that hold them.
+3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
+   that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
 4. **Pass**: the list of mods, the entities, and `hello_web` with its text and speed in a config.
 5. **Assets**: `x-rune-asset`, with the codec of step 1.
 6. **Dependencies of mods**, picked by scribe without being in `[mods]`. This is a change of its own,

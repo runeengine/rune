@@ -255,3 +255,72 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
     let controls = |line: &&str| line.contains(char::is_control);
     assert!(!shown.iter().any(controls), "{shown:?}");
 }
+
+const SCHEMA: &str = r#"{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["text"],
+    "properties": {
+        "text": { "type": "string" },
+        "speed": { "type": "number", "minimum": 0 }
+    }
+}"#;
+
+/// A project whose mod takes a config, by the schema `schema`.
+fn with_config(schema: &str) -> Project {
+    let project = Project::new("game", "0.3");
+    project.write(
+        "ui/rmod.toml",
+        "[mod]\nname = \"@alice/ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+         [config]\nschema = \"config.schema.json\"\n",
+    );
+    project.write("ui/config.schema.json", schema);
+    project
+}
+
+#[test]
+fn configs_are_checked_and_packed() {
+    let project = with_config(SCHEMA);
+    assert_fails(
+        &project.pack(&["game"]),
+        "config/ui.toml is missing: \"text\" is a required property, for `@alice/ui`",
+    );
+
+    project.write("game/config/ui.toml", "text = 1\nspeed = -1\n");
+    let output = project.pack(&["game"]);
+    assert_fails(&output, "config/ui.toml: `text`: 1 is not of type");
+    assert_fails(&output, "config/ui.toml: `speed`: -1 is less than");
+    project.write("game/config/ui.toml", "text = \n");
+    assert_fails(&project.pack(&["game"]), "config/ui.toml: ");
+    project.write("game/config/ui.toml", "text = \"a\"\nspeed = nan\n");
+    assert_fails(&project.pack(&["game"]), "no such number");
+
+    let config = "# Kept as it is written\ntext = \"a\"\n";
+    project.write("game/config/ui.toml", config);
+    project.write("game/config/iu.toml", "");
+    assert_fails(&project.pack(&["game"]), "`iu` is not in [mods]");
+    fs::remove_file(project.path("game/config/iu.toml")).unwrap();
+    assert!(!project.path("game-0.1.0.rpak").exists());
+
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    let package = read(&project.path("game-0.1.0.rpak"));
+    assert_eq!(package.configs()["ui"], config);
+    assert!(package.files().contains_key("mods/ui/config.schema.json"));
+}
+
+#[test]
+fn a_config_needs_a_mod_with_a_good_schema() {
+    let project = with_config("{}");
+    assert_fails(&project.pack(&["game"]), "invalid config schema");
+
+    let project = Project::new("game", "0.3");
+    project.write("game/config/ui.toml", "");
+    assert_fails(&project.pack(&["game"]), "`ui` takes no config");
+    project.write(
+        "game/rune.toml",
+        "[project]\nname = \"game\"\nversion = \"0.1.0\"\n",
+    );
+    assert_fails(&project.pack(&["game"]), "`ui` is not in [mods]");
+}

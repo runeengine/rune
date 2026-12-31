@@ -1,10 +1,12 @@
-//! Checking the JSON Schema of a mod's config, when the mod is published.
+//! The JSON Schema of a mod's config: checking it when the mod is published, and configs by it
+//! before a project runs.
 //!
 //! Published versions are never replaced, so what is let through here has to be read for good.
 //! When in doubt it is refused: to allow more later breaks nothing.
 
-use jsonschema::{Draft, PatternOptions};
+use jsonschema::{Draft, PatternOptions, Validator};
 use serde_json::{Map, Value, json};
+use std::fmt;
 
 /// The only draft, so that every tool reads a schema the same way.
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -44,8 +46,96 @@ const SCHEMA_MAP: [&str; 4] = [
     "properties",
 ];
 
-/// Checks that `schema` is one of a config, or says why it is not.
-pub fn check(schema: &str) -> Result<(), String> {
+/// Most characters of a message about a config: it may quote a whole table.
+const MAX_MESSAGE: usize = 300;
+
+/// The JSON Schema of a mod's config, which configs are checked by.
+#[derive(Debug)]
+pub struct ConfigSchema(Validator);
+
+/// What is wrong with a config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    /// The item it is about, such as `layers.water.depth` or `enemies[2]`. Empty for the config
+    /// itself, as when an item is missing at its top.
+    pub item: String,
+    pub message: String,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.item.is_empty() {
+            f.write_str(&self.message)
+        } else {
+            write!(f, "`{}`: {}", self.item, self.message)
+        }
+    }
+}
+
+impl ConfigSchema {
+    /// Reads a schema, or says why it is not one that
+    /// [Rune accepts](https://github.com/runeengine/rune/tree/main/crates/rmod#config-schemas).
+    pub fn parse(schema: &str) -> Result<Self, String> {
+        let schema = check(schema)?;
+        validator(&schema).map(Self).map_err(|e| e.to_string())
+    }
+
+    /// Checks `config`, a config as the mod would get it. Defaults of the schema are not put in.
+    pub fn validate(&self, config: &Value) -> Result<(), Vec<ConfigError>> {
+        let errors: Vec<_> = self
+            .0
+            .iter_errors(config)
+            .map(|e| ConfigError {
+                item: item(config, e.instance_path().as_str()),
+                message: shortened(&e.to_string()),
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+/// `message` on one line, of a limited length. It has text of the config and of the schema, which
+/// is not to be read as commands by a terminal.
+fn shortened(message: &str) -> String {
+    let mut chars = message.chars();
+    let mut short: String = chars.by_ref().take(MAX_MESSAGE).collect();
+    if chars.next().is_some() {
+        short += "...";
+    }
+    short.replace(char::is_control, "?")
+}
+
+/// What the JSON pointer `pointer` leads to in `config`, written as people do in TOML.
+fn item(config: &Value, pointer: &str) -> String {
+    let mut item = String::new();
+    let mut value = Some(config);
+    for part in pointer.split('/').skip(1) {
+        let part = part.replace("~1", "/").replace("~0", "~");
+        if let Some(Value::Array(items)) = value {
+            item += &format!("[{part}]");
+            value = part.parse().ok().and_then(|index: usize| items.get(index));
+            continue;
+        }
+        if !item.is_empty() {
+            item.push('.');
+        }
+        let is_bare = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        if !part.is_empty() && part.chars().all(is_bare) {
+            item += &part;
+        } else {
+            item += &format!("{part:?}");
+        }
+        value = value.and_then(|value| value.get(&part));
+    }
+    item
+}
+
+/// Checks that `schema` is one of a config, and returns it, or says why it is not.
+pub fn check(schema: &str) -> Result<Value, String> {
     if schema.len() > MAX_SIZE {
         return Err(format!("it is larger than {} KiB", MAX_SIZE / 1024));
     }
@@ -70,12 +160,13 @@ pub fn check(schema: &str) -> Result<(), String> {
     if walk.patterns > MAX_PATTERNS {
         return Err(format!("it has more than {MAX_PATTERNS} patterns"));
     }
-    build(top, &walk.definitions)
+    check_all(top, &walk.definitions)?;
+    Ok(schema)
 }
 
-/// Builds the validator, which finds what the meta-schema does not say: references that lead
+/// Builds a validator of all of the schema, which finds what the meta-schema does not say: references that lead
 /// nowhere, and patterns that are not regular expressions.
-fn build(top: &Map<String, Value>, definitions: &[String]) -> Result<(), String> {
+fn check_all(top: &Map<String, Value>, definitions: &[String]) -> Result<(), String> {
     // Definitions that nothing refers to are not looked at, so refer to all of them.
     let mut schema = top.clone();
     if !definitions.is_empty() {
@@ -87,26 +178,28 @@ fn build(top: &Map<String, Value>, definitions: &[String]) -> Result<(), String>
                 .map(|pointer| json!({ "$ref": format!("#{}", fragment(pointer)) })),
         );
     }
+    validator(&Value::Object(schema)).map(|_| ()).map_err(|e| {
+        let path = e.instance_path().as_str();
+        if path.ends_with("/pattern") || path.contains("/patternProperties") {
+            format!(
+                "{e}{}: patterns must be regular expressions without look-around or \
+                     backreferences, and not too large",
+                at(path)
+            )
+        } else {
+            format!("{e}{}", at(path))
+        }
+    })
+}
+
+fn validator(schema: &Value) -> Result<Validator, jsonschema::ValidationError<'static>> {
     // An engine whose time is linear in the text, whatever the pattern. It has no look-around and
     // no backreferences.
     let patterns = PatternOptions::regex().size_limit(MAX_PATTERN_SIZE);
     jsonschema::options()
         .with_draft(Draft::Draft202012)
         .with_pattern_options(patterns)
-        .build(&Value::Object(schema))
-        .map(|_| ())
-        .map_err(|e| {
-            let path = e.instance_path().as_str();
-            if path.ends_with("/pattern") || path.contains("/patternProperties") {
-                format!(
-                    "{e}{}: patterns must be regular expressions without look-around or \
-                     backreferences, and not too large",
-                    at(path)
-                )
-            } else {
-                format!("{e}{}", at(path))
-            }
-        })
+        .build(schema)
 }
 
 /// Where in the schema an error is, to put after it. `pointer` is a JSON pointer.
@@ -256,7 +349,11 @@ mod tests {
                 "$defs": { "a": { "$ref": "#/$defs/b" }, "b": { "$ref": "#/$defs/a" } }
             }),
         ] {
-            assert_eq!(check(&schema(&extra)), Ok(()), "{extra}");
+            assert!(
+                check(&schema(&extra)).is_ok(),
+                "{extra}: {:?}",
+                check(&schema(&extra))
+            );
         }
     }
 
@@ -348,5 +445,46 @@ mod tests {
             let error = check(&schema(&extra)).unwrap_err();
             assert!(error.contains(expected), "{error}");
         }
+    }
+
+    #[test]
+    fn configs_are_checked() {
+        let schema = schema(&json!({
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+                "text": { "type": "string" },
+                "speed": { "type": "number", "minimum": 0, "default": 1.2 },
+                "layers": { "additionalProperties": { "$ref": "#/$defs/layer" } }
+            },
+            // Not what the config itself has to be.
+            "$defs": { "layer": { "type": "array", "items": { "required": ["depth"] } } }
+        }));
+        let schema = ConfigSchema::parse(&schema).unwrap();
+        for config in [
+            json!({ "text": "a" }),
+            json!({ "text": "a", "speed": 2, "layers": { "sea": [{ "depth": 1 }] } }),
+        ] {
+            assert_eq!(schema.validate(&config), Ok(()), "{config}");
+        }
+
+        let errors = |config: Value| -> Vec<String> {
+            let errors = schema.validate(&config).unwrap_err();
+            errors.iter().map(ToString::to_string).collect()
+        };
+        assert_eq!(errors(json!({})), ["\"text\" is a required property"]);
+        let both = errors(json!({ "text": 1, "speed": "fast" }));
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both.contains(&"`speed`: \"fast\" is not of type \"number\"".to_owned()));
+        let nested = errors(json!({ "text": "a", "layers": { "a b": [{ "depth": 1 }, {}] } }));
+        assert_eq!(
+            nested,
+            ["`layers.\"a b\"[1]`: \"depth\" is a required property"]
+        );
+        let unknown = errors(json!({ "text": "a", "sped\u{1b}": 1 }));
+        assert!(unknown[0].contains("sped"), "{unknown:?}");
+        assert!(!unknown[0].contains(char::is_control), "{unknown:?}");
+        let long = errors(json!({ "text": "a", "speed": "a".repeat(1000) }));
+        assert!(long[0].len() < 400, "{long:?}");
     }
 }

@@ -34,6 +34,8 @@ mod content_hash;
 mod package;
 
 pub use checksum::{Checksum, ParseChecksumError};
+#[cfg(feature = "config")]
+pub use config_schema::{ConfigError, ConfigSchema};
 pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
