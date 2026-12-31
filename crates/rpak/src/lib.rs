@@ -55,6 +55,8 @@ pub enum Error {
     Mods(String),
     /// There is a config for something that is not a mod taking one.
     Config(String),
+    /// An asset has a path that not every system can have.
+    Asset(String),
     /// An archive is malformed or holds files that do not belong in one.
     InvalidArchive(String),
     /// An archive expands to more than the allowed size.
@@ -69,7 +71,9 @@ impl fmt::Display for Error {
             Self::Manifest(source) => source.fmt(f),
             Self::Lockfile(source) => source.fmt(f),
             Self::Mod { name, source } => write!(f, "mod `{name}`: {source}"),
-            Self::Mods(message) | Self::Config(message) => f.write_str(message),
+            Self::Mods(message) | Self::Config(message) | Self::Asset(message) => {
+                f.write_str(message)
+            }
             Self::InvalidArchive(message) => write!(f, "invalid rpak archive: {message}"),
             Self::TooLarge { limit } => {
                 write!(f, "rpak archive expands to more than {limit} bytes")

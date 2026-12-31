@@ -36,13 +36,16 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune rpak inspect game.rpak` shows what is in an rpak without running it.
 - `rune rpak list`, `remove` and `clean`, for the rpaks that `rune run` unpacked.
 - `.rpakignore`, written as a `.gitignore`, leaves assets out of an rpak. Hidden files are left out
-  without it.
+  without it. Assets whose paths not every system can have, such as two that differ only in case, are
+  refused.
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
 ### Changed
 
+- `entry` in `rmod.toml` cannot have `\`, `:`, or parts that are `.` or empty, so that it is the same path
+  on every system.
 - `rune.toml` has the Rune versions a project works with in `[compat]`, as `rmod.toml` does, and not
   in `[project]`. Write
 

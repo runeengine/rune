@@ -22,7 +22,7 @@
   `runeengine_rmod_manifest`.
 - The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs. Both are
   given what the keywords start with that a runtime has reserved.
-- `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
+- `check_path`, `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 
 ### Changed
 
@@ -30,6 +30,7 @@
   handled where errors are matched exhaustively.
 - Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
   runtimes.
+- Paths with `\`, `:` or empty parts are refused, in archives and as `entry`.
 - `is_valid_name` accepts names with a scope, which are two directories deep as a path.
 
 ## 0.1.0 - 2026-12-25

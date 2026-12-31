@@ -21,10 +21,13 @@
   takes a config. Earlier versions cannot read it. `Manifest::config` and `ConfigInfo` have it.
 - `Compat::versions`, `Compat::runtimes`, `Compat::is_empty`, `NotForRuntime`, `RuntimeTables`,
   `Manifest::runtime` and `is_valid_runtime_name`. `Compat` can be serialized.
+- `check_path`, whether a path can be that of a file in a package.
 
 ### Changed
 
 - Breaking: `Manifest` has a new field, `config`.
+- `entry` cannot have `\`, `:`, or parts that are `.` or empty, so that it is the same path on every
+  system. Earlier versions took them.
 - An entry cannot be named `rmod.toml` in other case, nor be in a directory of that name.
 - Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
   runtimes. No runtime is known by name anymore.

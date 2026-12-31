@@ -40,7 +40,7 @@ pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
     Compat, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo,
-    NotForRuntime, RuntimeTables, ScopedRequirement, inherit_version, invalid_alias,
+    NotForRuntime, RuntimeTables, ScopedRequirement, check_path, inherit_version, invalid_alias,
     is_valid_bare_name, is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
 };
 
