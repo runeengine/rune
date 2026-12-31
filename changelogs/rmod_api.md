@@ -8,7 +8,10 @@
 ### Added
 
 - Scopes, which mods in a registry are named in: `ScopeDetails`, `Member`, `Role`, `NewMembers`,
-  `Members`, `paths::scope` and `paths::scope_members`.
+  `Members`, `paths::scope` and `paths::scope_members`. Changing one needs a token that starts with
+  `account_`, which registries refuse for anything else.
+- `GET /api/v1/info`, answered with `RegistryInfo`, and `paths::info`. It names the accounts server that
+  a registry leaves its accounts and scopes to, if any, where scopes are changed instead.
 
 ### Changed
 

@@ -8,6 +8,8 @@
 ### Added
 
 - `Client::scope`, `Client::create_scope`, `Client::add_members` and `Client::remove_members`.
+- `Client::info`, and `Client::accounts_url`, which says where the scopes of a registry are changed: at
+  the registry itself, or at an accounts server.
 - `Error::InvalidScope`.
 
 ### Changed
