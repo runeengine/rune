@@ -151,7 +151,8 @@ fn unreachable(error: reqwest::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        AccountStore, COMPONENT, Database, MIGRATIONS, SurrealAccountStore, connect, migrate,
+        AccountDirectory, AccountStore, COMPONENT, Database, MIGRATIONS, SurrealAccountStore,
+        SurrealSiteStore, connect, migrate,
     };
     use super::*;
     use axum::Router;
@@ -249,6 +250,7 @@ mod tests {
         let (url, server) = serve().await;
         let store = SurrealAccountStore::new(database(&url, "secret"));
         crate::accounts::exercise(&store).await;
+        crate::site::exercise(&SurrealSiteStore::new(store.db.clone())).await;
         assert_eq!(server.sign_ins.load(Ordering::SeqCst), 1);
     }
 
@@ -257,6 +259,29 @@ mod tests {
         let (url, _server) = serve().await;
         let store = SurrealAccountStore::new(database(&url, "secret"));
         crate::accounts::exercise_scopes(&store).await;
+    }
+
+    #[tokio::test]
+    async fn registries_ask_each_question_once() {
+        let (url, server) = serve().await;
+        let store = SurrealAccountStore::new(database(&url, "secret"));
+        crate::accounts::exercise_scopes(&store).await;
+        let member = store
+            .scope("acme")
+            .await
+            .unwrap()
+            .unwrap()
+            .members
+            .remove(0);
+
+        let asked = || server.queries.swap(0, Ordering::SeqCst);
+        asked();
+        store.scope("acme").await.unwrap();
+        assert_eq!(asked(), 1);
+        store.scope_access("acme", &member.user).await.unwrap();
+        assert_eq!(asked(), 1);
+        store.logins(&[member.user]).await.unwrap();
+        assert_eq!(asked(), 1);
     }
 
     #[tokio::test]

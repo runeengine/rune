@@ -3,9 +3,9 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
-use registry_core::MemoryAccountStore;
 use registry_core::signin::WorkOsProvider;
 use registry_core::web::WebConfig;
+use registry_core::{MemoryAccountStore, MemorySiteStore};
 use rpak_registry::{Registry, router};
 use std::sync::Arc;
 use tower::ServiceExt;
@@ -15,6 +15,7 @@ async fn get(path: &str) -> (StatusCode, Option<String>, String) {
         .with_provider(WorkOsProvider::from_credentials("sk_test_1", "client_rpak"));
     let app = router(Arc::new(Registry {
         accounts: MemoryAccountStore::default(),
+        site: MemorySiteStore::default(),
         web,
         reserved_names: Default::default(),
     }));

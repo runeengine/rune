@@ -1,8 +1,8 @@
 //! Web server for the rmod registry, where rmod packages are published and downloaded.
 //!
 //! [`router`] serves the API described in [`rmod_api`] and the pages of [`web`] over a
-//! [`Registry`]: an account store
-//! and blob storage from [`registry_core`], and a [`PackageStore`] for mods. The `rmod_registry`
+//! [`Registry`]: accounts, the site's tokens and sessions, and blob storage from
+//! [`registry_core`], and a [`PackageStore`] for mods. The `rmod_registry`
 //! binary runs it over SurrealDB ([`surreal`]) and a storage directory; tests use the
 //! in-memory stores.
 

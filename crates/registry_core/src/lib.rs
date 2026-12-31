@@ -3,7 +3,7 @@
 //!
 //! Each registry server is self-contained, with its own database and storage, so that it can
 //! be hosted on its own. This crate defines the parts every registry needs as traits
-//! ([`AccountStore`], [`BlobStore`]) with in-memory implementations for tests. With the
+//! ([`AccountStore`], [`SiteStore`], [`BlobStore`]) with in-memory implementations for tests. With the
 //! `surrealdb` feature, [`surreal`] adds the SurrealDB backend and schema migrations.
 //!
 //! People sign in with identity providers ([`signin`], feature `signin`; WorkOS with the
@@ -17,18 +17,20 @@ mod future;
 pub mod scopes;
 #[cfg(feature = "signin")]
 pub mod signin;
+pub mod site;
 pub mod storage;
 #[cfg(feature = "surrealdb")]
 pub mod surreal;
 #[cfg(feature = "web")]
 pub mod web;
 
-pub use accounts::{
-    AccountStore, ApiToken, Identity, MemoryAccountStore, NewToken, ProviderSession, Session,
-    Ticket, TokenId, User, UserId, authenticate, issue_token,
-};
+pub use accounts::{AccountDirectory, AccountStore, Identity, MemoryAccountStore, User, UserId};
 pub use auth::{Grant, Permission, RegistryKind, TokenHash, TokenSecret, random_secret};
-pub use scopes::{ReservedNames, Scope, ScopeMember, ScopeRole};
+pub use scopes::{ReservedNames, Scope, ScopeAccess, ScopeMember, ScopeRole};
+pub use site::{
+    ApiToken, MemorySiteStore, NewToken, ProviderSession, Session, SiteStore, Ticket, TokenId,
+    authenticate, issue_token,
+};
 #[cfg(not(target_family = "wasm"))]
 pub use storage::FsBlobStore;
 pub use storage::{BlobKey, BlobStore, InvalidBlobKey, MemoryBlobStore};

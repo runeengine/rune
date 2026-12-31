@@ -11,24 +11,31 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use maud::html;
 use registry_core::web::{WebConfig, WebResult, WebState, page, signed_in_login};
-use registry_core::{AccountStore, RegistryKind, ReservedNames};
+use registry_core::{AccountDirectory, AccountStore, RegistryKind, ReservedNames, SiteStore};
 use std::sync::Arc;
 
 /// Everything the registry needs to serve requests.
 #[derive(Debug)]
-pub struct Registry<A> {
+pub struct Registry<A, S> {
     pub accounts: A,
+    /// The tokens and sessions of this registry.
+    pub site: S,
     /// The sign-in and account pages: where the registry is and how people sign in.
     pub web: WebConfig,
     /// Names that nobody can take as a login.
     pub reserved_names: ReservedNames,
 }
 
-impl<A: AccountStore + 'static> WebState for Registry<A> {
+impl<A: AccountStore + 'static, S: SiteStore + 'static> WebState for Registry<A, S> {
     type Accounts = A;
+    type Site = S;
 
     fn accounts(&self) -> &A {
         &self.accounts
+    }
+
+    fn site(&self) -> &S {
+        &self.site
     }
 
     fn web(&self) -> &WebConfig {
@@ -45,18 +52,20 @@ impl<A: AccountStore + 'static> WebState for Registry<A> {
 }
 
 /// The registry's routes: the home page, and the sign-in and account pages.
-pub fn router<A: AccountStore + 'static>(registry: Arc<Registry<A>>) -> Router {
+pub fn router<A: AccountStore + 'static, S: SiteStore + 'static>(
+    registry: Arc<Registry<A, S>>,
+) -> Router {
     Router::new()
-        .route("/", get(home::<A>))
+        .route("/", get(home::<A, S>))
         .with_state(Arc::clone(&registry))
         .merge(registry_core::web::router(registry))
 }
 
-async fn home<A: AccountStore + 'static>(
-    State(registry): State<Arc<Registry<A>>>,
+async fn home<A: AccountDirectory, S: SiteStore>(
+    State(registry): State<Arc<Registry<A, S>>>,
     headers: HeaderMap,
 ) -> WebResult<Response> {
-    let login = signed_in_login(&*registry, &headers).await?;
+    let login = signed_in_login(&registry.accounts, &registry.site, &headers).await?;
     let content = html! {
         h1 { (registry.web.site_name) }
         p { "Rpaks cannot be published here yet." }
