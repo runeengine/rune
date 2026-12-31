@@ -234,7 +234,8 @@ fn what_a_mod_passes_on_is_checked() {
     alice.login(&token);
     alice.succeed(&["scope", "create", "alice"]);
     let paths = tmp.path().join("paths");
-    let max = r#"{ "max": { "type": "integer", "maximum": 500 }, "on": { "type": "boolean" } }"#;
+    let max = r#"{ "max": { "type": "integer", "maximum": 500 }, "on": { "type": "boolean" },
+        "url": { "x-rmod-project-only": true } }"#;
     write_configured(&paths, "@alice/paths", max, "");
     alice.succeed(&["publish", paths.to_str().unwrap()]);
 
@@ -256,6 +257,11 @@ fn what_a_mod_passes_on_is_checked() {
         ("true", "bind.max = \"limits\"", "it has no `limits`"),
         ("true", "bind.min = \"limit\"", "does not take `min`"),
         ("true", "config.max = 501", "501 is greater than"),
+        (
+            "true",
+            "config.url = 1",
+            "only the project can decide `url`",
+        ),
     ] {
         write(limit, passed);
         let stderr = alice.fail(&["publish", enemies]);
@@ -287,5 +293,13 @@ fn what_a_mod_passes_on_is_checked() {
     let stderr = alice.fail(&["install", "--project", project.to_str().unwrap()]);
     let expected = "`@alice/enemies` and `others` cannot be used together: both write `max` of \
                     `@alice/paths`";
+    assert!(stderr.contains(expected), "{stderr}");
+
+    // So is one that writes what only the project decides, which was never published.
+    let passed =
+        "[dependencies.paths]\npackage = \"@alice/paths\"\nversion = \"1\"\nconfig.url = 1\n";
+    write_configured(&others, "others", "{}", passed);
+    let stderr = alice.fail(&["install", "--project", project.to_str().unwrap()]);
+    let expected = "only the project can decide `url` of `@alice/paths`, but `others` writes it";
     assert!(stderr.contains(expected), "{stderr}");
 }

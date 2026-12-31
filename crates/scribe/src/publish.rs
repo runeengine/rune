@@ -66,14 +66,33 @@ fn parse(schema: &str) -> Result<ConfigSchema, String> {
     ConfigSchema::parse(schema, rune_manifest::CONFIG_KEYWORDS, refuse)
 }
 
-/// Checks that `mods`, all those of a project, can be used together: that no two write the same item of a
-/// config, whatever the project writes.
+/// Checks that `mods`, all those of a project, can be used together, whatever the project writes: that no two write
+/// the same item of a config, nor any one that only the project decides.
 pub(crate) fn check_passed(mods: &[ResolvedMod]) -> Result<(), Error> {
     let manifests = mods
         .iter()
         .map(|module| rmod::Manifest::from_mod_dir(&module.dir))
         .collect::<Result<Vec<_>, _>>()
         .map_err(Error::ModManifest)?;
-    let mods = manifests.iter().map(|manifest| (manifest, None));
-    Configs::new(mods).map(|_| ()).map_err(Error::Configs)
+    let written = manifests.iter().map(|manifest| (manifest, None));
+    let configs = Configs::new(written).map_err(Error::Configs)?;
+    let mut errors = Vec::new();
+    for module in mods {
+        let Some(path) = &module.config_schema else {
+            continue;
+        };
+        let schema = std::fs::read_to_string(path).map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?;
+        // One that is not valid is refused where configs are checked by it.
+        if let Ok(schema) = parse(&schema) {
+            errors.extend(configs.check_project_only(&module.name, &schema.project_only()));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Configs(errors))
+    }
 }

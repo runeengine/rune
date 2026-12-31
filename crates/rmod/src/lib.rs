@@ -38,6 +38,8 @@ mod keywords;
 mod outline;
 mod package;
 mod passing;
+#[cfg(feature = "config")]
+mod project_only;
 
 pub use checksum::{Checksum, ParseChecksumError};
 #[cfg(feature = "config")]

@@ -151,6 +151,8 @@ The schema is part of a mod's interface. By semantic versioning:
 - **Compatible**: every config that was valid still is, such as with a new optional value.
 - **Breaking**: some are not any more: a value removed, renamed, newly required or more limited. Only
   limits that [a dependency had anyway](#when-the-two-schemas-differ) are not.
+- **Leaving an item to [the project alone](#items-that-only-the-project-decides) is breaking**, if it was not
+  before: a mod may write it already. No longer doing so is not.
 - **Passing a dependency an item it did not pass before is breaking too**: another mod may
   [write that item](#one-writer-for-each-item) already. No longer passing one is not.
 
@@ -391,6 +393,35 @@ a part may lack what is required. Items nobody wrote are left to the defaults in
 Errors name the file and the item that somebody wrote, also where a mod passed it on. A command, such
 as `rune config pathfinding`, should print the result with where each value is from.
 
+### Items that only the project decides
+
+A mod can fix a value of one it depends on, and the project cannot see that, let alone change it. That is the point
+of `config` for most values, but not for all: which server a game talks to, or whether it sends statistics, is for
+the project to say. So the mod that takes the value can say so of an item, with
+[`x-rmod-project-only`](../../spec/rmod.md#items-that-only-the-project-decides) in its schema.
+
+```text
+error: only the project can decide `server_url` of `@bob/net`, but `@alice/chat` writes it
+```
+
+- **The mod that takes the value decides**, not those that use it: it knows what the value is for, and it is
+  there whoever uses it.
+- **Passing on is allowed, and not required.** With `bind`, a project finds the item in the config of the mod it
+  knows. A mod that does not pass it on leaves it to the project, which names the other in `[mods]`.
+- **It is followed to who wrote it**, not only checked at the mod next to it. Otherwise a mod could fix the item of
+  one in between that passes it on, whose author may not have marked it. `scribe publish` warns that author.
+- **A value for when the project writes none is refused too.** The project would not know that it was asked. The
+  rule then does not depend on what the project writes, so `scribe install` tells before anything is configured.
+- **The keyword is of the format, not of Rune.** Who writes what is the same for every runtime. `x-rmod-` is
+  reserved for more like it.
+- **It is only allowed where it is certain which item it is about.** Under `anyOf` or `if`, that would depend on
+  the values, and a rule that is meant to be relied on must not be passed over in a case that a tool does not
+  see. In `$defs`, it would depend on what refers there. More places can be allowed later.
+- **It is no protection against code.** A mod can still do as it likes with what it is given, and use another
+  server. It keeps honest mods from deciding what is not theirs.
+- **It has to be there before a public registry opens**: a `rune` from before does not know the keyword, and
+  ignores it.
+
 ### What belongs in a config
 
 Two mods that share a third have the problem of multiple inheritance, where two classes have one base
@@ -482,6 +513,7 @@ What becomes of dates, and of numbers that JSON does not have, is in the
 | The same, for `bind` | That it is [written as it should be](#mods-that-mods-depend-on), and that the mod's own schema has what it names, as far as can be told |
 | `scribe publish` | That the [two schemas of a `bind`](#when-the-two-schemas-differ) fit, in simple cases |
 | Whatever changes the mods of a project | That no [item has two writers](#one-writer-for-each-item) among them |
+| `scribe publish`, `scribe install`, `rune run` and `rune pack` | That mods leave to the project [what only that decides](#items-that-only-the-project-decides). When publishing, only for direct dependencies |
 | `rune run` | That again, and the project's configs, before a runtime starts |
 | `rune pack` | The same, and that the assets are in the package |
 | An editor | Each value, as it is typed |

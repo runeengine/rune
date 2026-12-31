@@ -409,6 +409,7 @@ fn config_section(alias: &str, schema: &Value) -> Html {
                             div.muted {
                                 (cut(&item.kind))
                                 @if item.required { "; required" }
+                                @if item.project_only { "; only the project decides it, not a mod" }
                                 @if let Some(default) = item.default {
                                     "; " code { (cut(&default.to_string())) } " by default"
                                 }

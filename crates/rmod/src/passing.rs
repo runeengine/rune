@@ -41,6 +41,13 @@ pub enum PassError {
     TakesNoConfig { by: String, name: String },
     /// Each of these passes on what the one before it is given, and the first what the last is.
     Circle(Vec<String>),
+    /// A mod, which `origin` names, writes `item` of the config of `name`, or something in it, which only the
+    /// project decides.
+    ProjectOnly {
+        name: String,
+        item: Item,
+        origin: Box<Origin>,
+    },
     /// The configs would be too large with that of `name`, or nested too deep.
     TooLarge { name: String },
 }
@@ -73,6 +80,30 @@ impl fmt::Display for PassError {
                 "these mods pass their configs on in a circle: `{}`",
                 names.join("`, `")
             ),
+            Self::ProjectOnly { name, item, origin } => {
+                write!(f, "only the project can decide `{item}` of `{name}`, but ")?;
+                match &origin.writer {
+                    Some(Writer::Mod(by)) => write!(f, "`{by}` writes ")?,
+                    _ => f.write_str("another writes ")?,
+                }
+                if origin.name == *name && origin.path == item.parts() {
+                    return f.write_str("it");
+                }
+                write!(
+                    f,
+                    "`{}` of `{}`",
+                    show_path(&Value::Null, &origin.path),
+                    origin.name
+                )?;
+                if origin.through.is_empty() {
+                    return Ok(());
+                }
+                write!(
+                    f,
+                    ", which is passed on through `{}`",
+                    origin.through.join("`, `")
+                )
+            }
             Self::TooLarge { name } => write!(
                 f,
                 "the config of `{name}` is too large or nested too deep, with all that is passed to it"
@@ -101,7 +132,7 @@ pub struct Origin {
 struct Written {
     items: BTreeMap<Item, (Writer, Source)>,
     /// Tables without anything in them. They are no items, but are there if nothing else is.
-    empty: BTreeSet<Vec<String>>,
+    empty: BTreeSet<(Vec<String>, Writer)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -257,7 +288,7 @@ impl Configs {
             let table = table(&mut config, tables).expect("no item is in another");
             table.insert(key.clone(), value.clone());
         }
-        for path in &written.empty {
+        for (path, _) in &written.empty {
             if path.len() > MAX_DEPTH {
                 return Err(too_large());
             }
@@ -304,6 +335,89 @@ impl Configs {
         origin
     }
 
+    /// Checks that no mod writes `items` of the config of the mod `name`, or anything in them: those that
+    /// [only the project decides](https://github.com/runeengine/rune/blob/main/spec/rmod.md#items-that-only-the-project-decides).
+    /// What mods pass on is followed to who wrote it.
+    ///
+    /// This does not depend on what the project writes: a value that a mod has in case that it is given none counts
+    /// too.
+    pub fn check_project_only(&self, name: &str, items: &[Item]) -> Vec<PassError> {
+        let mut errors = Vec::new();
+        for item in items {
+            let mut seen = BTreeSet::new();
+            let mut left = vec![Origin {
+                name: name.to_owned(),
+                path: item.parts().to_vec(),
+                writer: None,
+                through: Vec::new(),
+            }];
+            while let Some(at) = left.pop() {
+                // The same can be passed on in many ways.
+                if !seen.insert((at.name.clone(), at.path.clone())) {
+                    continue;
+                }
+                let (by_mods, passed) = self.written_at(&at);
+                left.extend(passed);
+                errors.extend(by_mods.into_iter().map(|origin| PassError::ProjectOnly {
+                    name: name.to_owned(),
+                    item: item.clone(),
+                    origin: Box::new(origin),
+                }));
+            }
+        }
+        errors
+    }
+
+    /// What mods write themselves of what is at `at` or in it, and what they pass on to there, by where they have
+    /// that.
+    fn written_at(&self, at: &Origin) -> (Vec<Origin>, Vec<Origin>) {
+        let (mut by_mods, mut passed) = (Vec::new(), Vec::new());
+        let Some(written) = self.written.get(&at.name) else {
+            return (by_mods, passed);
+        };
+        let origin = |path: &[String], writer: &Writer| Origin {
+            path: path.to_vec(),
+            writer: Some(writer.clone()),
+            ..at.clone()
+        };
+        for (item, (writer, source)) in &written.items {
+            let Writer::Mod(by) = writer else { continue };
+            let item = item.parts();
+            // What of `at` is in the item.
+            let rest = if item.starts_with(&at.path) {
+                &[]
+            } else if let Some(rest) = at.path.strip_prefix(item) {
+                rest
+            } else {
+                continue;
+            };
+            let value = match source {
+                Source::Value(value) => Some(value),
+                Source::Bound { from, fallback } => {
+                    passed.push(Origin {
+                        name: by.clone(),
+                        path: [from.parts(), rest].concat(),
+                        writer: None,
+                        through: [std::slice::from_ref(by), &at.through].concat(),
+                    });
+                    fallback.as_ref()
+                }
+            };
+            let value = rest
+                .iter()
+                .fold(value, |value, part| value.and_then(|v| v.get(part)));
+            if value.is_some() {
+                by_mods.push(origin(&[item, rest].concat(), writer));
+            }
+        }
+        for (path, writer) in &written.empty {
+            if matches!(writer, Writer::Mod(_)) && path.starts_with(&at.path) {
+                by_mods.push(origin(path, writer));
+            }
+        }
+        (by_mods, passed)
+    }
+
     /// The item that `at` is or is in, and who writes it.
     fn writer(&self, at: &Origin) -> Option<(&Item, &Writer, &Source)> {
         let items = &self.written.get(&at.name)?.items;
@@ -330,7 +444,7 @@ impl Written {
         bound: &BTreeMap<Item, Item>,
     ) {
         if table.is_empty() && !path.is_empty() {
-            self.empty.insert(path.clone());
+            self.empty.insert((path.clone(), by.clone()));
         }
         for (key, value) in table {
             path.push(key);
@@ -673,5 +787,88 @@ mod tests {
         files[0] = json!({ "x": 1 }).as_object().cloned();
         let errors = Configs::new(mods.iter().zip(files)).unwrap_err();
         assert!(matches!(errors[..], [PassError::TooLarge { .. }]));
+    }
+
+    #[test]
+    fn only_the_project_decides_some_items() {
+        let to = |name: &str, what: &str| format!("{name} = {{ version = \"1\", {what} }}");
+        // `a` passes to `b`, which passes to `c`.
+        let errors = |a: &str, b: &str, item: &str, file: Value| -> Vec<String> {
+            let mods = [
+                ("a", &*to("b", a), file.clone()),
+                ("b", &*to("c", b), json!({})),
+                ("c", "", file),
+            ];
+            let item = Item::new(item.split('.').map(str::to_owned).collect());
+            let errors = configs(&mods).unwrap().check_project_only("c", &[item]);
+            errors.iter().map(ToString::to_string).collect()
+        };
+        for (a, b, item) in [
+            ("bind.y = \"x\"", "bind.z = \"y\"", "z"),
+            ("bind.y = \"x\"", "bind.z = \"y\"", "z.in"),
+            ("bind.y.in = \"x\"", "bind.z = \"y\"", "z"),
+            ("config = {}", "bind.z = \"y\"", "z"),
+            ("config.y = 1", "config.other = 1", "z"),
+            ("config.y.other = 1", "bind.z = \"y\"", "z.in"),
+            ("config = {}", "config.z.other = 1", "z.in"),
+        ] {
+            for file in [json!({}), json!({ "x": 1 })] {
+                assert_eq!(errors(a, b, item, file), [""; 0], "{a}, {b}, {item}");
+            }
+        }
+        for (a, b, item, expected) in [
+            ("config = {}", "config.z = 1", "z", "but `b` writes it"),
+            (
+                "config = {}",
+                "config.z.in = 1",
+                "z",
+                "but `b` writes `z.in` of `c`",
+            ),
+            ("config = {}", "config.z = {}", "z", "but `b` writes it"),
+            (
+                "config.y = 1",
+                "bind.z = \"y\"",
+                "z",
+                "only the project can decide `z` of `c`, but `a` writes `y` of `b`, which is passed on through `b`",
+            ),
+            (
+                "config.y.in = 1",
+                "bind.z = \"y\"",
+                "z.in",
+                "`a` writes `y.in` of `b`",
+            ),
+            // In case that the project writes none, whether it does or not.
+            (
+                "bind.y = \"x\"\nconfig.y = 1",
+                "bind.z = \"y\"",
+                "z",
+                "`a` writes `y` of `b`",
+            ),
+        ] {
+            let a = &a.replace('\n', ", ");
+            for file in [json!({}), json!({ "x": 1 })] {
+                let errors = errors(a, b, item, file);
+                assert_eq!(errors.len(), 1, "{a}, {b}: {errors:?}");
+                assert!(
+                    errors[0].ends_with(expected) || errors[0].contains(&format!("{expected},")),
+                    "{errors:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_passed_on_in_many_ways_is_followed_once() {
+        let twice = |name: String| {
+            format!("{name} = {{ version = \"1\", bind = {{ x.a = \"x\", x.b = \"x\" }} }}")
+        };
+        let mut mods: Vec<_> = (0..60)
+            .map(|i| module(&format!("m{i}"), &twice(format!("m{}", i + 1))))
+            .collect();
+        mods.push(module("m60", ""));
+        // Nobody writes a value, so nothing is too large.
+        let configs = Configs::new(mods.iter().map(|m| (m, None))).unwrap();
+        let item = Item::new(vec!["x".to_owned()]);
+        assert_eq!(configs.check_project_only("m60", &[item]), []);
     }
 }

@@ -129,6 +129,20 @@ if let Some(found) = config.iter() {
 - A system that asks for a large config in every frame reads all of it each time. Read such a one once, in
   `ModStartup`.
 
+### What only the project may decide
+
+Mods that depend on yours can [write values in its config](#configuring-the-mods-you-use). Where that is not for them
+to choose, such as the address of a server, say so in the schema:
+
+```json
+"server_url": { "type": "string", "x-rmod-project-only": true }
+```
+
+They can still pass on an item of their own config, which the project writes. If they decide the value themselves,
+`rune scribe publish`, `rune scribe install`, `rune run` and `rune pack` refuse it. At a table, it holds for all in
+it. It can only be at an item that `properties` leads to, not in `$defs`, a list or `anyOf`. Adding it to an item that
+is published already is a breaking change.
+
 ### A schema from your code
 
 The schema can be made of the struct that reads the config, with [schemars](https://graham.cool/schemars/).
@@ -203,6 +217,8 @@ smooth = true                          # its `smooth` is your `smooth`
 ```
 
 - Your schema should allow no more than theirs. `scribe publish` warns of simple cases.
+- What [only the project may decide](#what-only-the-project-may-decide) cannot be in `config`, only in `bind`. Mark
+  your own item in the same way, so that mods that use yours leave it to the project too.
 - Only one may write each item: two mods that both write `max_paths` cannot be in one project. So write only
   what you need to.
 - If your mod is made for others to use, require nothing in its config, and leave to components what can

@@ -306,7 +306,7 @@ async fn a_mod_shows_its_config() {
     let schema = r##"{
         "properties": {
             "speed": { "type": "number", "maximum": 3, "default": 0.5, "description": "How <fast>" },
-            "image": { "type": "string", "x-rune-asset": "image" },
+            "image": { "type": "string", "x-rune-asset": "image", "x-rmod-project-only": true },
             "layers": { "additionalProperties": { "properties": { "depth": { "type": "integer" } } } }
         },
         "required": ["image"]
@@ -319,7 +319,7 @@ async fn a_mod_shows_its_config() {
         "config/ui.toml",
         "How &lt;fast&gt;",
         "number, at most 3; <code>0.5</code> by default",
-        "path of an asset (image); required",
+        "path of an asset (image); required; only the project decides it, not a mod",
         "<code>layers.&lt;name&gt;.depth</code>",
     ] {
         assert!(html.contains(part), "{part}: {html}");

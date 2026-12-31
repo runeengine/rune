@@ -4,7 +4,7 @@
 //! keywords, and says nothing where others have a say.
 
 use crate::config_schema::{About, ConfigSchema};
-use crate::{Dependency, Item, Manifest};
+use crate::{Dependency, Item, Manifest, project_only};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
@@ -48,6 +48,7 @@ impl ConfigSchema {
     ) -> Fit {
         let mut fit = Fit::default();
         self.check_values(name, dependency, &mut fit);
+        self.check_project_only(name, dependency, own, &mut fit);
         if let Some(own) = own {
             for (item, from) in &dependency.bind {
                 let theirs = match find(self.schema(), item) {
@@ -97,6 +98,49 @@ impl ConfigSchema {
             }
         }
         fit
+    }
+
+    /// Checks that the other mod leaves to the project what only that decides.
+    fn check_project_only(
+        &self,
+        name: &str,
+        dependency: &Dependency,
+        own: Option<&ConfigSchema>,
+        fit: &mut Fit,
+    ) {
+        let own_items = own.map(ConfigSchema::project_only).unwrap_or_default();
+        for item in self.project_only() {
+            let (first, rest) = item.parts().split_first().expect("an item has a key");
+            let value = rest
+                .iter()
+                .fold(dependency.config.get(first), |value, part| {
+                    value.and_then(|value| value.get(part))
+                });
+            if value.is_some() {
+                fit.errors.push(format!(
+                    "only the project can decide `{item}` of `{name}`, but `config` has it: pass \
+                     it on with `bind`, or leave it out"
+                ));
+            }
+            for (bound, from) in &dependency.bind {
+                let (item, bound) = (item.parts(), bound.parts());
+                // Either can be in the other.
+                if !item.starts_with(bound) && !bound.starts_with(item) {
+                    continue;
+                }
+                let rest = item.get(bound.len()..).unwrap_or_default();
+                let from = Item::new([from.parts(), rest].concat());
+                let is_marked = |own: &Item| from.parts().starts_with(own.parts());
+                if !own_items.iter().any(is_marked) {
+                    fit.warnings.push(format!(
+                        "only the project can decide `{}` of `{name}`, but nothing says so of \
+                         `{from}`, which is passed as that: add `\"{}\": true` to it",
+                        Item::new([bound, rest].concat()),
+                        project_only::KEYWORD
+                    ));
+                }
+            }
+        }
     }
 
     /// Checks the values that the other mod decides.
@@ -687,6 +731,54 @@ mod tests {
                 for (found, expected) in found.iter().zip(expected) {
                     assert!(found.contains(expected), "{dependency}: {found}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn what_only_the_project_decides_is_left_to_it() {
+        let marked = json!({ "x-rmod-project-only": true });
+        let theirs =
+            json!({ "url": marked, "net": { "properties": { "key": marked, "size": true } } });
+        let theirs = schema(&theirs, &json!({}));
+        let own =
+            json!({ "mine": marked, "any": true, "part": { "properties": { "key": marked } } });
+        let own = schema(&own, &json!({}));
+        for (dependency, error, warning) in [
+            ("", "", ""),
+            ("config.net.size = 1", "", ""),
+            (
+                "config.url = 1",
+                "decide `url` of `b`, but `config` has it",
+                "",
+            ),
+            (
+                "config.net.key = {}",
+                "decide `net.key` of `b`, but `config` has it",
+                "",
+            ),
+            ("bind.url = \"mine\"", "", ""),
+            ("bind.url.x = \"mine\"", "", "does not name `url.x`"),
+            ("bind.net = \"part\"", "", ""),
+            ("bind.url = \"any\"", "", "nothing says so of `any`"),
+            (
+                "bind.net = \"any\"",
+                "",
+                "`net.key` of `b`, but nothing says so of `any.key`",
+            ),
+            ("bind.url = \"mine\"\nconfig.url = 1", "`config` has it", ""),
+        ] {
+            let fit = fit(&own, &theirs, dependency);
+            for (found, expected) in [(fit.errors, error), (fit.warnings, warning)] {
+                assert_eq!(
+                    found.len(),
+                    usize::from(!expected.is_empty()),
+                    "{dependency}: {found:?}"
+                );
+                assert!(
+                    found.iter().all(|m| m.contains(expected)),
+                    "{dependency}: {found:?}"
+                );
             }
         }
     }
