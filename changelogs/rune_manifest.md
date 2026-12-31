@@ -13,9 +13,11 @@
   name. Its version is still 1, as files without one are the same.
 - `ModDependency::name`, a mod's own name.
 - The format of `rune.toml`: `[compat]` has the runtimes a project works with, `[runtime.<name>]`
-  settings for one, and `title` in `[project]` what people see. Earlier versions ignore all three.
+  settings for one, and `title` in `[project]` what people see. Every value in `[compat]` has to be a
+  version requirement. Earlier versions ignore all three.
 - `Manifest::rune`, `Manifest::compat`, `Manifest::runtime`, `Project::title`,
-  `Project::display_name`, `check_top_level`, `invalid_name` and `Error::NotForRune`.
+  `Project::display_name`, `check_top_level`, `invalid_name`, `rune_versions`,
+  `RUNTIME_NAME` and `Error::NotForRune`.
 
 ### Changed
 

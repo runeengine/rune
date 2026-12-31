@@ -1,3 +1,0 @@
-{$DOMAIN} {
-	reverse_proxy registry:8080
-}

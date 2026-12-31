@@ -14,20 +14,21 @@
   `[dependencies]`. Earlier versions cannot read such rmods.
 - `ScopedRequirement`, `split_scope`, `is_valid_scope`, `is_valid_bare_name` and `invalid_alias`,
   from `runeengine_rmod_manifest`.
-- The format of rmods: `[compat]` can name other runtimes than Rune, and `[runtime.<name>]` has
-  settings for one. Earlier versions cannot read such rmods.
+- The format of rmods: `[compat]` can name any runtimes, each with a version requirement, and
+  `[runtime.<name>]` has settings for one. Earlier versions cannot read such rmods.
 - The format of rmods: `[config]` in `rmod.toml` names a JSON Schema, which is in the archive and in
   the content hash. Mods without one keep their hash. Earlier versions cannot read such rmods.
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
 - The feature `config`, with `Package::check_config_schema`, and `ConfigSchema`, which checks configs.
-- `NotForRune`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
+- `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 
 ### Changed
 
 - Breaking: `Error::MissingConfigSchema` and `Error::InvalidConfigSchema` are new, and have to be
   handled where errors are matched exhaustively.
-- Breaking: `Compat::rune` is a method, which fails for what is only for other runtimes.
+- Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
+  runtimes.
 - `is_valid_name` accepts names with a scope, which are two directories deep as a path.
 
 ## 0.1.0 - 2026-12-25

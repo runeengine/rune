@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 ///
 /// ```toml
 /// [registries."https://mods.example.com"]
-/// token = "rune_…"
+/// token = "rmod_…"
 /// ```
 ///
 /// The file is only readable by its owner on Unix. Tokens are secrets: anyone who reads the
@@ -118,12 +118,12 @@ mod tests {
         let mut credentials = Credentials::load(&path).unwrap();
         assert_eq!(credentials.token("https://mods.example.com"), None);
 
-        credentials.set_token("https://mods.example.com/", "rune_a");
-        credentials.set_token("http://localhost:8080", "rune_b");
+        credentials.set_token("https://mods.example.com/", "rmod_a");
+        credentials.set_token("http://localhost:8080", "rmod_b");
         credentials.save().unwrap();
         let mut loaded = Credentials::load(&path).unwrap();
         assert_eq!(loaded, credentials);
-        assert_eq!(loaded.token("https://mods.example.com"), Some("rune_a"));
+        assert_eq!(loaded.token("https://mods.example.com"), Some("rmod_a"));
 
         assert!(loaded.remove("http://localhost:8080/"));
         assert!(!loaded.remove("http://localhost:8080"));

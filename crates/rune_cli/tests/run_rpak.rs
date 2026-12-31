@@ -297,7 +297,7 @@ fn an_rpak_for_other_runtimes_is_not_run() {
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(
-        stderr.contains("works with `other`, not with Rune"),
+        stderr.contains("works with `other`, not with `rune`"),
         "{stderr}"
     );
 }

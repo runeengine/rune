@@ -29,7 +29,7 @@ mod lock;
 
 pub use lock::{LOCK_FILE_NAME, LockError, LockedMod, Lockfile, Source};
 
-use rmod::{Compat, NotForRune, RuntimeTables, ScopedRequirement};
+use rmod::{Compat, NotForRuntime, RuntimeTables, ScopedRequirement};
 use semver::{Version, VersionReq};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Visitor};
@@ -41,6 +41,9 @@ use std::str::FromStr;
 
 /// File name of the manifest inside a project directory.
 pub const MANIFEST_FILE_NAME: &str = "rune.toml";
+
+/// What Rune is called among runtimes, in `[compat]` and `[runtime.<name>]`.
+pub const RUNTIME_NAME: &str = "rune";
 
 /// The tables at the top level of a manifest. All other names are reserved for the format.
 const TABLES: [&str; 4] = ["project", "compat", "mods", "runtime"];
@@ -193,7 +196,7 @@ impl Manifest {
     /// by. `None` accepts any version. Fails with [`Error::NotForRune`] if it is only for other
     /// runtimes.
     pub fn rune(&self) -> Result<Option<&VersionReq>, Error> {
-        self.compat.rune().map_err(Error::NotForRune)
+        rune_versions(&self.compat).map_err(Error::NotForRune)
     }
 
     fn validate(&self) -> Result<(), Error> {
@@ -233,6 +236,12 @@ impl FromStr for Manifest {
     }
 }
 
+/// The Rune versions that what has `compat`, a mod or a project, works with: `None` for any. Fails if
+/// it is only for other runtimes.
+pub fn rune_versions(compat: &Compat) -> Result<Option<&VersionReq>, NotForRuntime> {
+    compat.versions(RUNTIME_NAME)
+}
+
 /// Why `name` cannot be the name of a project.
 pub fn invalid_name(name: &str) -> String {
     format!(
@@ -267,7 +276,7 @@ pub enum Error {
     /// The manifest parsed but its contents are inconsistent.
     Invalid(String),
     /// The project is for other runtimes than Rune.
-    NotForRune(NotForRune),
+    NotForRune(NotForRuntime),
 }
 
 impl fmt::Display for Error {
@@ -406,7 +415,7 @@ mod tests {
                 .rune()
                 .unwrap_err()
                 .to_string(),
-            "the project works with `other`, not with Rune"
+            "the project works with `other`, not with `rune`"
         );
     }
 

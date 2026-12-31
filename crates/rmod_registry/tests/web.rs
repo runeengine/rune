@@ -132,7 +132,7 @@ async fn shows_a_mod() {
         &registry,
         "@alice/physics",
         "1.0.0",
-        "\n[compat]\nrune = \"0.0.1\"\n\n[dependencies]\nm = \"@alice/math@0.3\"\n",
+        "\n[compat]\nsome = \"0.0.1\"\nother = \"2\"\n\n[dependencies]\nm = \"@alice/math@0.3\"\n",
     )
     .await;
     publish(&registry, "@alice/physics", "1.1.0", "").await;
@@ -158,7 +158,10 @@ async fn shows_a_mod() {
         "{html}"
     );
     assert!(html.contains("^0.3"), "{html}");
-    assert!(html.contains("^0.0.1"), "{html}");
+    assert!(
+        html.contains("<code>other ^2</code>, <code>some ^0.0.1</code>"),
+        "{html}"
+    );
     assert!(html.contains("2.0 KiB"), "{html}");
     assert!(html.contains("members of <code>@alice</code>"), "{html}");
     assert!(html.contains(r#"href="/mods?q=%40alice%2F""#), "{html}");

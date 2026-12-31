@@ -1,7 +1,7 @@
 //! The rmod package format.
 //!
-//! An rmod is a packaged Rune mod that can be published to the rmod registry and declared
-//! as a dependency in a project's `rune.toml`, where scribe resolves it.
+//! An rmod is a packaged mod that can be published to the rmod registry and declared
+//! as a dependency in a project's manifest, where scribe resolves it.
 //!
 //! The mod manifest (`rmod.toml`) is defined in [`rmod_manifest`] and re-exported here, so
 //! code that handles packages can use `rmod::Manifest`. This crate adds packaging: a
@@ -39,9 +39,9 @@ pub use config_schema::{ConfigError, ConfigSchema};
 pub use content_hash::ContentHash;
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
-    Compat, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo, NotForRune,
-    RuntimeTables, ScopedRequirement, inherit_version, invalid_alias, is_valid_bare_name,
-    is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
+    Compat, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo,
+    NotForRuntime, RuntimeTables, ScopedRequirement, inherit_version, invalid_alias,
+    is_valid_bare_name, is_valid_name, is_valid_runtime_name, is_valid_scope, split_scope,
 };
 
 use std::fmt;

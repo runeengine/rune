@@ -714,37 +714,6 @@ the last one, so built files do not pile up. The key that can push there is only
 job that does, which runs no other tool. Only the book of `main` is published, not one per
 version.
 
-## The registry's image
-
-[`registry-image.yml`](../../.github/workflows/registry-image.yml) builds the image of the
-[rmod registry](../../crates/rmod_registry) server and publishes it to
-`ghcr.io/runeengine/rmod-registry`, when `main` changes the server or what it is built from.
-Started by hand on `main`, it takes fixes of the base image.
-
-- **Tags**: `sha-<commit>`, and `edge` for the newest. When several commits land during a
-  build, only the last of those waiting is built. There is no `latest` or version until the
-  registries have [releases](toolchains.md#tags).
-- **Checked before it is published**:
-  [`check-registry-image.sh`](../../.github/scripts/check-registry-image.sh) runs it. The
-  workflow does not wait for `ci.yml` on `main`, which tested the pull request.
-- **Jobs apart**: building runs the build scripts of every dependency, so only the jobs after
-  it, which build nothing, may write packages.
-- **Dependencies are cached**, which takes a build from about 17 or 18 minutes to 6. `cargo-chef`
-  builds them in a layer of their own, from the manifests and the part of `Cargo.lock` that the
-  server needs, so that other crates' dependencies do not matter. When a build on `main` had
-  to build that layer, it hands it to a job that pushes it to
-  `ghcr.io/runeengine/rmod-registry-cache`; pull requests only read it.
-  - It is not GitHub Actions' cache, whose 10 GB the other workflows need: it takes 1 GB.
-  - Unlike a release, an image can thus hold what an earlier build made. To build everything
-    again and replace the cache, such as after a dependency turned out to be malicious, start
-    the workflow by hand on `main` with "Build the dependencies again".
-  - A new version of the base image of Rust also builds them again.
-- **x86-64 only** for now.
-- **Set up once**: GitHub makes a new package private. After the first publish, an owner of
-  the organization makes it public (the package's settings, "Change visibility"), which takes
-  the organization allowing public packages. The same goes for the cache: until it is public,
-  builds cannot read it, and build everything.
-
 ## Reproducing a build
 
 - The Rust version is pinned, in a `rust-toolchain.toml` at the root, so that local builds
