@@ -10,7 +10,7 @@ DEFINE INDEX rmod_canonical ON rmod FIELDS canonical UNIQUE;
 
 -- Published versions. `version_key` is the version without build metadata, so that
 -- versions differing only there cannot both be published. `manifest` is the version's
--- rmod.toml as published, from which dependencies and Rune compatibility are read.
+-- rmod.toml as published, from which dependencies and compatible runtimes are read.
 -- `checksum` is that of the archive; `content_hash` is that of the mod's files (rmod.toml and
 -- its entry), which identifies the mod in lockfiles whatever archive carries it.
 DEFINE TABLE rmod_version SCHEMAFULL;

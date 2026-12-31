@@ -80,8 +80,10 @@ fn registry(env: &Env) -> Result<Registry<SurrealAccountStore, SurrealPackageSto
         optional(env, "RMOD_REGISTRY_WORKOS_CLIENT_ID"),
         optional(env, "RMOD_REGISTRY_WORKOS_API_KEY"),
     ) {
-        let mut provider =
-            WorkOsProvider::from_credentials(api_key, client_id).with_display_name("Rune account");
+        let mut provider = WorkOsProvider::from_credentials(api_key, client_id);
+        if let Some(name) = optional(env, "RMOD_REGISTRY_WORKOS_DISPLAY_NAME") {
+            provider = provider.with_display_name(name);
+        }
         if let Some(environment) = optional(env, "RMOD_REGISTRY_WORKOS_ENVIRONMENT_CLIENT_ID") {
             provider = provider.with_environment_client_id(environment);
         }
@@ -98,7 +100,7 @@ fn database(env: &Env) -> Result<Database> {
     };
     let database = HttpDatabase::new(
         &required(env, "RMOD_REGISTRY_DB")?,
-        &optional(env, "RMOD_REGISTRY_DB_NAMESPACE").unwrap_or_else(|| "rune".to_owned()),
+        &optional(env, "RMOD_REGISTRY_DB_NAMESPACE").unwrap_or_else(|| "registry".to_owned()),
         &optional(env, "RMOD_REGISTRY_DB_DATABASE").unwrap_or_else(|| "rmod".to_owned()),
         credentials,
     );

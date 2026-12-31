@@ -1,6 +1,6 @@
 [package]
 name = "runeengine_rmod"
-description = "The rmod package format for Rune mods"
+description = "The rmod package format, for mods made of a WebAssembly component"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true

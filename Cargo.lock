@@ -9235,6 +9235,7 @@ name = "runeengine_rpak_web"
 version = "0.0.0"
 dependencies = [
  "js-sys",
+ "runeengine_manifest",
  "runeengine_rpak",
  "semver",
  "wasm-bindgen",

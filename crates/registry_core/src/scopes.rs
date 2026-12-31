@@ -64,7 +64,7 @@ impl Scope {
 
 /// Names that no account or scope can be made with.
 ///
-/// Those of Rune's own products ([`ReservedNames::ALWAYS`]) are reserved in every registry; the
+/// Those of the package formats ([`ReservedNames::ALWAYS`]) are reserved in every registry; the
 /// others are each registry's to choose, and are [`ReservedNames::DEFAULT`] unless it does.
 /// Written as the latter, separated by commas.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,26 +74,36 @@ pub struct ReservedNames {
 
 impl ReservedNames {
     /// Reserved in every registry, whatever its settings.
-    pub const ALWAYS: &[&str] = &[
-        "rune",
-        "runeengine",
-        "rune-engine",
-        "rpak",
-        "rpaks",
-        "rmod",
-        "rmods",
-        "scribe",
-    ];
+    pub const ALWAYS: &[&str] = &["rmod", "rmods", "rpak", "rpaks"];
 
     /// Reserved too, unless a registry chooses others.
     pub const DEFAULT: &[&str] = &[
         // General terms.
-        "mod", "mods", // Claiming to be official.
-        "official", "std", "core", // Claiming to run the registry.
-        "admin", "support", "security", "staff", "system", "root",
+        "mod",
+        "mods",
+        // Claiming to be official.
+        "official",
+        "std",
+        "core",
+        // Claiming to run the registry.
+        "admin",
+        "support",
+        "security",
+        "staff",
+        "system",
+        "root",
+        // Rune, whose project makes this registry, and its package manager.
+        "rune",
+        "runeengine",
+        "rune-engine",
+        "scribe",
         // What Rune is built on. Handed to those projects if they ask.
-        "bevy", "wasvy", // Placeholders.
-        "example", "test", "local",
+        "bevy",
+        "wasvy",
+        // Placeholders.
+        "example",
+        "test",
+        "local",
     ];
 
     pub fn contains(&self, name: &str) -> bool {
@@ -166,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn reserved_names_are_chosen_but_for_runes_own() {
+    fn reserved_names_are_chosen_but_for_the_formats() {
         let default = ReservedNames::default();
         for name in ReservedNames::ALWAYS.iter().chain(ReservedNames::DEFAULT) {
             assert!(is_valid_name(name), "{name}");
@@ -178,10 +188,11 @@ mod tests {
         let chosen: ReservedNames = "acme, admin,".parse().unwrap();
         assert!(chosen.contains("acme") && chosen.contains("admin"));
         assert!(!chosen.contains("core"));
-        assert!(chosen.contains("rune-engine"));
+        assert!(!chosen.contains("rune"));
+        assert!(chosen.contains("rmod"));
         let none: ReservedNames = "".parse().unwrap();
         assert!(!none.contains("admin"));
-        assert!(none.contains("scribe"));
+        assert!(none.contains("rpaks"));
         assert!("@core".parse::<ReservedNames>().is_err());
     }
 }

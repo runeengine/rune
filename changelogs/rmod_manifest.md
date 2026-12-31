@@ -15,18 +15,19 @@
   name such mods, under aliases (`physics = "@alice/physics@1.2"`). Earlier versions cannot read
   either.
 - `ScopedRequirement`, `split_scope`, `is_valid_scope`, `is_valid_bare_name` and `invalid_alias`.
-- The format of `rmod.toml`: `[compat]` can name other runtimes than Rune, and `[runtime.<name>]`
-  has settings for one. Earlier versions cannot read either.
+- The format of `rmod.toml`: `[compat]` can name any runtimes, each with a version requirement, and
+  `[runtime.<name>]` has settings for one. Earlier versions cannot read either.
 - The format of `rmod.toml`: `[config]`, with the path of a JSON Schema in `schema`, says that the mod
   takes a config. Earlier versions cannot read it. `Manifest::config` and `ConfigInfo` have it.
-- `Compat::others`, `Compat::is_empty`, `NotForRune`, `RuntimeTables`, `Manifest::runtime` and
-  `is_valid_runtime_name`. `Compat` can be serialized.
+- `Compat::versions`, `Compat::runtimes`, `Compat::is_empty`, `NotForRuntime`, `RuntimeTables`,
+  `Manifest::runtime` and `is_valid_runtime_name`. `Compat` can be serialized.
 
 ### Changed
 
 - Breaking: `Manifest` has a new field, `config`.
 - An entry cannot be named `rmod.toml` in other case, nor be in a directory of that name.
-- Breaking: `Compat::rune` is a method, which fails for what is only for other runtimes.
+- Breaking: `Compat::versions("rune")` replaces `Compat::rune`. It fails for what is only for other
+  runtimes. No runtime is known by name anymore.
 - `is_valid_name` accepts names with a scope, which are two directories deep as a path.
 - `Manifest::dependencies` is keyed by the mods' own names, not by the keys of `[dependencies]`,
   which are now aliases. For bare names they are the same.

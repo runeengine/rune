@@ -133,7 +133,7 @@ fn a_project_can_be_for_other_runtimes_too() {
     };
     assert_fails(
         &with("rnue = \"0.3\"\n"),
-        "works with `rnue`, not with Rune",
+        "works with `rnue`, not with `rune`",
     );
     assert_fails(&with("rune = \"0.3\"\n[other]\na = 1\n"), "\"other\"");
     assert!(!project.path("game-0.1.0.rpak").exists());
@@ -150,7 +150,7 @@ fn a_project_can_be_for_other_runtimes_too() {
     );
     assert_fails(
         &project.pack(&["game"]),
-        "mod `ui` 0.2.0 works with `other`, not with Rune",
+        "mod `ui` 0.2.0 works with `other`, not with `rune`",
     );
 }
 

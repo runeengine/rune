@@ -20,11 +20,11 @@ pass secrets that way rather than as options, which other users of the machine c
 |---|---|---|
 | `--listen` | `RPAK_REGISTRY_LISTEN` | Address to listen on |
 | `--db` | `RPAK_REGISTRY_DB` | `surrealkv://<dir>` (embedded, `surrealkv://rpak-registry/db` by default), `ws://<host>` for a SurrealDB server, or `mem://` |
-| `--namespace`, `--database` | `RPAK_REGISTRY_DB_NAMESPACE`, `RPAK_REGISTRY_DB_DATABASE` | `rune` and `rpak` by default |
+| `--namespace`, `--database` | `RPAK_REGISTRY_DB_NAMESPACE`, `RPAK_REGISTRY_DB_DATABASE` | `registry` and `rpak` by default |
 | `--public-url` | `RPAK_REGISTRY_PUBLIC_URL` | Address browsers use. Defaults to `http://<listen>` |
 | `--workos-client-id`, `--workos-api-key` | `RPAK_REGISTRY_WORKOS_CLIENT_ID`, `RPAK_REGISTRY_WORKOS_API_KEY` | WorkOS AuthKit |
 | `--workos-environment-client-id` | `RPAK_REGISTRY_WORKOS_ENVIRONMENT_CLIENT_ID` | Client id of the WorkOS environment's default application, if `--workos-client-id` is another one |
-| `--workos-display-name` | `RPAK_REGISTRY_WORKOS_DISPLAY_NAME` | Button text, `Rune account` by default |
+| `--workos-display-name` | `RPAK_REGISTRY_WORKOS_DISPLAY_NAME` | Button text, `WorkOS` by default |
 
 Register `<public URL>/auth/workos/callback` as a redirect URI of the WorkOS application, and
 `<public URL>/` as a sign-out URI: signing out ends the WorkOS session too, and comes back

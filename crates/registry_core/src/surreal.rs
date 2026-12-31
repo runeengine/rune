@@ -229,7 +229,7 @@ impl SurrealAccountStore {
 
 const ACCOUNT_FIELDS: &str = "uid, provider, subject, login, created_at";
 const TOKEN_FIELDS: &str =
-    "uid, user, name, hash, permissions, packages, created_at, expires_at, last_used_at";
+    "uid, user, name, hash, registry, permissions, packages, created_at, expires_at, last_used_at";
 
 #[derive(Debug, Clone, SurrealValue)]
 struct AccountRow {
@@ -260,6 +260,7 @@ struct TokenRow {
     user: String,
     name: String,
     hash: String,
+    registry: String,
     permissions: Vec<String>,
     packages: Option<Vec<String>>,
     created_at: Datetime,
@@ -281,12 +282,14 @@ impl TryFrom<TokenRow> for ApiToken {
             })
             .collect::<Result<_, _>>()?;
         let hash = row.hash.parse().map_err(corrupt)?;
+        let registry = row.registry.parse().map_err(corrupt)?;
         Ok(ApiToken {
             id: TokenId(row.uid),
             user: UserId(row.user),
             name: row.name,
             hash,
             grant: Grant {
+                registry,
                 permissions,
                 packages: row.packages.map(|p| p.into_iter().collect()),
             },
@@ -400,6 +403,7 @@ impl AccountStore for SurrealAccountStore {
             user: token.user.0,
             name: token.name,
             hash: token.hash.to_string(),
+            registry: token.grant.registry.to_string(),
             permissions: token
                 .grant
                 .permissions
@@ -869,8 +873,10 @@ pub fn from_datetime(datetime: &Datetime) -> Timestamp {
 mod tests {
     use super::*;
     use crate::accounts::{authenticate, issue_token};
-    use crate::auth::TokenSecret;
+    use crate::auth::{RegistryKind, TokenSecret};
     use jiff::ToSpan;
+
+    const MODS: RegistryKind = RegistryKind::Rmod;
 
     async fn store() -> SurrealAccountStore {
         let db = connect("mem://", "test", "test", None).await.unwrap();
@@ -1032,13 +1038,19 @@ mod tests {
             .unwrap();
 
         let grant = Grant {
+            registry: RegistryKind::Rpak,
             permissions: [Permission::PublishUpdate, Permission::Yank].into(),
             packages: Some(["ui".to_owned()].into()),
         };
         let (token, secret) = issue_token(&store, &user.id, "laptop".into(), grant, now, None)
             .await
             .unwrap();
-        let (found_user, found_token) = authenticate(&store, &secret, now).await.unwrap().unwrap();
+        assert_eq!(
+            authenticate(&store, MODS, &secret, now).await.unwrap(),
+            None
+        );
+        let found = authenticate(&store, RegistryKind::Rpak, &secret, now).await;
+        let (found_user, found_token) = found.unwrap().unwrap();
         assert_eq!(found_user, user);
         assert_eq!(found_token, token);
         assert_eq!(
@@ -1049,7 +1061,10 @@ mod tests {
         let other = store.sign_in(github("2"), "bob".into(), now).await.unwrap();
         assert!(!store.revoke_token(&other.id, &token.id).await.unwrap());
         assert!(store.revoke_token(&user.id, &token.id).await.unwrap());
-        assert_eq!(authenticate(&store, &secret, now).await.unwrap(), None);
+        assert_eq!(
+            authenticate(&store, MODS, &secret, now).await.unwrap(),
+            None
+        );
         assert!(store.tokens(&user.id).await.unwrap().is_empty());
 
         let expires_at = now + 1.hour();
@@ -1057,25 +1072,42 @@ mod tests {
             &store,
             &user.id,
             "ci".into(),
-            Grant::full(),
+            Grant::full(MODS),
             now,
             Some(expires_at),
         )
         .await
         .unwrap();
-        assert!(authenticate(&store, &secret, now).await.unwrap().is_some());
+        assert!(
+            authenticate(&store, MODS, &secret, now)
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(
-            authenticate(&store, &secret, expires_at).await.unwrap(),
+            authenticate(&store, MODS, &secret, expires_at)
+                .await
+                .unwrap(),
             None
         );
 
-        let unknown = TokenSecret::generate();
-        assert_eq!(authenticate(&store, &unknown, now).await.unwrap(), None);
+        let unknown = TokenSecret::generate(MODS);
+        assert_eq!(
+            authenticate(&store, MODS, &unknown, now).await.unwrap(),
+            None
+        );
 
         let missing_user = UserId("missing".into());
-        let err = issue_token(&store, &missing_user, "x".into(), Grant::full(), now, None)
-            .await
-            .unwrap_err();
+        let err = issue_token(
+            &store,
+            &missing_user,
+            "x".into(),
+            Grant::full(MODS),
+            now,
+            None,
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, StoreError::Conflict(_)), "{err}");
     }
 

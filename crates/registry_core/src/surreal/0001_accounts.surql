@@ -20,6 +20,8 @@ DEFINE FIELD uid ON api_token TYPE string;
 DEFINE FIELD user ON api_token TYPE string;
 DEFINE FIELD name ON api_token TYPE string;
 DEFINE FIELD hash ON api_token TYPE string;
+-- The one it is for, `rmod` or `rpak`: registries may share this database.
+DEFINE FIELD registry ON api_token TYPE string;
 DEFINE FIELD permissions ON api_token TYPE array<string>;
 DEFINE FIELD packages ON api_token TYPE option<array<string>>;
 DEFINE FIELD created_at ON api_token TYPE datetime;
