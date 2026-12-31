@@ -2,6 +2,7 @@ mod cli;
 mod config;
 mod config_file;
 mod config_show;
+mod html;
 mod mods;
 mod package_manager;
 mod pick;
@@ -78,6 +79,10 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         }
     };
 
+    if html::is_for(&project_dir) {
+        return html_command(args, toolchain, bundled, &project_dir);
+    }
+
     let launch = Launch {
         project_dir,
         minimal: args.minimal,
@@ -91,6 +96,45 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         Build::IfCargo
     };
     toolchain::run(toolchain, &launch, bundled, args.offline, build, args.web)
+}
+
+/// Runs the project in `project_dir`, a web export of another engine.
+fn html_command(
+    args: &RunArgs,
+    toolchain: Option<&Override>,
+    bundled: bool,
+    project_dir: &Path,
+) -> ExitCode {
+    // None of these could have an effect.
+    let refused = if toolchain.is_some() {
+        Some("+TOOLCHAIN")
+    } else if args.minimal {
+        Some("--minimal")
+    } else if !args.args.is_empty() {
+        Some("arguments after `--`")
+    } else {
+        None
+    };
+    let result = match refused {
+        Some(option) => Err(format!(
+            "a project for `{}` runs in the browser, and cannot be run with {option}",
+            rpak_site::RUNTIME_NAME
+        )),
+        // Its saves are to be told apart by more than where it was unpacked (see
+        // docs/design/web-exports.md, "Identity").
+        None if bundled => Err(format!(
+            "`rune` cannot run rpaks for `{}` yet, only project directories",
+            rpak_site::RUNTIME_NAME
+        )),
+        None => html::run(project_dir),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `bytes`, to be read.

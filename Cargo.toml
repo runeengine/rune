@@ -28,6 +28,7 @@ rmod_client = { package = "runeengine_rmod_client", version = "0.1.1", path = "c
 rmod_registry = { package = "runeengine_rmod_registry", path = "crates/rmod_registry" }
 rpak = { package = "runeengine_rpak", version = "0.0.1", path = "crates/rpak" }
 rpak_manifest = { package = "runeengine_rpak_manifest", version = "0.1.0", path = "crates/rpak_manifest" }
+rpak_site = { package = "runeengine_rpak_site", version = "0.1.0", path = "crates/rpak_site" }
 rune = { package = "runeengine", version = "0.0.3", path = "crates/rune" }
 rune_manifest = { package = "runeengine_manifest", version = "0.1.0", path = "crates/rune_manifest" }
 rune_toolchain = { package = "runeengine_toolchain", version = "0.1.1", path = "crates/rune_toolchain" }

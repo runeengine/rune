@@ -58,6 +58,10 @@ and the binary is `rune`.
   - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-web-server`,
     which no release does yet (see
     [`docs/design/web.md`](https://github.com/runeengine/rune/blob/main/docs/design/web.md)).
+  - A project directory with `html` in `[compat]`, and not `rune`, has a web export of another engine, such
+    as Godot, in its `assets`. It is served on this machine and opened in the browser, without a
+    toolchain (`RUNE_WEB_OPEN=0` only says where). Experimental, and not for rpaks yet (see
+    [`docs/design/web-exports.md`](https://github.com/runeengine/rune/blob/main/docs/design/web-exports.md)).
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
 - `rune pack [PATH] [--output FILE] [--offline] [--no-build]`: packs the project in `PATH` (default: the

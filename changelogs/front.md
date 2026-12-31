@@ -42,6 +42,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   refused.
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
+- `rune run` runs games that other engines, such as Godot and GDevelop, exported for the web: in a project
+  directory, with the export in `assets` and `html = "1"` in `[compat]`. It opens them in the browser.
+  Experimental: `rune pack` does not pack them yet, and what `html = "1"` means may change.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
 - Mods that other mods depend on need not be in `rune.toml`: `rune run`, `rune pack` and
