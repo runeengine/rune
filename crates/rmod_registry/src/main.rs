@@ -18,8 +18,8 @@ use registry_core::surreal::{
 };
 use registry_core::web::WebConfig;
 use registry_core::{
-    AccountStore, FsBlobStore, Grant, Identity, RegistryKind, ReservedNames, TokenId, User,
-    issue_token,
+    AccountStore, FsBlobStore, Grant, Identity, RegistryKind, ReservedNames, SiteStore, TokenId,
+    User, issue_token,
 };
 use rmod_registry::{Registry, SurrealPackageStore, router, surreal};
 use std::net::SocketAddr;
