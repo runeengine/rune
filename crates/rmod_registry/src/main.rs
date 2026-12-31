@@ -236,12 +236,13 @@ struct NameArgs {
 
 #[derive(Debug, Args)]
 struct DbArgs {
-    /// Database endpoint: `surrealkv://<dir>` (embedded), `ws://<host>` (SurrealDB server)
-    /// or `mem://` (in memory, lost on exit)
-    #[arg(
-        long,
-        env = "RMOD_REGISTRY_DB",
-        default_value = "surrealkv://rmod-registry/db"
+    /// Database endpoint: `ws://<host>` or `wss://<host>` (SurrealDB server) or, in builds with
+    /// the feature `embedded`, `surrealkv://<dir>` (embedded) or `mem://` (in memory, lost on
+    /// exit)
+    #[arg(long, env = "RMOD_REGISTRY_DB")]
+    #[cfg_attr(
+        feature = "embedded",
+        arg(default_value = "surrealkv://rmod-registry/db")
     )]
     db: String,
     /// Database namespace

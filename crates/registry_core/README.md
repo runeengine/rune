@@ -98,7 +98,8 @@ migrations.
   `mem://` for tests, `surrealkv://<dir>` to embed the database (a self-hosted registry then
   needs nothing else running), or `ws://<host>` for a SurrealDB server. The registry binary
   enables the engines it supports with the `surrealdb` features `kv-mem`, `kv-surrealkv` and
-  `protocol-ws`.
+  `protocol-ws`. The first two bring in all of SurrealDB (`surrealdb-core`), so `rmod_registry`
+  only has them with its own feature `embedded`.
 - `migrate(db, component, migrations)` applies each migration not yet recorded in the
   `_migration` table, in its own transaction with its record. A registry runs this crate's
   `MIGRATIONS` under `registry_core`, then its own under its own component name. A database

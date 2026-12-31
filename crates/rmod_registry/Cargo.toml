@@ -20,6 +20,15 @@ name = "rmod_registry"
 path = "src/main.rs"
 required-features = ["server"]
 
+# These start the server with a database embedded.
+[[test]]
+name = "shutdown"
+required-features = ["embedded"]
+
+[[test]]
+name = "token"
+required-features = ["embedded"]
+
 [dependencies]
 axum.workspace = true
 clap = { workspace = true, features = ["derive", "env"], optional = true }
@@ -39,7 +48,7 @@ url.workspace = true
 
 [features]
 default = ["server"]
-# The server of the binary, with the databases it can embed. Without, only the library, for
+# The server of the binary, for a database on a SurrealDB server. Without, only the library, for
 # rmod_registry_worker.
 server = [
     "axum/http1",
@@ -49,11 +58,12 @@ server = [
     "dep:clap",
     "dep:tokio",
     "dep:tracing-subscriber",
-    "surrealdb/kv-mem",
-    "surrealdb/kv-surrealkv",
     "surrealdb/protocol-ws",
     "surrealdb/rustls",
 ]
+# The databases the server can embed. Not by default: they bring in all of SurrealDB
+# (surrealdb-core), which takes long to build.
+embedded = ["server", "surrealdb/kv-mem", "surrealdb/kv-surrealkv"]
 
 [dev-dependencies]
 http-body-util.workspace = true
