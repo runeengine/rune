@@ -1,9 +1,9 @@
 # One set of accounts for the official services
 
-Status: decided; steps 1 to 5 of the [order of work](#order-of-work) are done. The official rmod
-and rpak registries, and services added later, share accounts, logins and scopes by asking an
-accounts server, which alone has them in its database. Someone who hosts a registry can still run it
-as one server with one database.
+Status: decided; steps 1 to 5 of the [order of work](#order-of-work) are done, and so is the code of
+step 6, but rmod.io is not moved yet. The official rmod and rpak registries, and services added later,
+share accounts, logins and scopes by asking an accounts server, which alone has them in its database.
+Someone who hosts a registry can still run it as one server with one database.
 
 This replaces the decision to have both registries use one database, which is now under
 [Instead of it](#instead-of-it).
@@ -154,6 +154,8 @@ with `fetch`; elsewhere, over HTTPS.
 - A service binding does not go over the public internet, and costs no further request, only the CPU
   time of both Workers. It is limited to Workers of one Cloudflare account.
 - One request may invoke 32 Workers at most, one more reason for few, larger questions.
+- The registry gives up after the same 5 seconds, and what is asked is the same, so that only the way there
+  differs (`ServiceTransport`).
 - Workers' own RPC would work on Workers only, so the native servers would need a second protocol.
 - The accounts server has a public address too, for signing in. Its API for registries therefore asks
   for a key, one for each registry, also through a binding. The key allows reading, and exchanging the
@@ -187,6 +189,7 @@ moving the data and changing the settings.
 | `accounts_api` | The paths of the accounts server's API, and what is sent, as `rmod_api` has for the rmod registry |
 | `accounts_server` | The server: signing in, logins and scopes |
 | `accounts_server_worker` | The server on Cloudflare Workers, as `rmod_registry_worker` is |
+| `worker_common` | What the Workers share: their settings, and asking the accounts server through the binding |
 | `registry_core` | `AccountStore` and its database, as before, and the client: an `AccountDirectory` that asks the accounts server |
 
 `AccountStore` stays in `registry_core` because a registry hosted by itself uses it too. Once a service
@@ -220,16 +223,28 @@ pages and API there, and `scribe scope` is told the registry's own address.
 
 What is published there is for testing, and is not moved. Accounts and tokens are made again.
 
+How to run each server is in the READMEs of
+[`accounts_server_worker`](../../crates/accounts_server_worker/README.md#deploying) and
+[`rmod_registry_worker`](../../crates/rmod_registry_worker/README.md#deploying). In order:
+
 1. Make the databases `accounts` and `rmod` in the namespace `rune`, with a user each, and migrate
    them. The old database, `rmod` in `registry`, stays.
-2. Deploy the accounts server. It has to be there first: a Worker with a binding to one that does not
-   exist cannot be deployed.
-3. Register its callback and sign-out addresses at WorkOS.
-4. Deploy the registry with the binding and the new database.
-5. Check signing in, reserved names, making a scope, publishing, and what works while the accounts
-   server is unreachable. Until this is done, going back is deploying the old version and settings.
-6. Remove the WorkOS secrets from the registry, its old addresses at WorkOS, the old database and the
+2. Make the key of the registry, with `openssl rand -hex 32`.
+3. Deploy the accounts server and give it its secrets. It has to be there first: a Worker with a binding
+   to one that does not exist cannot be deployed.
+4. Register its callback and sign-out addresses at WorkOS.
+5. Check signing in at the accounts server, and that reserved names are refused. Nothing of rmod.io has
+   changed so far.
+6. Give the registry its key, `RMOD_REGISTRY_ACCOUNTS_SERVER_KEY`, and deploy it. Then set the username
+   and password of the new database: the namespace changes with the deployment, so until both are done
+   the registry answers with errors.
+7. Check signing in, making a scope and a token, publishing, and signing out. Until this is done, going
+   back is deploying the version before, with the old username and password.
+8. Remove the WorkOS secrets from the registry, its old addresses at WorkOS, the old database and the
    test archives.
+
+That mods can be read while the accounts server is unreachable is checked on a machine, with
+`wrangler dev`, as both servers there are the real ones.
 
 ## Order of work
 
@@ -242,7 +257,7 @@ Each is a pull request:
    move here. Done, but for its Worker and the binding, which are step 6.
 5. Manage scopes there, with `scribe scope`. Done, but that `scribe` gets its token by itself, which is
    step 7.
-6. Its Worker, the move of rmod.io, and instructions for both.
+6. Its Worker, the move of rmod.io, and instructions for both. The Worker and the instructions are done.
 7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it.
 
 The rpak registry has no publishing yet, and is made this way from the start.

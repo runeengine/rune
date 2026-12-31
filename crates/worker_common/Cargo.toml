@@ -1,0 +1,27 @@
+[package]
+name = "runeengine_worker_common"
+description = "What the servers on Cloudflare Workers share"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Built on by those Workers alone: not published on crates.io.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "worker_common"
+
+# Only for Workers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
+[target.'cfg(target_family = "wasm")'.dependencies]
+registry_core = { workspace = true, features = ["surrealdb-http", "web", "workos"] }
+tokio = { workspace = true, features = ["macros"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt"] }
+worker.workspace = true
+
+[lints]
+workspace = true

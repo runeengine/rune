@@ -4,7 +4,7 @@
 *.wasm
 # Secrets.
 .env
-# Of crates/rmod_registry_worker: what it is built into, Wrangler's local data, and secrets.
-/crates/rmod_registry_worker/build
+# Of the servers on Cloudflare Workers: what they are built into, Wrangler's local data, and secrets.
+/crates/*_worker/build
 .wrangler
 .dev.vars

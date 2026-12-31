@@ -14,10 +14,8 @@ command = "worker-build --release"
 
 [vars]
 RMOD_REGISTRY_PUBLIC_URL = "https://rmod.io"
-RMOD_REGISTRY_DB_NAMESPACE = "registry"
-RMOD_REGISTRY_WORKOS_DISPLAY_NAME = "Rune account"
-# The default ones, then those of this project and of what it is built on.
-RMOD_REGISTRY_RESERVED_NAMES = "mod,mods,official,std,core,admin,support,security,staff,system,root,example,test,local,rune,runeengine,rune-engine,scribe,bevy,wasvy"
+RMOD_REGISTRY_DB_NAMESPACE = "rune"
+RMOD_REGISTRY_ACCOUNTS_SERVER = "https://accounts.runeengine.org"
 
 [observability]
 enabled = true
@@ -25,6 +23,11 @@ enabled = true
 [dev]
 ip = "127.0.0.1"
 port = 8080
+
+# The accounts server (../accounts_server_worker), asked without going over the public internet.
+[[services]]
+binding = "ACCOUNTS"
+service = "accounts-server"
 
 [[r2_buckets]]
 binding = "ARCHIVES"

@@ -879,7 +879,8 @@ and a `rune-rt` installed so is outside what the front manages and cannot be cho
 project; registries are run from their own builds by self-hosters. `rmod_registry` has a
 library too, but only for `runeengine_rmod_registry_worker`, which runs it on Cloudflare
 Workers and is not published either, and for tests to start one; it is not meant to be built
-on by others. `registry_core` and `accounts_api` are built on by the servers alone, so
+on by others. The same goes for `accounts_server` and `runeengine_accounts_server_worker`;
+`runeengine_worker_common`, which both Workers share, is not published either. `registry_core` and `accounts_api` are built on by the servers alone, so
 published they would be crates of the registries' release that nothing else on crates.io uses,
 with an API to keep under semver for no one. They still belong to a release, whose version they
 take (the runtime's is the Rune version), so the

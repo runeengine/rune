@@ -18,7 +18,7 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// How long the accounts server may take to answer. Short, so that one that hangs is like one that
 /// is down.
-const TIMEOUT: Duration = Duration::from_secs(5);
+pub const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A request to the accounts server: a `POST` of JSON if it has a body, else a `GET`.
 pub struct AccountsRequest {
@@ -36,7 +36,8 @@ pub struct AccountsAnswer {
     pub body: Vec<u8>,
 }
 
-/// How requests get to the accounts server. An error is that it could not be reached.
+/// How requests get to the accounts server. An error is that it could not be reached, or did not
+/// answer within [`TIMEOUT`].
 pub trait AccountsTransport: Send + Sync {
     fn send(
         &self,

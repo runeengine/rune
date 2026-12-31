@@ -1,0 +1,29 @@
+[package]
+name = "runeengine_accounts_server_worker"
+description = "The accounts server on Cloudflare Workers, with SurrealDB elsewhere"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Deployed from its own builds: not published on crates.io.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for Workers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
+[target.'cfg(target_family = "wasm")'.dependencies]
+accounts_server = { workspace = true, default-features = false }
+axum.workspace = true
+registry_core = { workspace = true, features = ["surrealdb-http", "web"] }
+tower = { workspace = true, features = ["util"] }
+tracing.workspace = true
+worker.workspace = true
+worker_common.workspace = true
+
+[lints]
+workspace = true

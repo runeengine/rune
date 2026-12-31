@@ -34,6 +34,7 @@ rune_toolchain = { package = "runeengine_toolchain", version = "0.1.1", path = "
 scribe = { package = "runeengine_scribe", version = "0.2.0", path = "crates/scribe" }
 scribe_resolver = { package = "runeengine_scribe_resolver", version = "0.1.0", path = "crates/scribe_resolver" }
 wasvy_jco = { path = "crates/wasvy_jco" }
+worker_common = { package = "runeengine_worker_common", path = "crates/worker_common" }
 
 # Engine
 bevy = { version = "0.20.1", default-features = false }
