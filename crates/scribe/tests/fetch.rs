@@ -56,12 +56,10 @@ impl FakeRegistry {
             "[mod]\nname = \"{name}\"\nversion = \"{version}\"\nentry = \"{name}.wasm\"\n\n\
              [compat]\nrune = \"{compat}\"\n"
         );
-        let archive = Package::new(manifest, b"\0asm".to_vec())
-            .unwrap()
-            .to_archive();
-        self.publish_archive(name, version, false, archive);
+        let package = Package::new(manifest, b"\0asm".to_vec()).unwrap();
+        self.publish_archive(name, version, false, package.to_archive());
         let (entry, _) = self.mods.get_mut(name).unwrap().last_mut().unwrap();
-        entry.compat = compat.parse::<semver::VersionReq>().unwrap().into();
+        entry.compat = package.manifest().compat.clone();
     }
 
     fn set_yanked(&mut self, name: &str, yanked: bool) {

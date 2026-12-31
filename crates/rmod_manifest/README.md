@@ -1,8 +1,8 @@
 # rmod_manifest (`runeengine_rmod_manifest`)
 
-Data model and parser for `rmod.toml`, the manifest of a Rune mod.
+Data model and parser for `rmod.toml`, the manifest of a mod.
 
-The manifest is read by everything that looks at a mod: the runtime that loads it, scribe
+The manifest is read by everything that looks at a mod: the runtimes that load it, scribe
 that resolves and stores it, the rmod registry that indexes it and the registry API types.
 Keeping it in its own small crate, apart from [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod) and its archive handling, lets
 each of them read the same structs without pulling in packaging dependencies (like
@@ -17,15 +17,17 @@ version = "0.1.0"
 description = "A minimal mod"            # optional
 entry = "minimal_mod.wasm"               # relative to rmod.toml
 
-[compat]                                 # optional
-rune = "0.0.1"                           # Rune versions the mod works with
+[compat]                                 # optional: the runtimes it works with
+some-runtime = "0.3"                     # and the versions of each that will do
 
-[runtime.rune]                           # optional: settings that only Rune reads; it has none yet
+[runtime.some-runtime]                   # optional: settings that only that runtime reads
 
 [dependencies]                           # optional
 physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 ```
 
+- `[compat]` names runtimes, any one of which is enough. Every value is a version requirement as in
+  `[dependencies]`, whatever the runtime. Without the table, the mod works with any runtime.
 - A mod has a bare name, as here, or one in a scope: `@alice/minimal_mod`. Scopes have lowercase
   letters, digits and `-`, as logins of registries do.
 - The keys of `[dependencies]` are aliases, which only this file uses: `Manifest::dependencies` has
@@ -44,9 +46,10 @@ version = { from = "Cargo.toml" }        # or "package.json"
   needed.
 - Packages have the version itself: `inherit_version` puts it in when a mod is published, stored
   or packed. An archive whose `rmod.toml` names a file instead is refused.
-- `scribe` and `rune` from before this cannot read such a mod directory.
+- `scribe` from before this cannot read such a mod directory.
 
-The format is a draft and will change.
+The format is a draft and will change. Its rules are in
+[`docs/design/rmod-format.md`](https://github.com/runeengine/rune/blob/main/docs/design/rmod-format.md).
 
 ## Usage
 

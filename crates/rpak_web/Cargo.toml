@@ -19,6 +19,7 @@ crate-type = ["cdylib"]
 [target.'cfg(target_family = "wasm")'.dependencies]
 js-sys.workspace = true
 rpak.workspace = true
+rune_manifest.workspace = true
 semver.workspace = true
 wasm-bindgen.workspace = true
 
