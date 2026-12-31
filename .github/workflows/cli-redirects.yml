@@ -43,4 +43,4 @@ jobs:
         run: bash .github/scripts/update-install-redirects.sh "${GITHUB_REF_NAME#cli/v}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ZONE_ID: f0d718c349e8981d3353a49111a45eab # runeengine.org; not a secret
+          CLOUDFLARE_ZONE_ID: d7adc89b11579e229749675dafd83141 # runeengine.org; not a secret
