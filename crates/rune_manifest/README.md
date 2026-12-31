@@ -13,7 +13,7 @@ This crate adds what that, [`rpak`](https://github.com/runeengine/rune/tree/main
 |---|---|
 | `MANIFEST_FILE_NAME`, `LOCK_FILE_NAME`, `PROJECT_FILES` | `rune.toml` and `rune.lock` |
 | `RUNTIME_NAME` | `rune`, in `[compat]` and `[runtime.<name>]` |
-| `RESERVED_KEYWORDS` | `x-rune-`, what Rune's keywords in schemas of configs start with |
+| `CONFIG_KEYWORDS`, `check_asset` | `x-rune-asset`, Rune's keyword in schemas of configs |
 
 It is shared by the tools of Rune: the rune CLI, scribe and the registries.
 

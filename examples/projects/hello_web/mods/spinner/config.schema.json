@@ -15,6 +15,12 @@
       "default": 0.02,
       "minimum": -3,
       "maximum": 3
+    },
+    "image": {
+      "type": "string",
+      "title": "Image",
+      "description": "An image to show above the text, in the assets of the project. Without it, there is none",
+      "x-rune-asset": "image"
     }
   },
   "additionalProperties": false

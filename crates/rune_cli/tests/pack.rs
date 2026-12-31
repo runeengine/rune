@@ -328,3 +328,39 @@ fn a_config_needs_a_mod_with_a_good_schema() {
     );
     assert_fails(&project.pack(&["game"]), "`ui` is not in [mods]");
 }
+
+#[test]
+fn configs_name_assets_that_are_there() {
+    let project = with_config(
+        r##"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "enemies": { "items": { "properties": { "image": { "$ref": "#/$defs/image" } } } }
+            },
+            "$defs": { "image": { "type": "string", "x-rune-asset": "image" } }
+        }"##,
+    );
+    project.write("game/assets/img/a.png", "png");
+    project.write("game/assets/raw/b.png", "png");
+    project.write("game/assets/c.txt", "text");
+    project.write("game/.rpakignore", "/assets/raw/\n");
+    let pack = |image: &str| {
+        let config = format!("[[enemies]]\n[[enemies]]\nimage = '{image}'\n");
+        project.write("game/config/ui.toml", &config);
+        project.pack(&["game"])
+    };
+    for (image, expected) in [
+        ("img/b.png", "there is no file `assets/img/b.png`"),
+        ("raw/b.png", "`assets/raw/b.png` is left out of rpaks"),
+        ("c.txt", "`c.txt` is not an image"),
+        ("../game/assets/img/a.png", "must be a relative path"),
+        ("rmod-ui://a.png", "must not contain"),
+    ] {
+        let output = pack(image);
+        assert_fails(&output, "config/ui.toml: `enemies[1].image`: ");
+        assert_fails(&output, expected);
+    }
+    let output = pack("img/a.png");
+    assert!(output.status.success(), "{output:?}");
+}

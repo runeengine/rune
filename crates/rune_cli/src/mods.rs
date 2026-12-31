@@ -2,7 +2,7 @@
 //! mod list (see "Resolving mods" in `docs/design/toolchains.md`): runtimes never read
 //! `rune.lock`, so its format can change with the front alone.
 
-use crate::config::Config;
+use crate::config::{Config, Purpose};
 use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
@@ -43,11 +43,16 @@ pub enum Build {
 /// Mods of the project's own are then built, as `build` says; `offline` holds for Cargo too.
 ///
 /// [`REGISTRY_ENV`]: scribe::cli::REGISTRY_ENV
-pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<ProjectMods, String> {
+pub fn resolve(
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+    purpose: Purpose,
+) -> Result<ProjectMods, String> {
     let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
     let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     if manifest.mods.is_empty() {
-        return list(project_dir, requirement, Vec::new());
+        return list(project_dir, requirement, Vec::new(), purpose);
     }
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
@@ -97,7 +102,7 @@ pub fn resolve(project_dir: &Path, offline: bool, build: Build) -> Result<Projec
     }
     let resolved =
         scribe::resolve(&manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    list(project_dir, requirement, resolved)
+    list(project_dir, requirement, resolved, purpose)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
@@ -135,11 +140,12 @@ fn build_mods(
 }
 
 /// The mods `resolved`, of the project in `project_dir` with `requirement`, if all of them fit it, and
-/// the project's configs fit them.
+/// the project's configs fit them (see [`crate::config::read`]).
 pub fn list(
     project_dir: &Path,
     requirement: Option<&VersionReq>,
     resolved: Vec<ResolvedMod>,
+    purpose: Purpose,
 ) -> Result<ProjectMods, String> {
     let incompatible = scribe::incompatible_mods(requirement, &resolved);
     if !incompatible.is_empty() {
@@ -149,7 +155,7 @@ pub fn list(
         }
         .to_string());
     }
-    let configs = crate::config::read(project_dir, &resolved)?;
+    let configs = crate::config::read(project_dir, &resolved, purpose)?;
     let mods = resolved
         .into_iter()
         .map(|module| LaunchMod {

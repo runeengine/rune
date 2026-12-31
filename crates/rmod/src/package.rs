@@ -268,15 +268,14 @@ impl Package {
 
     /// Checks that the schema of the mod's config, if it takes one, is
     /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas),
-    /// without keywords that start with one of `reserved` (see
-    /// [`ConfigSchema::parse`](crate::ConfigSchema::parse)). What publishes a mod does this, so that
+    /// by the `keywords` of a runtime. What publishes a mod does this, so that
     /// no version with another is ever published.
     #[cfg(feature = "config")]
-    pub fn check_config_schema(&self, reserved: &[&str]) -> Result<(), Error> {
+    pub fn check_config_schema(&self, keywords: crate::Keywords<'_>) -> Result<(), Error> {
         let (Some(schema), Some(config)) = (&self.config_schema, &self.manifest.config) else {
             return Ok(());
         };
-        match crate::config_schema::check(schema, reserved) {
+        match crate::config_schema::check(schema, keywords) {
             Ok(_) => Ok(()),
             Err(reason) => Err(Error::InvalidConfigSchema {
                 path: config.schema.clone(),

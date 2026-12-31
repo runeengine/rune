@@ -309,7 +309,10 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
         let schema = r#"{
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
-            "properties": { "speed": { "type": "number" } }
+            "properties": {
+                "speed": { "type": "number" },
+                "image": { "type": "string", "x-rune-asset": "image" }
+            }
         }"#;
         let manifest = "[mod]\nname = \"@alice/ui\"\nversion = \"0.1.0\"\nentry = \"mod.wasm\"\n\
                         [config]\nschema = \"config.schema.json\"\n";
@@ -322,7 +325,9 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
         let ui = rmod::Package::from_files(files.into()).unwrap();
         let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\
                        [compat]\nrune = \"0.0.3\"\n[mods]\nui = { path = \"ui\" }\n";
-        let package = Package::new(project.to_owned(), None, [("ui".to_owned(), ui)], [].into())
+        // Hidden, as `.rpakignore` can allow.
+        let assets = BTreeMap::from([(".img/a.png".to_owned(), b"png".to_vec())]);
+        let package = Package::new(project.to_owned(), None, [("ui".to_owned(), ui)], assets)
             .unwrap()
             .with_configs([("ui".to_owned(), config.to_owned())].into())
             .unwrap();
@@ -345,6 +350,14 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
     assert!(!output.status.success());
     let message = stderr(&output);
     assert!(message.contains("config/ui.toml: `speed`"), "{message}");
+
+    let output = run("image = \".img/a.png\"\n");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = run("image = \"b.png\"\n");
+    assert!(!output.status.success());
+    let message = stderr(&output);
+    let expected = "config/ui.toml: `image`: there is no file `assets/b.png`";
+    assert!(message.contains(expected), "{message}");
 
     // Whoever made the rpak does not get to command the terminal.
     let output = run("speed = \u{1b}[2J\n");

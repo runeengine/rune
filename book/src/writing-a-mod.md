@@ -117,5 +117,25 @@ if let Some(found) = config.iter() {
 - A system that asks for a large config in every frame reads all of it each time. Read such a one once, in
   `ModStartup`.
 
+### Assets
+
+A mod has no assets of its own, but the project can choose one for it. Say in the schema that a string is
+the path of an image:
+
+```json
+"image": { "type": "string", "x-rune-asset": "image" }
+```
+
+`rune run` and `rune pack` then check that the file is there. `"file"` in place of `"image"` takes any
+file. In a component, an asset is its path, so this shows the image:
+
+```rust
+let sprite = serde_json::json!({ "image": { "Path": config.image } });
+commands.spawn(&[("bevy_sprite::sprite::Sprite".to_owned(), serde_json::to_vec(&sprite).unwrap())]);
+```
+
+The runtime has to have been built with what draws it, as those of the toolchains are. Fonts cannot be used
+like this yet.
+
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
-like that.
+with a config and an image.

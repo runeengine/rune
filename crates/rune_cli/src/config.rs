@@ -4,8 +4,17 @@
 use rmod::ConfigSchema;
 use scribe::ResolvedMod;
 use serde_json::Value;
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+/// What a project is read for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Run,
+    /// Its configs cannot name assets that are left out of the rpak.
+    Pack,
+}
 
 /// What a mod that takes a config gets.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,14 +27,19 @@ pub struct Config {
 /// The configs in `project_dir`, of a project with `mods`, by the aliases of the mods: one for each
 /// mod that takes a config. A file that is missing counts as an empty one.
 ///
-/// Fails if a file is for no such mod, or if a config does not fit the schema of its mod, and says all
-/// that is wrong with them, not only the first.
-pub fn read(project_dir: &Path, mods: &[ResolvedMod]) -> Result<BTreeMap<String, Config>, String> {
+/// Fails if a file is for no such mod, or if a config does not fit the schema of its mod or names assets
+/// that are not there for `purpose`, and says all that is wrong with them, not only the first.
+pub fn read(
+    project_dir: &Path,
+    mods: &[ResolvedMod],
+    purpose: Purpose,
+) -> Result<BTreeMap<String, Config>, String> {
     let takes_config = mods
         .iter()
         .map(|module| (module.alias.as_str(), module.config_schema.is_some()))
         .collect();
     let files = rpak::read_configs(project_dir, &takes_config).map_err(|e| e.to_string())?;
+    let assets = Arc::new(Assets::new(project_dir, purpose));
     let mut configs = BTreeMap::new();
     let mut errors = Vec::new();
     for module in mods {
@@ -35,7 +49,9 @@ pub fn read(project_dir: &Path, mods: &[ResolvedMod]) -> Result<BTreeMap<String,
         let schema = std::fs::read_to_string(schema)
             .map_err(|e| format!("{}: {e}", schema.display()))
             .and_then(|text| {
-                ConfigSchema::parse(&text, rune_manifest::RESERVED_KEYWORDS)
+                let assets = Arc::clone(&assets);
+                let check = move |kind: &str, path: &str| assets.check(kind, path);
+                ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, check)
                     .map_err(|e| format!("invalid config schema {}: {e}", schema.display()))
             });
         let file = files.get(&module.alias);
@@ -83,4 +99,50 @@ fn read_one(
             .collect::<Vec<_>>()
     })?;
     Ok(value)
+}
+
+/// The paths of the assets in an rpak of the project, and of the files that are left out of one.
+type AssetPaths = (BTreeSet<String>, BTreeSet<String>);
+
+/// The assets that configs can name.
+struct Assets {
+    project_dir: PathBuf,
+    purpose: Purpose,
+    /// Only looked for when a config names an asset.
+    paths: OnceLock<Result<AssetPaths, String>>,
+}
+
+impl Assets {
+    fn new(project_dir: &Path, purpose: Purpose) -> Self {
+        Self {
+            project_dir: project_dir.to_owned(),
+            purpose,
+            paths: OnceLock::new(),
+        }
+    }
+
+    fn list(&self) -> Result<AssetPaths, String> {
+        let (paths, excluded) = rpak::list_assets(&self.project_dir).map_err(|e| e.to_string())?;
+        let excluded = excluded.into_iter().map(|file| file.path).collect();
+        Ok((paths, excluded))
+    }
+
+    /// Checks that there is an asset `path` of `kind`, or says why not.
+    fn check(&self, kind: &str, path: &str) -> Result<(), String> {
+        rune_manifest::check_asset(kind, path)?;
+        let (paths, excluded) = self.paths.get_or_init(|| self.list()).as_ref()?;
+        let file = format!("{}/{path}", rpak::ASSETS_DIR);
+        // An rpak that was unpacked has no `.rpakignore`, which may have taken a hidden file back.
+        let is_excluded = excluded.contains(&file);
+        if paths.contains(path) || (is_excluded && self.purpose == Purpose::Run) {
+            Ok(())
+        } else if is_excluded {
+            Err(format!(
+                "`{file}` is left out of rpaks, by {} or as a hidden file",
+                rpak::IGNORE_FILE_NAME
+            ))
+        } else {
+            Err(format!("there is no file `{file}`"))
+        }
+    }
 }

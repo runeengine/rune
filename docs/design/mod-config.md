@@ -1,15 +1,15 @@
 # What a mod exposes, and how a project fills it in
 
-Status: draft design. Implemented are steps 2 to 4 of [the steps](#steps): mods have schemas, the
-configs of projects are checked by them, and mods get them. Decided are that a mod takes
+Status: draft design. Implemented are steps 1 to 5 of [the steps](#steps): mods have schemas, the
+configs of projects are checked by them, and mods get them and can use the assets they name. Decided are that a mod takes
 one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
 only, that a mod passes values on to the mods it depends on without the project seeing those, and
 that only one may write each item of a config. The rest is a proposal. What is implemented,
 and has to be followed today, is in the specifications of [rmods](../../spec/rmod.md) and
 [rpaks](../../spec/rpak.md). This is why it is so, and what is to come.
 
-What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, only the way [a
-config gets to a mod](#passing-them-to-the-mod) has been run, natively and in a browser.
+What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, [how a
+config gets to a mod](#passing-them-to-the-mod) and [how it uses an asset](#using-it) have been run.
 
 ## Goal
 
@@ -99,8 +99,8 @@ be allowed later:
   text, so no published pattern can make a check hang.
 - **Keywords that a runtime has reserved are refused until they mean something.** Otherwise mods
   published before could have one with a mistake in it. The format of rmods knows no runtime, so `rmod`
-  is given what they start with: `x-rune-` by the tools of Rune, which refuse `x-rune-asset` too, for
-  now. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
+  is given them: by the tools of Rune, that they start with `x-rune-`, and that
+  [`x-rune-asset`](#assets) is the only one there is. Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is.
 
 ### Written from code
 
@@ -565,18 +565,19 @@ keyword of ours, whose value says what the file has to be:
 | `"file"` | Any |
 
 Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by
-its ending only. It works at any depth, so a list of enemies can have an image for each. More
-kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet.
+its ending only. `rune pack` also checks that the file is not left out of the rpak. It works at any depth, so a list of enemies can have an image for each. More
+kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet. The exact
+rules are in the [specification](../../spec/rmod.md#keywords-of-runtimes).
 
 ### Using it
 
 The path alone is of little use: a mod cannot make a `Sprite` of it. Components pass between a mod
 and Bevy as JSON, and the image of a `Sprite` is a `Handle<Image>`, which does not go through JSON
-as wasvy converts it.
+as wasvy converts it by itself.
 
 Bevy has what is needed. `HandleDeserializeProcessor` reads a handle from a path and starts loading
 the file, and `HandleSerializeProcessor` writes it back. wasvy takes another codec, with
-`with_codec`. Rune would give it one that is `JsonCodec` with these two and the asset server:
+`with_codec`. Rune gives it one that is `JsonCodec` with these two and the asset server:
 
 ```rust
 component(SPRITE, json!({ "image": { "Path": config.background } }))
@@ -586,9 +587,12 @@ component(SPRITE, json!({ "image": { "Path": config.background } }))
   only for what a config names.
 - **It covers only assets that Bevy registers for reflection.** `Image` is. `Font` is not in 0.20,
   so fonts need something else.
-- Whether a component can leave out its other fields, as above, has to be tried.
-- **This is the part to try first**: the rest is ordinary code, but if this does not work, assets
-  need an interface of their own.
+- **A component can leave out its other fields**, as above, if it has a default, as `Sprite` does.
+- **Reading a component whose asset is of no file fails**, such as an image that was drawn while
+  running. JSON has no way to say which it is, and a mod that sets the component again would lose it.
+  One without any asset, such as a `Sprite` that is a plain color, passes.
+- A mod can name any path, not only one from its config. Bevy refuses those that lead out
+  of the directories it reads assets and mods from.
 
 ### What is left out
 
@@ -657,13 +661,13 @@ once there are several.
 
 Each is of use without the next.
 
-1. **Try the codec**: a mod that shows a `Sprite` from a path, natively and in a browser.
+1. **Try the codec** (done): a mod that shows a `Sprite` from a path.
 2. **A schema in mods** (done): `[config]` in `rmod.toml`, and the schema in archives and the content
    hash, checked by `scribe publish` and the registry.
 3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
 4. **Pass** (done): the list of mods, the entities, and `hello_web` with its text and speed in a config.
-5. **Assets**: `x-rune-asset`, with the codec of step 1.
+5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
 6. **Dependencies of mods**, picked by scribe without being in `[mods]`. This is a change of its own,
    which has to settle what names such a mod in rpaks and in the list of mods, as it has no alias.
 7. **Configs of dependencies**: dependencies as tables, with `config` and `bind`, and one writer for

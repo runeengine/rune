@@ -13,6 +13,7 @@ wit_bindgen::generate!({
 use wasvy::ecs::app::{QueryFor, Schedule, System};
 
 const CAMERA: &str = "bevy_camera::components::Camera2d";
+const SPRITE: &str = "bevy_sprite::sprite::Sprite";
 const TEXT: &str = "bevy_sprite::text2d::Text2d";
 const TRANSFORM: &str = "bevy_transform::components::transform::Transform";
 
@@ -26,6 +27,8 @@ struct Config {
     text: String,
     /// Radians the text turns every frame.
     speed: f64,
+    /// Path of an asset.
+    image: Option<String>,
 }
 
 impl Default for Config {
@@ -33,6 +36,7 @@ impl Default for Config {
         Self {
             text: "Hello from a mod".to_owned(),
             speed: 0.02,
+            image: None,
         }
     }
 }
@@ -48,6 +52,14 @@ impl Config {
 }
 
 struct Spinner;
+
+fn transform(translation: [f64; 3], scale: f64) -> Value {
+    json!({
+        "translation": translation,
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [scale, scale, 1.0],
+    })
+}
 
 fn component(path: &str, value: Value) -> (String, Vec<u8>) {
     (path.to_owned(), value.to_string().into_bytes())
@@ -75,15 +87,15 @@ impl Guest for Spinner {
         commands.spawn(&[component(CAMERA, json!({}))]);
         commands.spawn(&[
             component(TEXT, json!(config.text)),
-            component(
-                TRANSFORM,
-                json!({
-                    "translation": [0.0, 0.0, 0.0],
-                    "rotation": [0.0, 0.0, 0.0, 1.0],
-                    "scale": [2.0, 2.0, 1.0],
-                }),
-            ),
+            component(TRANSFORM, transform([0.0, 0.0, 0.0], 2.0)),
         ]);
+        if let Some(image) = config.image {
+            commands.spawn(&[
+                // It starts loading here. What is left out is as Bevy has it by default.
+                component(SPRITE, json!({ "image": { "Path": image } })),
+                component(TRANSFORM, transform([0.0, 210.0, 0.0], 1.0)),
+            ]);
+        }
     }
 
     fn spin(query: Query, config: Query) {

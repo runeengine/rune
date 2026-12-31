@@ -189,9 +189,22 @@ This holds for definitions too that nothing refers to. It does not hold for valu
 
 Keywords that start with `x-<name>-` are for the runtime called `<name>`: `x-rune-` for Rune.
 
-- The tools of a runtime must refuse those of its own that they do not know. **Rune has none yet, so
-  all that start with `x-rune-` are refused.**
+- The tools of a runtime must refuse those of its own that they do not know.
 - They must ignore those of other runtimes, as other keywords they do not know.
+
+Rune has one, `x-rune-asset`: a string is an asset of the project. Its value must be a kind in this table:
+
+| Kind | Files |
+|---|---|
+| `"image"` | Those whose names end in `.png`, `.bmp`, `.gif`, `.jpg`, `.jpeg` or `.webp`, in upper or lower case |
+| `"file"` | Any |
+
+It says nothing of values that are no strings, so a schema should have `"type": "string"` next to it. The
+string in a config
+
+- must be the path of a file inside `assets/`, written as [those in the manifest](#paths), and without `#`;
+- must end as its kind says. What is in the file need not be checked;
+- must name a file that is there, in the same case. When an rpak is made, that is one that goes in it.
 
 ## Archives
 

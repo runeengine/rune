@@ -1,4 +1,5 @@
 mod builder;
+mod codec;
 mod mods;
 mod reader;
 
@@ -8,7 +9,7 @@ pub use reader::DirReader;
 
 use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
-use bevy::asset::{AssetApp, AssetPlugin};
+use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::resource::Resource;
 use bevy::log::{DEFAULT_FILTER, Level, LogPlugin};
 use std::ffi::OsString;
@@ -115,11 +116,12 @@ impl Plugin for RunePlugin {
         }
 
         app.insert_resource(ProjectArgs(self.args.clone()));
+        let codec = codec::AssetCodec(app.world().resource::<AssetServer>().clone());
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_plugins(wasvy::prelude::ModLoaderPlugin::default());
+        app.add_plugins(wasvy::prelude::ModLoaderPlugin::default().with_codec(codec));
         // There is no wasmtime to run mods: the app adds the plugin that loads them.
         #[cfg(target_arch = "wasm32")]
-        app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default());
+        app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default().with_codec(codec));
         mods::load_mods_at_startup(app, &self.mods);
     }
 }
@@ -127,7 +129,6 @@ impl Plugin for RunePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::asset::AssetServer;
     use bevy::asset::io::{AssetReader, AssetReaderError, PathStream, Reader, VecReader};
     use bevy::ecs::reflect::{AppTypeRegistry, ReflectComponent};
     use bevy::reflect::{ReflectDeserialize, ReflectSerialize};

@@ -10,7 +10,7 @@ pub use rpak_manifest::{
     ProjectFiles, Source, check_top_level, invalid_name,
 };
 
-use rmod::{Compat, NotForRuntime};
+use rmod::{AssetKeyword, Compat, Keywords, NotForRuntime};
 use semver::VersionReq;
 use std::path::Path;
 
@@ -29,9 +29,44 @@ pub const PROJECT_FILES: ProjectFiles<'_> = ProjectFiles {
 /// What Rune is called among runtimes: in `[compat]` and `[runtime.<name>]` of projects and mods.
 pub const RUNTIME_NAME: &str = "rune";
 
-/// What the keywords start with that Rune adds to the JSON Schema of a mod's config. None of them
-/// means anything yet, so all are refused.
-pub const RESERVED_KEYWORDS: &[&str] = &["x-rune-"];
+/// The keywords that Rune adds to the JSON Schema of a mod's config. `x-rune-asset` says that a string
+/// is an asset (see [`check_asset`]). All others that start with `x-rune-` are refused.
+pub const CONFIG_KEYWORDS: Keywords<'_> = Keywords {
+    reserved: &["x-rune-"],
+    asset: Some(AssetKeyword {
+        name: "x-rune-asset",
+        kinds: &[IMAGE, FILE],
+    }),
+};
+
+/// The kind of assets that are images.
+const IMAGE: &str = "image";
+/// The kind of assets that can be anything.
+const FILE: &str = "file";
+
+/// How the names of images end, in lower case: what the runtime reads (`image_formats` of `rune`).
+const IMAGE_EXTENSIONS: &[&str] = &["png", "bmp", "gif", "jpg", "jpeg", "webp"];
+
+/// Checks that `path`, a string in a config, can be that of an asset of `kind`, one of those in
+/// [`CONFIG_KEYWORDS`], and says why not. Whether there is such an asset is not checked.
+pub fn check_asset(kind: &str, path: &str) -> Result<(), String> {
+    rmod::check_path(path).map_err(|e| format!("the path `{path}` of an asset {e}"))?;
+    // Bevy takes what comes after it for a part of the asset.
+    if path.contains('#') {
+        return Err(format!(
+            "the path `{path}` of an asset must not contain `#`"
+        ));
+    }
+    let extension = Path::new(path).extension().unwrap_or_default();
+    let is = |known: &&str| extension.eq_ignore_ascii_case(known);
+    if kind == IMAGE && !IMAGE_EXTENSIONS.iter().any(is) {
+        return Err(format!(
+            "`{path}` is not an image: its name must end in .{}",
+            IMAGE_EXTENSIONS.join(", .")
+        ));
+    }
+    Ok(())
+}
 
 /// Reads `rune.toml` in the project directory `dir`. Whether the project is for Rune is not checked: see
 /// [`project_versions`].
@@ -106,5 +141,26 @@ mod tests {
             read_lockfile(dir.path()).unwrap(),
             Some(Lockfile::default())
         );
+    }
+
+    #[test]
+    fn assets_are_checked_by_path_and_kind() {
+        for path in ["a.png", "img/a.b.JPG", "\u{f6} 1.webp"] {
+            assert_eq!(check_asset(IMAGE, path), Ok(()), "{path}");
+        }
+        assert_eq!(check_asset(FILE, "data/a"), Ok(()));
+        check_asset(FILE, "../a").unwrap_err();
+        for (path, expected) in [
+            ("../a.png", "relative"),
+            ("/a.png", "relative"),
+            ("rmod-ui://a.png", "must not contain"),
+            ("a#b.png", "`#`"),
+            ("a.ogg", "is not an image"),
+            ("png", "is not an image"),
+            ("", "relative"),
+        ] {
+            let error = check_asset(IMAGE, path).unwrap_err();
+            assert!(error.contains(expected), "{path}: {error}");
+        }
     }
 }

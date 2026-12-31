@@ -53,6 +53,9 @@ Some mods can be configured. The values go in `config/<alias>.toml`, where the a
 gravity = 9.8
 ```
 
+Where a mod takes an image or another file, write its path inside `assets`, as in
+`background = "img/sky.png"`.
+
 Which values there are is in the mod's JSON Schema, which `[config]` in its `rmod.toml` names.
 `rune run` and `rune pack` check the file by it before anything starts, and say what is wrong. Without a
 file, the mod uses its own values, unless it requires one. Everyone who has the packed project can

@@ -31,12 +31,14 @@ mod checksum;
 #[cfg(feature = "config")]
 mod config_schema;
 mod content_hash;
+mod keywords;
 mod package;
 
 pub use checksum::{Checksum, ParseChecksumError};
 #[cfg(feature = "config")]
 pub use config_schema::{ConfigError, ConfigSchema};
 pub use content_hash::ContentHash;
+pub use keywords::{AssetKeyword, Keywords};
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use rmod_manifest::{
     Compat, ConfigInfo, Error as ManifestError, MANIFEST_FILE_NAME, Manifest, ModInfo,
