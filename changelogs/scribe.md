@@ -16,7 +16,10 @@
 - Mods in scopes, such as `@alice/physics`: `install`, `resolve` and the mod store take them.
 - `ResolvedMod::alias`, what the project calls the mod.
 - The commands `scope create`, `scope list`, `scope add` and `scope remove`, as
-  `cli::ScopeCommand`, and `Error::NoScope`.
+  `cli::ScopeCommand`, and `Error::NoScope`. Changing a scope needs a token of its own, which starts
+  with `account_`, at the server that keeps the accounts of the registry: `Error::NoAccountToken`.
+- `Credentials::account_token`, `set_account_token`, `remove_account` and `has_account_tokens`. The
+  command `login` saves these tokens too, apart from those for registries, and `logout` forgets both.
 - Mods that take a config: their schema is stored, and `publish` checks it.
   `ResolvedMod::config_schema` has its path.
 - What mods depend on is picked, downloaded, locked and resolved without being in `rune.toml`, with versions
