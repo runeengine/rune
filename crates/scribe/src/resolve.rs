@@ -53,8 +53,8 @@ impl fmt::Display for Unresolved {
 /// Reads `rune.toml` and, if there is one, `rune.lock` in `project_dir`, and resolves the
 /// mods they declare.
 pub fn resolve_project(project_dir: &Path, store: &ModStore) -> Result<Vec<ResolvedMod>, Error> {
-    let manifest = Manifest::from_project_dir(project_dir).map_err(Error::ProjectManifest)?;
-    let lock = Lockfile::from_project_dir(project_dir).map_err(Error::Lockfile)?;
+    let manifest = rune_manifest::read_manifest(project_dir).map_err(Error::ProjectManifest)?;
+    let lock = rune_manifest::read_lockfile(project_dir).map_err(Error::Lockfile)?;
     resolve(&manifest, project_dir, store, lock.as_ref())
 }
 
@@ -77,7 +77,7 @@ pub fn resolve(
         source,
     })?;
 
-    let rune = manifest.rune().map_err(Error::ProjectManifest)?;
+    let rune = rune_manifest::project_versions(manifest).map_err(Error::ProjectManifest)?;
     let rune = rune.as_ref();
     let mut resolved = Vec::new();
     let mut manifests = Vec::new();

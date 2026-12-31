@@ -319,7 +319,7 @@ where
             tr {
                 th { "Rune" }
                 td {
-                    @match rune_manifest::rune_versions(&shown.manifest.compat) {
+                    @match rune_manifest::mod_versions(&shown.manifest.compat) {
                         Ok(Some(rune)) => { code { (display(rune)) } }
                         Ok(None) => { span.muted { "any version" } }
                         Err(e) => { span.muted { (display(&e)) } }

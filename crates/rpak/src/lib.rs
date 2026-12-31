@@ -17,8 +17,8 @@ mod package;
 pub use configs::{CONFIG_DIR, config_path, read_configs};
 pub use package::{
     ARCHIVE_EXTENSION, ASSETS_DIR, LOCK_NAME, Limits, MANIFEST_NAME, MODS_DIR, Package,
-    ProjectFiles,
 };
+pub use rpak_manifest::ProjectFiles;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -46,9 +46,9 @@ pub enum Error {
     /// The project's `.rpakignore` is invalid.
     Ignore(String),
     /// The package's manifest is invalid.
-    Manifest(rune_manifest::Error),
+    Manifest(rpak_manifest::Error),
     /// The package's lockfile is invalid.
-    Lockfile(rune_manifest::LockError),
+    Lockfile(rpak_manifest::LockError),
     /// A bundled mod is invalid.
     Mod { name: String, source: rmod::Error },
     /// The bundled mods are not those the project declares.

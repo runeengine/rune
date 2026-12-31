@@ -8,7 +8,7 @@
 ### Added
 
 - Building, reading, checking and unpacking rpaks. The format is a draft. Mods are kept by the
-  aliases `rune.toml` gives them. In an rpak, the manifest and lockfile are `rpak.toml` and
+  aliases the manifest gives them. In an rpak, the manifest and lockfile are `rpak.toml` and
   `rpak.lock`, whatever runtime it is for.
 - The schemas that mods have for their configs are in rpaks, next to the entries.
 - The configs a project gives its mods, `config/<alias>.toml`: `Package::with_configs`,

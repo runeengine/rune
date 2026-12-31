@@ -4,7 +4,6 @@ use crate::{CreatedMod, Error, ModOrigin, RuneHome};
 use clap::{Args, Subcommand};
 use rmod_api::{ErrorCode, Role, SearchQuery};
 use rmod_client::Client;
-use rune_manifest::Lockfile;
 use semver::Version;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -334,9 +333,9 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
         ScribeCommand::Install { project, registry } => {
             let project_dir = project.clone().unwrap_or_else(|| PathBuf::from("."));
             let store = RuneHome::from_env()?.mod_store();
-            let manifest = rune_manifest::Manifest::from_project_dir(&project_dir)
-                .map_err(Error::ProjectManifest)?;
-            let lock = Lockfile::from_project_dir(&project_dir).map_err(Error::Lockfile)?;
+            let manifest =
+                rune_manifest::read_manifest(&project_dir).map_err(Error::ProjectManifest)?;
+            let lock = rune_manifest::read_lockfile(&project_dir).map_err(Error::Lockfile)?;
             let installed = crate::install(
                 &manifest,
                 lock.as_ref(),
@@ -351,14 +350,13 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
                 );
             }
             if lock.as_ref() != Some(&installed.lockfile) {
-                installed
-                    .lockfile
-                    .write_to_project_dir(&project_dir)
+                rune_manifest::write_lockfile(&project_dir, &installed.lockfile)
                     .map_err(Error::Lockfile)?;
                 println!("Updated {}", rune_manifest::LOCK_FILE_NAME);
             }
             let mods = crate::resolve(&manifest, &project_dir, &store, Some(&installed.lockfile))?;
-            let requirement = manifest.rune().map_err(Error::ProjectManifest)?;
+            let requirement =
+                rune_manifest::project_versions(&manifest).map_err(Error::ProjectManifest)?;
             let incompatible = crate::incompatible_mods(requirement.as_ref(), &mods);
             if !incompatible.is_empty() {
                 return Err(Error::Incompatible {

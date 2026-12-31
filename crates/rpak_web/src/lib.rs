@@ -35,7 +35,7 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
     let project = &package.manifest().project;
     check(
         "the project",
-        package.manifest().rune()?.as_ref(),
+        rune_manifest::project_versions(package.manifest())?.as_ref(),
         version.as_ref(),
     )?;
 
@@ -55,7 +55,7 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
 
     let mods = Array::new();
     for (alias, module) in package.mods() {
-        let compat = rune_manifest::rune_versions(&module.manifest().compat);
+        let compat = rune_manifest::mod_versions(&module.manifest().compat);
         let compat = compat.map_err(|e| JsError::new(&format!("mod `{alias}` {e}")))?;
         check(&format!("mod `{alias}`"), compat.as_ref(), version.as_ref())?;
         mods.push(&object(&[

@@ -148,7 +148,7 @@ async fn publish_index_download_yank() {
     );
     assert_eq!(entry.dependencies["@alice/math"].to_string(), "^0.3");
     assert_eq!(
-        rune_manifest::rune_versions(&entry.compat)
+        rune_manifest::mod_versions(&entry.compat)
             .unwrap()
             .unwrap()
             .to_string(),

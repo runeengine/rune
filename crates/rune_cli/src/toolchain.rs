@@ -2,7 +2,7 @@
 
 use crate::cli::ToolchainCommand;
 use crate::mods::Build;
-use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
+use rune_manifest::MANIFEST_FILE_NAME;
 use rune_toolchain::{
     ARCHIVE_SIGNATURE_EXTENSION, Dist, EXIT_USAGE, Launch, Override, Request, Server, TARGET,
     Toolchain, Toolchains, TrustedKeys,
@@ -85,9 +85,9 @@ fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
     let project = std::env::current_dir()
         .ok()
         .filter(|dir| dir.join(MANIFEST_FILE_NAME).is_file())
-        .map(|dir| Manifest::from_project_dir(&dir))
+        .map(|dir| rune_manifest::read_manifest(&dir))
         .transpose()?;
-    let (project, not_for_rune) = match project.as_ref().map(Manifest::rune) {
+    let (project, not_for_rune) = match project.as_ref().map(rune_manifest::project_versions) {
         Some(Ok(requirement)) => (Some(requirement), None),
         Some(Err(e)) => (None, Some(e)),
         None => (None, None),
@@ -169,8 +169,8 @@ fn gc(toolchains: &Toolchains, dry_run: bool) -> Result<(), Box<dyn std::error::
             continue;
         }
         // The project's requirement as it is now, or else as it was when last run.
-        let rune = match Manifest::from_project_dir(&project.dir) {
-            Ok(manifest) => match manifest.rune() {
+        let rune = match rune_manifest::read_manifest(&project.dir) {
+            Ok(manifest) => match rune_manifest::project_versions(&manifest) {
                 Ok(requirement) => requirement,
                 // It is for other runtimes now, and needs none of these.
                 Err(_) => continue,
@@ -233,10 +233,10 @@ fn gc(toolchains: &Toolchains, dry_run: bool) -> Result<(), Box<dyn std::error::
 /// Remembers that the project in `launch` was run, for `rune toolchain gc`. Running does not
 /// depend on it, so a failure is only reported.
 fn remember(toolchains: &Toolchains, launch: &Launch) {
-    let Ok(manifest) = Manifest::from_project_dir(&launch.project_dir) else {
+    let Ok(manifest) = rune_manifest::read_manifest(&launch.project_dir) else {
         return;
     };
-    let Ok(requirement) = manifest.rune() else {
+    let Ok(requirement) = rune_manifest::project_versions(&manifest) else {
         return;
     };
     if let Err(e) = toolchains.remember_project(&launch.project_dir, requirement.as_ref()) {

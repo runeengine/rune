@@ -5,19 +5,13 @@
 use crate::mods::Build;
 use crate::size;
 use rmod::Compat;
-use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package, ProjectFiles};
-use rune_manifest::{LOCK_FILE_NAME, MANIFEST_FILE_NAME, Manifest, RUNTIME_NAME, rune_versions};
+use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, Excluded, Limits, MODS_DIR, Package};
+use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, mod_versions};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-
-/// What Rune calls the files of the format in a project directory.
-const PROJECT_FILES: ProjectFiles<'_> = ProjectFiles {
-    manifest: MANIFEST_FILE_NAME,
-    lock: LOCK_FILE_NAME,
-};
 
 /// Whether `path` is named as an rpak.
 pub fn is_rpak(path: &Path) -> bool {
@@ -64,7 +58,10 @@ pub fn pack(
 
     let manifest = package.manifest();
     let project = &manifest.project;
-    if manifest.rune().map_err(|e| e.to_string())?.is_none() {
+    if rune_manifest::project_versions(manifest)
+        .map_err(|e| e.to_string())?
+        .is_none()
+    {
         eprintln!(
             "warning: {MANIFEST_FILE_NAME} does not say which Rune versions the project works \
              with (`rune` in [compat]), so the rpak may be run with any"
@@ -140,7 +137,7 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
         let sizes = contents.iter().filter(|(path, _)| path.starts_with(prefix));
         sizes.map(|(_, data)| data.len() as u64).sum::<u64>()
     };
-    let rune = |compat: &Compat| match rune_versions(compat) {
+    let rune = |compat: &Compat| match mod_versions(compat) {
         Ok(Some(requirement)) => requirement.to_string(),
         Ok(None) => "any version (none is declared)".to_owned(),
         Err(e) => e.to_string(),
@@ -234,8 +231,8 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
 /// The mods the rpak unpacked in `dir` bundles, each fitting its Rune requirement. Neither the
 /// mod store nor a registry is used, nor the `path` a mod had where the rpak was made.
 pub fn mods(dir: &Path) -> Result<ModList, String> {
-    let manifest = Manifest::from_project_dir(dir).map_err(|e| e.to_string())?;
-    let requirement = manifest.rune().map_err(|e| e.to_string())?;
+    let manifest = rune_manifest::read_manifest(dir).map_err(|e| e.to_string())?;
+    let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
     let mods = manifest
         .mods
         .keys()

@@ -5,7 +5,7 @@ use crate::ignore_file::read_assets;
 use crate::{Error, Excluded, IGNORE_FILE_NAME};
 use flate2::read::GzDecoder;
 use flate2::{Compression, GzBuilder};
-use rune_manifest::{Lockfile, Manifest};
+use rpak_manifest::{Lockfile, Manifest, ProjectFiles};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -27,16 +27,6 @@ pub const MANIFEST_NAME: &str = "rpak.toml";
 
 /// The project's lockfile in an archive.
 pub const LOCK_NAME: &str = "rpak.lock";
-
-/// What the files of the format are called in the project directories of a runtime, as each has its
-/// own names for them: `rune.toml` and `rune.lock` in those of Rune.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProjectFiles<'a> {
-    /// The manifest, [`MANIFEST_NAME`] in an archive.
-    pub manifest: &'a str,
-    /// The lockfile, [`LOCK_NAME`] in an archive.
-    pub lock: &'a str,
-}
 
 /// Limits applied when reading an archive, which may come from anyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +125,7 @@ impl Package {
             std::fs::read_to_string(&path).map_err(|source| Error::Io { path, source })
         };
         let manifest_toml = read(names.manifest)?;
-        rune_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
+        rpak_manifest::check_top_level(&manifest_toml).map_err(Error::Manifest)?;
         let lock_toml = match read(names.lock) {
             Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => None,
             lock => Some(lock?),

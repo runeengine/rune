@@ -9,8 +9,8 @@
 
 mod export;
 
-use rpak::{Package, ProjectFiles};
-use rune_manifest::{LOCK_FILE_NAME, MANIFEST_FILE_NAME};
+use rpak::Package;
+use rune_manifest::PROJECT_FILES;
 use rune_toolchain::{EXIT_FAILURE, EXIT_USAGE, Launch, ModList};
 use std::collections::HashMap;
 use std::error::Error;
@@ -162,11 +162,7 @@ fn pack(launch: &Launch) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
         .into_iter()
         .map(|module| Ok((module.id, rmod::Package::from_mod_dir(module.dir)?)))
         .collect::<Result<Vec<_>, rmod::Error>>()?;
-    let names = ProjectFiles {
-        manifest: MANIFEST_FILE_NAME,
-        lock: LOCK_FILE_NAME,
-    };
-    let (package, excluded) = Package::from_project_dir(&launch.project_dir, names, mods)?;
+    let (package, excluded) = Package::from_project_dir(&launch.project_dir, PROJECT_FILES, mods)?;
     Ok((package.to_archive(), excluded.len()))
 }
 

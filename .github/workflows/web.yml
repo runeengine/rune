@@ -15,6 +15,7 @@ on:
       - "crates/rmod/**"
       - "crates/rmod_manifest/**"
       - "crates/rpak/**"
+      - "crates/rpak_manifest/**"
       - "crates/rpak_web/**"
       - "crates/rune/**"
       - "crates/rune_cli/**"

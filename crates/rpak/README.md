@@ -31,8 +31,8 @@ assets/...                     the project's assets
   `rune.lock` for Rune (see
   [`docs/design/rpak-format.md`](https://github.com/runeengine/rune/blob/main/docs/design/rpak-format.md)).
 - Every mod is bundled, so running an rpak needs no registry and no mod store. A mod is
-  always at `mods/<alias>`, by what `rune.toml` calls it and not by its own name: its `path` in
-  `rune.toml`, if it has one, is where it was on the author's machine and is not used.
+  always at `mods/<alias>`, by what the manifest calls it and not by its own name: its `path` in
+  the manifest, if it has one, is where it was on the author's machine and is not used.
 - Reading an archive checks that the bundled mods are exactly those declared, that they match
   the version requirements, each other's dependencies and the content hashes in the lockfile,
   and accepts no other file.
@@ -45,7 +45,7 @@ assets/...                     the project's assets
 
 ### `.rpakignore`
 
-Everything in `assets` is packed, but for what `.rpakignore`, next to `rune.toml`, leaves out. It
+Everything in `assets` is packed, but for what `.rpakignore`, next to the manifest, leaves out. It
 is written as a `.gitignore`, with paths from the project directory:
 
 ```gitignore
@@ -58,7 +58,7 @@ is written as a `.gitignore`, with paths from the project directory:
 
 - Hidden files (`.*`), `Thumbs.db` and `desktop.ini` are left out without it.
 - `.gitignore` is not read: assets that are built, and so not in Git, belong in the rpak.
-- It only applies to `assets`: nothing else of a project is packed but `rune.toml`, `rune.lock`,
+- It only applies to `assets`: nothing else of a project is packed but the manifest, the lockfile,
   mods and their configs. It is not packed itself.
 - `rune run <project dir>` reads the directory as it is, so a file that is left out by mistake is
   only missed by the rpak: run that before sharing it.

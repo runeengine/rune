@@ -5,7 +5,7 @@ the configs of projects are checked by them, but not given to mods yet. Decided 
 one config and gives a JSON Schema for it, that a project writes its configs in `config/`, in TOML
 only, that a mod passes values on to the mods it depends on without the project seeing those, and
 that only one may write each item of a config. The rest is a proposal. What manifests hold today is
-in [`rmod_manifest`](../../crates/rmod_manifest) and [`rune_manifest`](../../crates/rune_manifest).
+in [`rmod_manifest`](../../crates/rmod_manifest) and [`rpak_manifest`](../../crates/rpak_manifest).
 
 What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. None of it has been run.
 

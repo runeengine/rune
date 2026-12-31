@@ -6,7 +6,7 @@ The manifest is read by everything that looks at a mod: the runtime that loads i
 that resolves and stores it, the rmod registry that indexes it and the registry API types.
 Keeping it in its own small crate, apart from [`rmod`](https://github.com/runeengine/rune/tree/main/crates/rmod) and its archive handling, lets
 each of them read the same structs without pulling in packaging dependencies (like
-[`rune_manifest`](https://github.com/runeengine/rune/tree/main/crates/rune_manifest) does for `rune.toml`).
+[`rpak_manifest`](https://github.com/runeengine/rune/tree/main/crates/rpak_manifest) does for the manifests of projects).
 
 ## Format
 
