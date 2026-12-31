@@ -1,12 +1,18 @@
-//! Signing in with WorkOS AuthKit, through the official WorkOS SDK.
+//! Signing in with WorkOS AuthKit.
+//!
+//! This makes WorkOS's few requests itself rather than through the official SDK, which does not
+//! compile for Cloudflare Workers.
 
-use super::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn, suggest_login};
+use super::{
+    Authorization, BoxFuture, IdentityProvider, Pkce, SignInError, SignedIn, boxed, http_client,
+    json, suggest_login, url_with_query,
+};
 use crate::accounts::Identity;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::Deserialize;
-use workos::user_management::GetLogoutUrlParams;
-use workos::{AuthKitAuthorizationUrlParams, AuthKitPkceCodeExchangeParams};
+use serde::{Deserialize, Serialize};
+
+const API_URL: &str = "https://api.workos.com";
 
 /// Sign-in with WorkOS AuthKit, which offers whatever the WorkOS environment allows (email,
 /// GitHub, Google, enterprise SSO, …) on its hosted page.
@@ -22,30 +28,34 @@ use workos::{AuthKitAuthorizationUrlParams, AuthKitPkceCodeExchangeParams};
 /// WorkOS names another, rather than making accounts under the wrong identity.
 #[derive(Clone)]
 pub struct WorkOsProvider {
-    client: workos::Client,
+    http: reqwest::Client,
+    api_url: String,
+    api_key: String,
+    client_id: String,
     environment_client_id: String,
     display_name: String,
 }
 
 impl WorkOsProvider {
-    /// A provider from a WorkOS client built with an application's API key and client id,
-    /// taken to be the environment's default application. Its redirect URI must be the registry's `/auth/workos/callback`.
-    pub fn new(client: workos::Client) -> Self {
+    /// A provider for the WorkOS application with `api_key` and `client_id`, taken to be the
+    /// environment's default application. Its redirect URI must be the registry's
+    /// `/auth/workos/callback`.
+    pub fn from_credentials(api_key: impl Into<String>, client_id: impl Into<String>) -> Self {
+        let client_id = client_id.into();
         Self {
-            environment_client_id: client.client_id().to_owned(),
-            client,
+            http: http_client(),
+            api_url: API_URL.to_owned(),
+            api_key: api_key.into(),
+            environment_client_id: client_id.clone(),
+            client_id,
             display_name: "WorkOS".to_owned(),
         }
     }
 
-    /// A provider for the WorkOS application with `api_key` and `client_id`.
-    pub fn from_credentials(api_key: impl Into<String>, client_id: impl Into<String>) -> Self {
-        Self::new(
-            workos::Client::builder()
-                .api_key(api_key)
-                .client_id(client_id)
-                .build(),
-        )
+    /// Changes the address of WorkOS's API, for tests.
+    pub fn with_api_url(mut self, api_url: impl Into<String>) -> Self {
+        self.api_url = api_url.into();
+        self
     }
 
     /// Changes the text of the sign-in button.
@@ -70,14 +80,32 @@ impl WorkOsProvider {
 impl std::fmt::Debug for WorkOsProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WorkOsProvider")
-            .field("client_id", &self.client.client_id())
+            .field("client_id", &self.client_id)
             .field("environment_client_id", &self.environment_client_id)
             .finish_non_exhaustive()
     }
 }
 
-fn sdk_error(error: workos::Error) -> SignInError {
-    SignInError::new(format!("WorkOS: {error}"))
+/// Exchanges a code for the person who signed in. The API key is the client secret.
+#[derive(Serialize)]
+struct CodeExchange<'a> {
+    grant_type: &'a str,
+    client_id: &'a str,
+    client_secret: &'a str,
+    code: &'a str,
+    code_verifier: &'a str,
+}
+
+#[derive(Deserialize)]
+struct Authenticated {
+    user: WorkOsUser,
+    access_token: String,
+}
+
+#[derive(Deserialize)]
+struct WorkOsUser {
+    id: String,
+    email: String,
 }
 
 /// What is read from an access token.
@@ -122,19 +150,22 @@ impl IdentityProvider for WorkOsProvider {
     }
 
     fn authorize(&self, redirect_uri: &str, state: &str) -> Result<Authorization, SignInError> {
-        let start = self
-            .client
-            .authkit()
-            .pkce_authorization_url(AuthKitAuthorizationUrlParams {
-                redirect_uri: redirect_uri.to_owned(),
-                provider: Some("authkit".to_owned()),
-                state: Some(state.to_owned()),
-                ..Default::default()
-            })
-            .map_err(sdk_error)?;
+        let pkce = Pkce::generate();
+        let url = url_with_query(
+            &format!("{}/user_management/authorize", self.api_url),
+            &[
+                ("client_id", &self.client_id),
+                ("redirect_uri", redirect_uri),
+                ("response_type", "code"),
+                ("provider", "authkit"),
+                ("state", state),
+                ("code_challenge", &pkce.challenge),
+                ("code_challenge_method", "S256"),
+            ],
+        )?;
         Ok(Authorization {
-            url: start.url,
-            continuation: start.code_verifier,
+            url,
+            continuation: pkce.verifier,
         })
     }
 
@@ -144,17 +175,21 @@ impl IdentityProvider for WorkOsProvider {
         code: &'a str,
         continuation: &'a str,
     ) -> BoxFuture<'a, Result<SignedIn, SignInError>> {
-        Box::pin(async move {
-            let answer = self
-                .client
-                .authkit()
-                .pkce_code_exchange(AuthKitPkceCodeExchangeParams {
-                    code: code.to_owned(),
-                    code_verifier: continuation.to_owned(),
+        boxed(async move {
+            let response = self
+                .http
+                .post(format!("{}/user_management/authenticate", self.api_url))
+                .json(&CodeExchange {
+                    grant_type: "authorization_code",
+                    client_id: &self.client_id,
+                    client_secret: &self.api_key,
+                    code,
+                    code_verifier: continuation,
                 })
-                .await
-                .map_err(sdk_error)?;
-            let claims = AccessClaims::read(answer.access_token.expose());
+                .send()
+                .await?;
+            let answer: Authenticated = json("WorkOS", response).await?;
+            let claims = AccessClaims::read(&answer.access_token);
             if let Some(actual) = claims.environment_client_id()
                 && actual != self.environment_client_id
             {
@@ -179,12 +214,10 @@ impl IdentityProvider for WorkOsProvider {
     }
 
     fn sign_out_url(&self, session: &str, return_to: &str) -> Option<String> {
-        self.client
-            .user_management()
-            .get_logout_url(GetLogoutUrlParams {
-                session_id: session.to_owned(),
-                return_to: Some(return_to.to_owned()),
-            })
-            .ok()
+        url_with_query(
+            &format!("{}/user_management/sessions/logout", self.api_url),
+            &[("session_id", session), ("return_to", return_to)],
+        )
+        .ok()
     }
 }

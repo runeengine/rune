@@ -1,0 +1,20 @@
+# The rmod registry on Cloudflare Workers. A prototype: run locally with `wrangler dev`, not deployed.
+# Secrets are in .dev.vars (see README.md), which is not committed.
+name = "rmod-registry"
+main = "build/index.js"
+compatibility_date = "2026-12-17"
+workers_dev = false
+
+[build]
+command = "worker-build --release"
+
+[vars]
+RMOD_REGISTRY_PUBLIC_URL = "http://127.0.0.1:8080"
+
+[dev]
+ip = "127.0.0.1"
+port = 8080
+
+[[r2_buckets]]
+binding = "ARCHIVES"
+bucket_name = "rmod-registry-archives"

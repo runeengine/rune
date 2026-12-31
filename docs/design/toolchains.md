@@ -868,8 +868,9 @@ The runtime, apps and servers say `publish = false` in their own manifest:
 library both registries share. Published, they could be installed with `cargo install`,
 and a `rune-rt` installed so is outside what the front manages and cannot be chosen by a
 project; registries are run from their own builds by self-hosters. `rmod_registry` has a
-library too, but only so that its tests and other crates' tests can start one; it is not
-meant to be built on. `registry_core` is built on by the registries alone, so published it
+library too, but only for `runeengine_rmod_registry_worker`, which runs it on Cloudflare
+Workers and is not published either, and for tests to start one; it is not meant to be built
+on by others. `registry_core` is built on by the registries alone, so published it
 would be a crate of the registries' release that nothing else on crates.io uses, with an
 API to keep under semver for no one. They still belong to a release, whose version they
 take (the runtime's is the Rune version), so the

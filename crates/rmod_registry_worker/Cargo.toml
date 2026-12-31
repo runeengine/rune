@@ -1,0 +1,29 @@
+[package]
+name = "runeengine_rmod_registry_worker"
+description = "The rmod registry on Cloudflare Workers, with SurrealDB elsewhere and archives in R2"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Deployed from its own builds: not published on crates.io.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for Workers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
+[target.'cfg(target_family = "wasm")'.dependencies]
+axum.workspace = true
+registry_core = { workspace = true, features = ["surrealdb-http", "web", "workos"] }
+rmod_registry = { workspace = true, default-features = false }
+tower = { workspace = true, features = ["util"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt"] }
+worker.workspace = true
+
+[lints]
+workspace = true

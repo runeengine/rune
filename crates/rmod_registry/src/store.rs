@@ -80,11 +80,23 @@ pub struct SearchPage {
 
 /// Persistence of mods. A mod exists once its first version is published.
 pub trait PackageStore: Send + Sync {
+    /// Versions of each of `names`, which are all different, in their order, each oldest first;
+    /// empty for mods that do not exist.
+    fn versions_of(
+        &self,
+        names: &[String],
+    ) -> impl Future<Output = Result<Vec<Vec<VersionRecord>>, StoreError>> + Send;
+
     /// Versions of `name`, oldest first; empty if the mod does not exist.
     fn versions(
         &self,
         name: &str,
-    ) -> impl Future<Output = Result<Vec<VersionRecord>, StoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<VersionRecord>, StoreError>> + Send {
+        async move {
+            let mut versions = self.versions_of(&[name.to_owned()]).await?;
+            Ok(versions.pop().unwrap_or_default())
+        }
+    }
 
     /// Records a new version, creating the mod if it does not exist yet.
     fn publish(
@@ -145,15 +157,15 @@ impl MemoryPackageStore {
 }
 
 impl PackageStore for MemoryPackageStore {
-    async fn versions(&self, name: &str) -> Result<Vec<VersionRecord>, StoreError> {
-        let mut versions = self
-            .mods()
-            .iter()
-            .find(|m| m.name == name)
-            .map(|m| m.versions.clone())
-            .unwrap_or_default();
-        versions.sort_by(|a, b| a.version().cmp(b.version()));
-        Ok(versions)
+    async fn versions_of(&self, names: &[String]) -> Result<Vec<Vec<VersionRecord>>, StoreError> {
+        let mods = self.mods();
+        let versions = names.iter().map(|name| {
+            let found = mods.iter().find(|m| m.name == *name);
+            let mut versions = found.map(|m| m.versions.clone()).unwrap_or_default();
+            versions.sort_by(|a, b| a.version().cmp(b.version()));
+            versions
+        });
+        Ok(versions.collect())
     }
 
     async fn publish(&self, record: VersionRecord) -> Result<(), PublishError> {
@@ -288,6 +300,18 @@ pub(crate) mod tests {
             "{err}"
         );
         assert!(store.versions("my-ui").await.unwrap().is_empty());
+
+        let names = ["ui", "nothing", "my_ui"].map(str::to_owned);
+        let versions = store.versions_of(&names).await.unwrap();
+        let found: Vec<Vec<_>> = versions
+            .iter()
+            .map(|of| of.iter().map(|v| (v.name(), v.version().minor)).collect())
+            .collect();
+        assert_eq!(
+            found,
+            [vec![("ui", 0), ("ui", 1)], vec![], vec![("my_ui", 0)]]
+        );
+        assert!(store.versions_of(&[]).await.unwrap().is_empty());
 
         // Mods now: `my_ui`, `ui`.
         let page = |names: &[&str], total| SearchPage {

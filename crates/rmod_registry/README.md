@@ -33,6 +33,7 @@ scribe publish <mod directory> # publish a built mod, such as `@alice/physics`
 | `--db`         | `RMOD_REGISTRY_DB`           | `surrealkv://rmod-registry/db`  |
 | `--namespace`  | `RMOD_REGISTRY_DB_NAMESPACE` | `rune`                          |
 | `--database`   | `RMOD_REGISTRY_DB_DATABASE`  | `rmod`                          |
+| `--db-username`, `--db-password` | `RMOD_REGISTRY_DB_USERNAME`, `RMOD_REGISTRY_DB_PASSWORD` | None, as an embedded database needs none |
 | `--listen`     | `RMOD_REGISTRY_LISTEN`       | `127.0.0.1:8080`                |
 | `--storage`    | `RMOD_REGISTRY_STORAGE`      | `rmod-registry/archives`        |
 | `--max-upload` | `RMOD_REGISTRY_MAX_UPLOAD`   | 64 MiB                          |
@@ -134,8 +135,10 @@ register `<public URL>/` as a sign-out URI: signing out ends the WorkOS session 
 back there.
 
 The database is embedded by default (`surrealkv://<dir>`), so a self-hosted registry needs
-nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead. The
-schema is made on the first start. Until the registry is 1.0.0, databases are not migrated: a
+nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead, and
+`--db-username` and `--db-password` at a user of the database there
+(`DEFINE USER ... ON DATABASE`). The schema is made on the first start, or by `migrate`, for the
+[registry on Cloudflare Workers](https://github.com/runeengine/rune/tree/main/crates/rmod_registry_worker). Until the registry is 1.0.0, databases are not migrated: a
 version that changes the schema refuses to start on an old one, and needs a new one, without
 what was in the old one.
 

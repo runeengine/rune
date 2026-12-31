@@ -294,11 +294,12 @@ pub async fn authenticate<S: AccountStore>(
     if token.expires_at.is_some_and(|expires_at| expires_at <= now) {
         return Ok(None);
     }
-    let Some(user) = store.user(&token.user).await? else {
-        return Ok(None);
-    };
-    store.mark_token_used(&token.id, now).await?;
-    Ok(Some((user, token)))
+    // At once, as a database may be far away.
+    let (user, ()) = tokio::try_join!(
+        store.user(&token.user),
+        store.mark_token_used(&token.id, now)
+    )?;
+    Ok(user.map(|user| (user, token)))
 }
 
 pub(crate) fn scope_exists(name: &str) -> StoreError {
