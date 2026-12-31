@@ -40,7 +40,7 @@ scribe publish <mod directory> # publish a built mod, such as `@alice/physics`
 | Option         | Environment variable         | Default                         |
 |----------------|------------------------------|---------------------------------|
 | `--db`         | `RMOD_REGISTRY_DB`           | `surrealkv://rmod-registry/db` with the feature `embedded`, otherwise required |
-| `--namespace`  | `RMOD_REGISTRY_DB_NAMESPACE` | `rune`                          |
+| `--namespace`  | `RMOD_REGISTRY_DB_NAMESPACE` | `registry`                      |
 | `--database`   | `RMOD_REGISTRY_DB_DATABASE`  | `rmod`                          |
 | `--db-username`, `--db-password` | `RMOD_REGISTRY_DB_USERNAME`, `RMOD_REGISTRY_DB_PASSWORD` | None, as an embedded database needs none |
 | `--listen`     | `RMOD_REGISTRY_LISTEN`       | `127.0.0.1:8080`                |
@@ -55,11 +55,10 @@ progress, then exits.
 
 No account or scope can be made with a reserved name:
 
-- In every registry: `rune`, `runeengine`, `rune-engine`, `rpak`, `rpaks`, `rmod`, `rmods`,
-  `scribe`.
+- In every registry: `rmod`, `rmods`, `rpak`, `rpaks`.
 - Unless `--reserved-names` gives others, separated by commas: `mod`, `mods`, `official`, `std`,
-  `core`, `admin`, `support`, `security`, `staff`, `system`, `root`, `bevy`, `wasvy`, `example`,
-  `test`, `local`.
+  `core`, `admin`, `support`, `security`, `staff`, `system`, `root`, `rune`, `runeengine`,
+  `rune-engine`, `scribe`, `bevy`, `wasvy`, `example`, `test`, `local`.
 
 The option replaces the second list: `--reserved-names admin,root` frees `@core` and `@test`, and
 `--reserved-names ""` all of it. `token create` takes it too, so prefer the environment variable.
@@ -67,6 +66,7 @@ Accounts and scopes made before a name was reserved are kept.
 
 ### Tokens
 
+Tokens start with `rmod_`, and those of the rpak registry are refused, even with the same accounts.
 Besides `token create`, which makes tokens with every permission that do not expire:
 
 ```sh
@@ -97,7 +97,7 @@ Pass secrets through the environment rather than as options.
 | `--public-url` | `RMOD_REGISTRY_PUBLIC_URL` | Address browsers use, such as `https://mods.example.com`. Defaults to `http://<listen>` |
 | `--workos-client-id`, `--workos-api-key` | `RMOD_REGISTRY_WORKOS_CLIENT_ID`, `RMOD_REGISTRY_WORKOS_API_KEY` | WorkOS AuthKit |
 | `--workos-environment-client-id` | `RMOD_REGISTRY_WORKOS_ENVIRONMENT_CLIENT_ID` | Client id of the WorkOS environment's default application, if `--workos-client-id` is another one |
-| `--workos-display-name` | `RMOD_REGISTRY_WORKOS_DISPLAY_NAME` | Button text, `Rune account` by default |
+| `--workos-display-name` | `RMOD_REGISTRY_WORKOS_DISPLAY_NAME` | Button text, `WorkOS` by default |
 | `--github-client-id`, `--github-client-secret` | `RMOD_REGISTRY_GITHUB_CLIENT_ID`, `RMOD_REGISTRY_GITHUB_CLIENT_SECRET` | A GitHub OAuth app |
 | `--oidc-issuer`, `--oidc-client-id`, `--oidc-client-secret` | `RMOD_REGISTRY_OIDC_ISSUER`, … | An OpenID Connect provider |
 | `--oidc-display-name` | `RMOD_REGISTRY_OIDC_DISPLAY_NAME` | Button text |

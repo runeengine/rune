@@ -158,7 +158,7 @@ pub(crate) fn url_with_query(base: &str, params: &[(&str, &str)]) -> Result<Stri
 /// An HTTP client for talking to providers.
 pub(crate) fn http_client() -> reqwest::Client {
     let client =
-        reqwest::Client::builder().user_agent(concat!("rune-registry/", env!("CARGO_PKG_VERSION")));
+        reqwest::Client::builder().user_agent(concat!("registry-core/", env!("CARGO_PKG_VERSION")));
     // In WebAssembly, requests are JavaScript's `fetch`, whose time the host limits.
     #[cfg(not(target_family = "wasm"))]
     let client = client.timeout(std::time::Duration::from_secs(30));

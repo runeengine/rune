@@ -14,8 +14,8 @@ their login the same:
 - **Passing off as someone**: `@alice` may be known for her mods, and someone else be `@alice` in
   the rpak registry. Whoever knows the one trusts the other.
 - **Taking names twice**: to be safe, people would have to register in a registry they do not use.
-- **Two names for one account**: the sign-in says "Rune account" in both, then asks for a login in
-  each.
+- **Two names for one account**: the sign-in of the official ones says "Rune account" in both, then
+  asks for a login in each.
 
 Scopes have the same problem, as `@team` could belong to different people.
 
@@ -48,7 +48,7 @@ database, with an identity provider made up for it. WorkOS and SurrealDB Earth w
 | Signing up in one, then signing in to the other | The same account, without being asked for a login |
 | Asking for a login that is taken in the other | Refused |
 | Asking for a login that is a scope made in the other | Refused |
-| Using a token made in one with the other | **Works**, even to create a scope |
+| Using a token made in one with the other | **Worked**, even to create a scope; [refused since](#tokens-say-which-registry-they-are-for) |
 | Signing out of one | Still signed in to the other |
 | Sending the session cookie of one to the other | Works; browsers do not, as the hosts differ |
 | Starting to sign in to one and finishing in the other | Works with the made-up provider |
@@ -60,19 +60,21 @@ Starting both again usually works, but not always: once, three tries were not en
 
 ### Tokens say which registry they are for
 
-A token made for publishing mods would publish rpaks too, and its owner is not told. `Grant` gets the
-registries it is good for, next to its permissions and packages:
+Implemented, but for the last point. A token made for publishing mods would publish rpaks too, and
+its owner would not be told, so `Grant` has the registry it is good for, next to its permissions and
+packages:
 
-- A token made on a registry's pages, or by its `token create`, is for that registry only, unless
-  both are chosen.
+- A token made on a registry's pages, or by its `token create`, is for that registry only.
+- It starts with the name of its registry, `rmod_` or `rpak_`, so that people, and scanners that look
+  for leaked ones, can tell. `rmod_rpak_` is kept for tokens for both, should they be
+  [needed](#open-questions): they would be a choice when making one, and change the schema.
 - `authenticate` is told which registry asks, and refuses a token for another one.
 - The account page lists all tokens, with what each is for. Whoever looks for a leaked token should
   not have to look twice.
-- `packages` needs it as well: `@alice/physics` may be both a mod and an rpak.
+- `packages` is of that registry as well: `@alice/physics` may be both a mod and an rpak.
 - Managing scopes is not divided: members added with a token of one registry can publish in both. The
-  page has to say so where that permission is chosen.
-
-It changes the schema, so it is easiest before 1.0.0, while databases are made anew.
+  page has to say so where that permission is chosen, once there is a setting that accounts are
+  shared.
 
 ### Migrations stand being run at once
 
