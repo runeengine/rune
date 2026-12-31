@@ -247,8 +247,7 @@ have a `$ref` next to it.
 What checks a config by its schema must check this too, and so should what publishes a mod, for its direct
 dependencies, and what picks the mods of a project.
 
-All other keywords that start with `x-rmod-` are reserved, and must be refused. So a runtime called `rmod` could
-have no [keywords of its own](#keywords-of-runtimes).
+All other keywords that start with `x-rmod-` are reserved, and must be refused.
 
 To add the keyword to an item is a breaking change of a mod.
 
