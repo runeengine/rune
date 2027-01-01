@@ -224,6 +224,20 @@ store after it.
 - **Questions are left to the caller**: `rpak_saves` says that there is something to ask, and is
   told the answer. `rune` asks in the terminal, and the launcher in its window.
 
+### Building without CEF
+
+The crate `cef` downloads all of CEF when it is built, which is hundreds of MB. Who builds Rune, and
+most jobs of CI, have no use for that. So it is behind a feature, `cef`, which is off by default:
+
+- `rune_html` has its executable only with the feature.
+- `rpak_launcher` builds without it too, and then says that it cannot run games of `html`.
+- CI builds both with the feature in a job of its own, when they or what they depend on change. CEF
+  is kept in a cache there.
+
+Leaving them out of `default-members` would not do: CI builds the whole workspace. In a workspace of
+their own they would have another `Cargo.lock`, and the [check of
+versions](toolchains.md#keeping-releases-in-lockstep) would not see them.
+
 ## Why not
 
 - **The web view of the system** (WebView2, WKWebView, WebKitGTK, through `wry`): nothing to
