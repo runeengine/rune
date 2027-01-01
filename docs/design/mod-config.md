@@ -1,7 +1,7 @@
 # What a mod exposes, and how a project fills it in
 
 Status: draft design. Implemented, but for what [the steps](#steps) say is left, and for
-[placing](placing.md), which is a design of its own, and connecting, which is only sketched. What has to be followed is
+[placing](placing.md) and [connecting](connecting.md), which are designs of their own. What has to be followed is
 in the specifications of [rmods](../spec/rmod.md) and [rpaks](../spec/rpak.md) alone. This is why it is
 so, and what is to come.
 
@@ -694,24 +694,8 @@ its config, and a project lists entities with their values in scenes. That has [
 
 ### Connecting
 
-"When the button is pressed, open the door", with a button and a door of different authors, takes
-events that mods declare, and a project that joins them:
-
-```toml
-# rmod.toml of the button
-[emits.pressed]
-
-# rmod.toml of the door
-[accepts.open]
-
-# rune.toml
-[[connect]]
-from = "button.pressed"
-to = "door.open"
-```
-
-wasvy has no events for mods. [What is to replace its interface](mod-api.md#events) has them. Which button
-and which door, once there are several, is open.
+"When the button is pressed, open the door", with a button and a door of different authors. Mods say which signals their
+components give and which actions they take, and a scene joins them. That has [a design of its own](connecting.md) too.
 
 ## Steps
 
@@ -732,7 +716,7 @@ Each is of use without the next.
    `rmod.toml`](#editing-rmodtoml) too. Not yet: a form, and a language server.
 9. **Items for the project alone** (done): [`x-rmod-project-only`](#items-that-only-the-project-decides).
 
-[Placing](placing.md) comes after that, and then connecting.
+[Placing](placing.md) comes after that, and then [connecting](connecting.md).
 
 ## Open questions
 

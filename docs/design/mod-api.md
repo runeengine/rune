@@ -273,13 +273,13 @@ What is missing is mostly the text that is typed.
 
 ### Connecting
 
-[Connecting](mod-config.md#connecting) a button to a door needs nothing more from the interface. Both are events:
-`[emits.pressed]` and `[accepts.open]` are names that mods declare in `rmod.toml`, with schemas, as components are.
-Where a project says `from = "button.pressed"` and `to = "door.open"`, the runtime reads the one and writes the other.
-Neither mod knows of the other.
+[Connecting](connecting.md) a button to a door needs nothing more from the interface. A signal and an action can both be
+events, with names that follow from what mods declare in `rmod.toml`. Where a project joins them, the runtime reads the
+one and writes the other. Neither mod knows of the other. `entity` says which button was pressed, and which door is to
+open.
 
-`entity` is what was missing there: which button was pressed, and which door is to open. How a project says which door
-belongs to which button is for that design.
+The design of connecting has components for it instead, since it was made for the interface of wasvy. Which it is to be
+is open.
 
 ## Assets
 
