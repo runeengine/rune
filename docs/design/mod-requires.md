@@ -1,8 +1,8 @@
 # What a mod requires of the runtime
 
-Status: draft design. Of [the steps](#steps), the names and running are implemented: `rune run` does not start what
-lacks something, and `rune rpak inspect` shows what an rpak needs in all. Publishing checks nothing yet. What can be
-written is in [the specification](../spec/rmod.md#runtimes).
+Status: draft design. All of [the steps](#steps) but the last are implemented: only the warning about what looks
+[left out](#what-looks-left-out) is missing. What can be written is in
+[the specification](../spec/rmod.md#runtimes).
 
 What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and the
 [table of features](#features-of-bevy) was checked with Cargo.
@@ -68,7 +68,7 @@ what there is, and nothing gives it one. It would get a key of its own, so `requ
 `rune_manifest`. So a registry has to be updated before it takes mods with a new name.
 
 ```text
-error: rmod.toml: [runtime.rune] requires `render2D`, which Rune does not know; it knows `render`, `render2d`, `render3d`, `window`, `input`, `audio`, `ui`
+error: rmod.toml: `requires` in [runtime.rune] has "render2D", which is not known; there is `render`, `render2d`, `render3d`, `window`, `input`, `audio`, `ui`
 ```
 
 ### What looks left out
@@ -216,11 +216,9 @@ Without `window`, but with the rest, nothing opens a window and a loop runs the 
 
 1. **The names** (done), and what includes what, in `rune_manifest`, which reads `requires`. Cargo features of the
    runtime by the same names, and what an rpak needs in all in `rune rpak inspect`.
-2. **Publishing**: `scribe publish` and the registry refuse what is not known.
+2. **Publishing** (done): `scribe publish` and the registry refuse what is not known.
 3. **Running** (done): what each runtime has, and the check in `rune run`.
 4. **The warning** in `scribe publish`.
-
-Step 2 should be there before a public registry opens: until then, whatever is in the table is published unchecked.
 
 ## Open questions
 

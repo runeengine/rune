@@ -231,7 +231,8 @@ requires = ["render2d", "input"]
 - It must have only these names. What comes with one may be written too.
 - It should have only what the mod itself requires, not what those it depends on do.
 - `rune run` must not start a project if one of its mods has another name there, or requires what is not there the way
-  it is run. Publishing does not check the names yet. That is [planned](../design/mod-requires.md).
+  it is run.
+- Whatever publishes a mod must refuse other names, as published versions are never replaced.
 
 ## Config schemas
 

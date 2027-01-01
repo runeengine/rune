@@ -412,6 +412,8 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             package
                 .check_schemas(rune_manifest::CONFIG_KEYWORDS)
                 .map_err(Error::Package)?;
+            rune_manifest::required_features(&package.manifest().runtime)
+                .map_err(Error::Requires)?;
             let client = signed_in_client(registry)?;
             for warning in crate::publish::check_dependencies(&package, &client)? {
                 eprintln!("warning: {}", printable(&warning));

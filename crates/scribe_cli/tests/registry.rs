@@ -191,7 +191,15 @@ fn publish_yank_scopes_and_search() {
     std::fs::write(dir.join("config.schema.json"), "{}").unwrap();
     let stderr = alice.fail(&["publish", ui]);
     assert!(stderr.contains("invalid config schema"), "{stderr}");
-    std::fs::write(dir.join("rmod.toml"), manifest).unwrap();
+
+    // And so is a name that Rune does not know.
+    let requires = |name: &str| format!("{manifest}\n[runtime.rune]\nrequires = [\"{name}\"]\n");
+    std::fs::write(dir.join("rmod.toml"), requires("render2b")).unwrap();
+    let stderr = alice.fail(&["publish", ui]);
+    let expected = "rmod.toml: `requires` in [runtime.rune] has \"render2b\", which is not known";
+    assert!(stderr.contains(expected), "{stderr}");
+    // One that it knows is published below.
+    std::fs::write(dir.join("rmod.toml"), requires("render2d")).unwrap();
 
     // Changes need a token, and say how to save one; reading does not.
     for args in [
