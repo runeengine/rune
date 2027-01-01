@@ -22,6 +22,9 @@
   `PROJECT_FILES`, `project_versions`, `rune_versions` and `check_asset`.
 - `COMPONENTS`, the components that Rune has for scenes, with their schemas, and `component_name` and
   `scenes_to_json`, what the runtime gets of scenes. `Scene`, from `runeengine_rpak_manifest`.
+- `Feature`, `Features`, `required_features` and `scene_features`: what mods, by `requires` in `[runtime.rune]` of
+  `rmod.toml`, and scenes require of the runtime. `check_runtime_table` checks that table before a mod is published,
+  and `undeclared_features` guesses what it leaves out.
 
 ### Changed
 

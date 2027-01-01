@@ -5,8 +5,12 @@
 //! here, and in `rmod_manifest`. Neither they nor `rmod` and `rpak` know Rune, whose tools give
 //! them what is here.
 
+mod feature;
 mod scene;
 
+pub use feature::{
+    Feature, Features, check_runtime_table, required_features, scene_features, undeclared_features,
+};
 pub use rpak_manifest::{
     DetailedModDependency, Error, LockError, LockedMod, Lockfile, Manifest, ModDependency, Project,
     ProjectFiles, Scene, Source, check_top_level, invalid_name,
@@ -48,7 +52,7 @@ const IMAGE: &str = "image";
 /// The kind of assets that can be anything.
 const FILE: &str = "file";
 
-/// How the names of images end, in lower case: what the runtime reads (`image_formats` of `rune`).
+/// How the names of images end, in lower case: what the runtime reads (`render` of `rune`).
 const IMAGE_EXTENSIONS: &[&str] = &["png", "bmp", "gif", "jpg", "jpeg", "webp"];
 
 /// Checks that `path`, a string in a config, can be that of an asset of `kind`, one of those in

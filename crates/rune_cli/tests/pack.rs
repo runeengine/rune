@@ -201,17 +201,18 @@ fn an_rpak_is_inspected() {
     assert_eq!(
         shown[4..],
         [
+            "needs:   none (1 mod does not say what it needs)",
             "mods:    1",
-            "  ui 0.2.0  9 B  not locked  rune: ^0.3",
+            "  ui 0.2.0  9 B  not locked  rune: ^0.3  needs: not declared",
             "assets:  1 (3 B)",
         ]
     );
 
     let output = inspect(&path, &["--files"]);
     let shown = lines(&output);
-    assert_eq!(shown[7], "files:");
-    assert_eq!(shown[8], "  assets/img/a.png  3 B");
-    assert_eq!(shown.len(), 12);
+    assert_eq!(shown[8], "files:");
+    assert_eq!(shown[9], "  assets/img/a.png  3 B");
+    assert_eq!(shown.len(), 13);
 
     fs::write(&path, "not an rpak").unwrap();
     assert_fails(&inspect(&path, &[]), "game-0.1.0.rpak: ");
@@ -254,7 +255,7 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
     assert_eq!(shown[1], "title:   a?[2Jb");
     assert_eq!(shown[2], "one?rune: ^9?1m");
     assert_eq!(shown[3], "rune:    any version (none is declared)");
-    assert!(shown[7].contains("registry+https://example.com/?[2K"));
+    assert!(shown[8].contains("registry+https://example.com/?[2K"));
     assert!(shown.contains(&"  assets/a  0 B"));
     let controls = |line: &&str| line.contains(char::is_control);
     assert!(!shown.iter().any(controls), "{shown:?}");
@@ -363,6 +364,59 @@ fn configs_name_assets_that_are_there() {
     }
     let output = pack("img/a.png");
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn what_an_rpak_needs_is_what_all_its_mods_require() {
+    let project = Project::new("game", "0.3");
+    let module = |name: &str, entry: &str, more: &str| {
+        format!("[mod]\nname = \"{name}\"\nversion = \"1.2.0\"\nentry = \"{entry}\"\n{more}")
+    };
+    let requires = |names: &str| format!("[runtime.rune]\nrequires = [{names}]\n");
+    project.write(
+        "paths/rmod.toml",
+        &module("@bob/paths", "a.wasm", &requires("'audio'")),
+    );
+    project.write("paths/a.wasm", "component");
+    let output = Command::new(env!("CARGO_BIN_EXE_rune"))
+        .args(["scribe", "store", "add", "paths"])
+        .current_dir(project.dir.path())
+        .env("RUNE_HOME", project.path("home"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let shown = |ui: &str| {
+        let ui = format!("[dependencies]\npaths = \"@bob/paths@1\"\n{ui}");
+        project.write("ui/rmod.toml", &module("ui", "ui.wasm", &ui));
+        let output = project.pack(&["game"]);
+        assert!(output.status.success(), "{output:?}");
+        let output = inspect(&project.path("game-0.1.0.rpak"), &[]);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let needs = |shown: &str| {
+        let line = shown.lines().find(|line| line.starts_with("needs: "));
+        line.unwrap().to_owned()
+    };
+    let all = shown(&requires("'render3d', 'input'"));
+    assert_eq!(needs(&all), "needs:   render, render3d, input, audio");
+    assert!(all.contains("  needs: render, render3d, input\n"), "{all}");
+    assert!(all.contains("  needs: audio\n"), "{all}");
+
+    let all = shown("");
+    let expected = "needs:   audio (1 mod does not say what it needs)";
+    assert_eq!(needs(&all), expected);
+    assert!(all.contains("  needs: not declared\n"), "{all}");
+
+    let unknown = needs(&shown(&requires("'sound'")));
+    assert!(unknown.starts_with("needs:   unknown (ui: "), "{unknown}");
+    assert!(unknown.contains("\"sound\""), "{unknown}");
+
+    // The scenes of the project need something too.
+    project.write("game/scenes/main.toml", "[[entity]]\nrune.camera = {}\n");
+    let all = needs(&shown(&requires("")));
+    assert_eq!(all, "needs:   render, render2d, audio");
 }
 
 #[test]

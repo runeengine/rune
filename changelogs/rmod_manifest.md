@@ -28,6 +28,7 @@
 - The format of `rmod.toml`: `[components.<name>]`, with the path of a JSON Schema in `schema`, names a component that
   others can give entities. Earlier versions cannot read it. `Manifest::components` and `ComponentInfo` have it.
 - `Manifest::schemas`, every schema a manifest names, with `SchemaOf`.
+- `RuntimeTables::get`, what is in the table of a runtime.
 
 ### Changed
 

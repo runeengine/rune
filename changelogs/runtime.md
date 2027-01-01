@@ -16,9 +16,15 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
   that image.
 - The entities that a project places in its scene `main` are there before any mod is loaded, with the components of
   mods as JSON under `rune:component/<the mod's own name>/<component>`. In the library, it is `Scenes`.
+- The features `render2d`, `render3d`, `window`, `input`, `audio`, `ui` and `web` of `runeengine` and `bevy_rune`. So
+  the runtime has 3D, gamepads, sound and Bevy's UI too, and reads KTX2 and HDR images.
+- The runtime says in its `toolchain.toml` what mods can require of it.
 
 ### Changed
 
+- Breaking: all features of `runeengine` and `bevy_rune` but `dev` are on by default. `render` has only what 2D and 3D
+  share, and the formats of images, which were `image_formats`. That is gone. For a window, turn on `window`, and for
+  sprites and text `render2d`.
 - Breaking: `ModSource` has a new field, `config`, and `RunOptions` one, `scenes`.
 
 ### Fixed

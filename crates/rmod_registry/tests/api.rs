@@ -731,3 +731,40 @@ async fn schemas_are_checked() {
         assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     }
 }
+
+#[tokio::test]
+async fn what_mods_require_of_rune_is_checked() {
+    let registry = TestRegistry::new();
+    let alice = registry.token("alice", Grant::full(TokenKind::Rmod)).await;
+    registry.scope("alice", "alice").await;
+    let publish = async |version: &str, runtime: &str| {
+        let manifest = format!(
+            "[mod]\nname = \"@alice/ui\"\nversion = \"{version}\"\nentry = \"ui.wasm\"\n\n\
+             [runtime.{runtime}\n"
+        );
+        let package = Package::new(manifest, b"component".to_vec()).unwrap();
+        registry.publish(&alice, package.to_archive()).await
+    };
+
+    for (setting, expected) in [
+        ("requires = [\"render2d\", \"render2b\"]", "render2b"),
+        ("requires = \"render2d\"", "must be a list of names"),
+        ("require = [\"render2d\"]", "has the key"),
+    ] {
+        let (status, body) = publish("1.0.0", &format!("rune]\n{setting}")).await;
+        assert_eq!(
+            (status, error_code(&body)),
+            (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
+        );
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains(expected), "{body}");
+    }
+    // What other runtimes call theirs is not Rune's to check.
+    for (version, runtime) in [
+        ("1.0.0", "rune]\nrequires = [\"render2d\", \"audio\"]"),
+        ("1.1.0", "other]\nrequire = [\"render2b\"]"),
+    ] {
+        let (status, body) = publish(version, runtime).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    }
+}

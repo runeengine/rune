@@ -15,7 +15,8 @@
 //!   [`ModList`](crate::ModList)); without it, the project has none. The runtime resolves
 //!   nothing itself: it never reads `rune.toml`'s mods, `rune.lock`, registries or the mod
 //!   store.
-//! - `--minimal` runs without a window or rendering; `--debug` turns on debug mode.
+//! - `--minimal` runs without a window or rendering, and with nothing else that mods can
+//!   require; `--debug` turns on debug mode.
 //! - Arguments after the project directory are the project's own (`rune run -- ...`), passed
 //!   on as they are: the runtime does not read them as options.
 //! - The runtime exits with 0 when the project ends normally, [`EXIT_FAILURE`] when the

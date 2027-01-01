@@ -47,6 +47,11 @@ confidence-threshold = 0.9
 exceptions = [
     { name = "cssparser", allow = ["MPL-2.0"] },
     { name = "dtoa-short", allow = ["MPL-2.0"] },
+    # What plays MP3 in the runtime, by way of `bevy_audio`.
+    { name = "symphonia", allow = ["MPL-2.0"] },
+    { name = "symphonia-bundle-mp3", allow = ["MPL-2.0"] },
+    { name = "symphonia-core", allow = ["MPL-2.0"] },
+    { name = "symphonia-metadata", allow = ["MPL-2.0"] },
     # SurrealDB, which the registries store their data in (the runtime does not depend on
     # it), is source-available: BUSL-1.1, with a grant that allows any use but offering it
     # as a database service, until it turns Apache-2.0 on its change date.

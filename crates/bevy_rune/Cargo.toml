@@ -21,6 +21,8 @@ bevy = { workspace = true, features = [
     "bevy_asset",
     # Without it, not even the errors of mods are shown.
     "bevy_log",
+    "bevy_state",
+    "multi_threaded",
     # Let mods use Bevy's components: they find them by name, and read and write them as JSON.
     "reflect_auto_register",
     "serialize",
@@ -32,31 +34,74 @@ serde_json.workspace = true
 wasvy.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { workspace = true, features = ["web", "webgl2"] }
 # Not `wasvy`, which always turns on its devtools: a server.
 wasvy_runtime.workspace = true
 
 [features]
-default = []
+# What a mod can require (see docs/design/mod-requires.md), each a feature of the same name, and `web`.
+default = ["render", "render2d", "render3d", "window", "input", "audio", "ui", "web"]
 # wasvy's devtools serve Bevy's remote protocol over HTTP in debug builds, for the wasvy CLI.
 # wasvy 0.0.11 still enables them through its own dependency on wasvy_runtime, whatever this
 # says; this keeps them out once it does not.
 dev = ["bevy/debug", "bevy/track_location", "bevy/bevy_dev_tools", "wasvy/devtools"]
+# What drawing in 2D and 3D share, and the formats of images.
 render = [
-    "bevy/bevy_window",
-    "bevy/bevy_winit",
-    "bevy/x11",
-    "bevy/wayland",
     "bevy/bevy_render",
     "bevy/bevy_core_pipeline",
     "bevy/bevy_camera",
+    "bevy/bevy_image",
+    "bevy/bevy_shader",
+    "bevy/bevy_color",
+    "bevy/bevy_mesh",
+    "bevy/bevy_post_process",
+    "bevy/bevy_anti_alias",
+    "bevy/png",
+    "bevy/jpeg",
+    "bevy/webp",
+    "bevy/bmp",
+    "bevy/gif",
+    "bevy/ktx2",
+    # For KTX2 files compressed with Zstandard. `tonemapping_luts` does not build without it.
+    "bevy/zstd_rust",
+    "bevy/hdr",
+]
+render2d = [
+    "render",
     "bevy/bevy_sprite",
     "bevy/bevy_sprite_render",
+    # `Text2d` is there only with it.
     "bevy/bevy_text",
     # What text that names no font is drawn with: without it, it is not drawn.
     "bevy/default_font",
 ]
-image_formats = ["bevy/png", "bevy/bmp", "bevy/gif", "bevy/jpeg", "bevy/webp"]
+render3d = [
+    "render",
+    "bevy/bevy_pbr",
+    "bevy/bevy_light",
+    "bevy/bevy_gltf",
+    "bevy/tonemapping_luts",
+]
+window = ["bevy/bevy_window", "bevy/bevy_winit", "bevy/x11", "bevy/wayland"]
+input = [
+    "bevy/bevy_gilrs",
+    "bevy/keyboard",
+    "bevy/mouse",
+    "bevy/touch",
+    "bevy/gestures",
+]
+audio = ["bevy/bevy_audio", "bevy/vorbis", "bevy/mp3", "bevy/wav", "bevy/flac"]
+# Bevy draws it with what draws sprites, and always turns that on.
+ui = [
+    "render2d",
+    "bevy/bevy_ui",
+    "bevy/bevy_ui_render",
+    "bevy/bevy_ui_widgets",
+    "bevy/bevy_input_focus",
+    # Without `bevy_picking`, which it brings, `bevy_ui_widgets` panics once the app runs.
+    "bevy/ui_picking",
+]
+# For browsers. Elsewhere it does nothing.
+web = ["bevy/web", "bevy/webgl2"]
 
 [lints]
 workspace = true

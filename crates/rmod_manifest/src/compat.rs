@@ -2,9 +2,9 @@
 //! `[runtime.<name>]` (see `docs/spec/rmod.md`).
 
 use semver::VersionReq;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// The `[compat]` table: the runtimes something works with, any one of which is enough, and the
@@ -95,25 +95,28 @@ impl fmt::Display for NotForRuntime {
 
 impl std::error::Error for NotForRuntime {}
 
-/// The `[runtime.<name>]` tables: settings that only one runtime reads. Only whose they are
-/// is kept: each runtime reads its own.
+/// The `[runtime.<name>]` tables: settings that only one runtime reads. What is in them is kept as it is, for
+/// that runtime to read and check its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "BTreeMap<String, BTreeMap<String, IgnoredAny>>")]
+#[serde(try_from = "BTreeMap<String, Map<String, Value>>")]
 pub struct RuntimeTables {
-    /// Names of the runtimes that have one.
-    pub names: BTreeSet<String>,
+    /// By the names of the runtimes.
+    tables: BTreeMap<String, Map<String, Value>>,
 }
 
-impl TryFrom<BTreeMap<String, BTreeMap<String, IgnoredAny>>> for RuntimeTables {
+impl RuntimeTables {
+    /// The table of `runtime`, if there is one.
+    pub fn get(&self, runtime: &str) -> Option<&Map<String, Value>> {
+        self.tables.get(runtime)
+    }
+}
+
+impl TryFrom<BTreeMap<String, Map<String, Value>>> for RuntimeTables {
     type Error = String;
 
-    fn try_from(
-        tables: BTreeMap<String, BTreeMap<String, IgnoredAny>>,
-    ) -> Result<Self, Self::Error> {
+    fn try_from(tables: BTreeMap<String, Map<String, Value>>) -> Result<Self, Self::Error> {
         check_names(tables.keys())?;
-        Ok(Self {
-            names: tables.into_keys().collect(),
-        })
+        Ok(Self { tables })
     }
 }
 
@@ -187,8 +190,9 @@ mod tests {
     #[test]
     fn what_is_in_runtime_tables_is_not_checked() {
         let tables: RuntimeTables =
-            toml::from_str("[some]\na = 1\n[other]\nb = [1979-05-27, { c = 1.5 }]\n").unwrap();
-        assert!(tables.names.iter().eq(["other", "some"]));
+            toml::from_str("[some]\na = 1\n[other]\nb = [1979-05-27, { c = nan }]\n").unwrap();
+        assert_eq!(tables.get("some").unwrap()["a"], 1);
+        assert!(tables.get("other").is_some() && tables.get("none").is_none());
         toml::from_str::<RuntimeTables>("name = \"some\"").unwrap_err();
         toml::from_str::<RuntimeTables>("[\"a b\"]").unwrap_err();
     }

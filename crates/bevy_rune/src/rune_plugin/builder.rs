@@ -10,7 +10,7 @@ pub struct RunePluginBuilder {
     debug: bool,
     asset_dir: Option<PathBuf>,
     dir_reader: Option<Arc<DirReader>>,
-    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    #[cfg(all(target_arch = "wasm32", feature = "window"))]
     canvas: Option<String>,
     mods: Vec<ModSource>,
     scenes: Scenes,
@@ -47,7 +47,7 @@ impl RunePluginBuilder {
     }
 
     /// CSS selector of the canvas to draw in. When unset, one is added to the page.
-    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    #[cfg(all(target_arch = "wasm32", feature = "window"))]
     pub fn canvas(&mut self, canvas: String) -> &mut Self {
         self.canvas = Some(canvas);
         self
@@ -78,7 +78,7 @@ impl RunePluginBuilder {
             debug: self.debug,
             asset_dir: self.asset_dir.clone(),
             dir_reader: self.dir_reader.clone(),
-            #[cfg(all(target_arch = "wasm32", feature = "render"))]
+            #[cfg(all(target_arch = "wasm32", feature = "window"))]
             canvas: self.canvas.clone(),
             mods: self.mods.clone(),
             scenes: self.scenes.clone(),

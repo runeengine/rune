@@ -43,6 +43,8 @@ written out: `"0.3"` is `"^0.3"` there.
 
 The name is the one in `[compat]`. Why there is such a table is told for [rpaks](rpak-format.md#runtimename).
 
+For Rune, it has [what a mod requires of the runtime](mod-requires.md).
+
 ## Keywords in schemas of configs
 
 A schema can have keywords that JSON Schema does not know, told apart by what they start with:

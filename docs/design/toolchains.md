@@ -237,8 +237,8 @@ rpak themselves (the UI rpak). None of this is implemented.
 - **With one runtime** ([iOS, consoles](#where-this-does-not-apply)): the UI rpak and the games
   run in the runtime the app embeds, which needs a way to switch between them.
 
-Missing before the screens can be an rpak: UI for mods (`bevy_rune` does not turn on
-`bevy_ui` itself), a host API beyond the ECS, and a channel between the host and the runtime,
+Missing before the screens can be an rpak: UI for mods (`bevy_rune` turns on `bevy_ui`,
+but no mod has been tried with it), a host API beyond the ECS, and a channel between the host and the runtime,
 which the [contract](#front-to-runtime-contract) does not have.
 
 So that the app does not wait for these, it is built in this order:
@@ -472,8 +472,8 @@ releases stay there even after a move.
   Packaging does not run the runtime to get it, because a runtime cross-compiled for another
   target cannot run on the machine that packages it. Only the executable's name depends on
   the target (`rune-rt` or `rune-rt.exe`).
-- `toolchain.toml` is a copy of what the runtime knows about itself (its version and the
-  contract versions it speaks), kept so that the front can read it without starting the
+- `toolchain.toml` is a copy of what the runtime knows about itself (its version, the
+  contract versions it speaks and [what mods can require of it](mod-requires.md)), kept so that the front can read it without starting the
   runtime. The binary stays the authority: `--toolchain-metadata` is for runtimes that come
   without a `toolchain.toml`, such as linked local builds.
 - `.tar.gz` on every platform, so that the front reuses the unpacking `rmod` already does
@@ -948,7 +948,8 @@ or re-export:
 | `runeengine` | `bevy` (`Rune::run` returns `AppExit`) |
 | `runeengine_rmod_api` | `semver`, `jiff`, `serde` |
 | `runeengine_rmod_manifest` | `semver`, `serde`, `serde_json` |
-| `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
+| `runeengine_rpak_manifest`, `runeengine_manifest` | `semver`, `serde`; `serde_json` (`RuntimeTables::get`) |
+| `runeengine_toolchain` | `semver`, `serde` |
 | `runeengine_rmod` | `serde_json`; `semver` (through types re-exported from `rmod_manifest`) |
 | `runeengine_rmod_client`, `runeengine_scribe_resolver`, `runeengine_cli` | `semver` |
 | `runeengine_rpak_site` | `semver`, `serde`, `toml` |
