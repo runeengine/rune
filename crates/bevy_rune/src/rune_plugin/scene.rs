@@ -1,8 +1,5 @@
 //! Spawning the entities that a project places.
 
-#[cfg(not(target_arch = "wasm32"))]
-use wasvy::runtime as wasvy_runtime;
-
 use bevy::ecs::name::Name;
 use bevy::ecs::reflect::AppTypeRegistry;
 use bevy::ecs::resource::Resource;
@@ -200,7 +197,7 @@ mod tests {
     fn the_entities_of_main_are_there_from_the_start() {
         use bevy::ecs::world::FilteredEntityRef;
         use bevy::prelude::QueryBuilder;
-        use wasvy::runtime::component::{ComponentRef, get_component};
+        use wasvy_runtime::component::{ComponentRef, get_component};
 
         let scenes = Scenes::from_json(
             r#"{

@@ -1,15 +1,15 @@
 # Changelog of the runtime
 
-The Rune version: `runeengine`, `bevy_rune` and the runtime executable, `rune-rt`. Kept by the
+The Rune version: `runeengine`, `bevy_rune`, `runeengine_mod_host` and the runtime executable, `rune-rt`. Kept by the
 rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ## Unreleased
 
 ### Added
 
-- `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`), without a loader of
-  mods: `Rune::app` gives the app to add one to. `Rune::with_dir_reader` reads assets and mods from
-  elsewhere than the file system.
+- `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`). `Rune::with_dir_reader` reads
+  assets and mods from elsewhere than the file system, and `Rune::app` gives the app before it runs.
+- `runeengine_mod_host`, a crate that runs mods, natively and in browsers, in place of `wasvy_wasm`.
 - Mods get the config that the project gives them, as the JSON of a component named
   `rune:config/<the mod's own name>`. In the library, it is `ModConfig`.
 - Mods can give components assets by path: `{ "image": { "Path": "player.png" } }` is a `Sprite` with
@@ -19,6 +19,9 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ### Changed
 
+- Breaking: mods have no network any more, as they never had files. They could connect to anything.
+- Mods go through queries with thousands of results a little faster: a system that changes 5000 `Transform`s
+  takes about a tenth less time.
 - Breaking: `ModSource` has a new field, `config`, and `RunOptions` one, `scenes`.
 
 ### Fixed
@@ -31,6 +34,7 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ### Removed
 
+- Without the feature `dev`, debug builds no longer serve Bevy's remote protocol over HTTP, and no build contains the code for it.
 - Archives for macOS, for now: 0.0.2 stays the newest runtime there.
 
 ## 0.0.2 - 2026-12-26

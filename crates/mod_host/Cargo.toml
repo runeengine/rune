@@ -1,0 +1,36 @@
+[package]
+name = "runeengine_mod_host"
+description = "Runs the mods of the Rune engine: with wasmtime, or in a browser with its own wasm engine"
+version = "0.0.3"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "runtime"
+
+[lib]
+name = "mod_host"
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+anyhow.workspace = true
+bevy = { workspace = true, features = ["bevy_asset", "bevy_log", "reflect_functions", "serialize"] }
+serde = { workspace = true, features = ["std"] }
+wasvy_runtime.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+js-sys.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+
+[lints]
+workspace = true

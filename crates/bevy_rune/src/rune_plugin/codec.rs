@@ -1,8 +1,5 @@
 //! How components pass between mods and Bevy: as JSON, in which an asset is its path.
 
-#[cfg(not(target_arch = "wasm32"))]
-use wasvy::runtime as wasvy_runtime;
-
 use bevy::app::AppExit;
 use bevy::asset::{
     AssetPath, AssetServer, EphemeralHandleBehavior, HandleDeserializeProcessor,
@@ -140,9 +137,9 @@ mod tests {
     use bevy::prelude::{Entity, QueryBuilder, ReflectDefault};
     use bevy::reflect::{Reflect, TypePath};
     use serde_json::{Value, json};
-    use wasvy::prelude::RuntimeCommands;
-    use wasvy::runtime::component::{ComponentRef, get_component, insert_component, set_component};
-    use wasvy::runtime::serialize::CodecResource;
+    use wasvy_runtime::component::{ComponentRef, get_component, insert_component, set_component};
+    use wasvy_runtime::prelude::RuntimeCommands;
+    use wasvy_runtime::serialize::CodecResource;
 
     #[derive(Asset, Reflect, Default)]
     struct Picture;

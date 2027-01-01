@@ -1,5 +1,5 @@
-// Runs the mods that ../../wasvy_jco_compiler compiled, for the runtime: ../src has the other half,
-// `host`.
+// Runs the mods that ../../wasvy_jco_compiler compiled, for the runtime: ../src/browser.rs has the other
+// half.
 //
 // The classes are the resources of the wasvy:ecs/app interface. A mod only gets handles of
 // them, so it cannot make up an entity or a query.
@@ -42,7 +42,7 @@ interface Declaration {
   after: number[];
 }
 
-/** `Host` in ../src/host.rs. */
+/** `Host` in ../src/browser.rs. */
 let host: Host;
 /** The systems the mod declares, while its `setup` runs. */
 let declared: Declaration[] | undefined;

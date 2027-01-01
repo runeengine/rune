@@ -271,7 +271,7 @@ rune-rt --contract 1 [--minimal] [--debug] [--mods <file>] -- <project dir> [<pr
 The front resolves the project's mods and names the list with `--mods` (see [Resolving
 mods](#resolving-mods)); without it, the project has no mods. Arguments after the project
 directory are the project's, passed on as given; the runtime makes them the `ProjectArgs` resource
-(`bevy_rune`). Mods cannot read them yet: wasvy gives mods no WASI arguments, and the host
+(`bevy_rune`). Mods cannot read them yet: `mod_host` gives mods no WASI arguments, and the host
 API has no call for them.
 
 ### Running an rpak
@@ -559,10 +559,7 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
   `rune` has no default features, and crates turn `dev` on only when asked (`--features dev`,
   for local builds of the runtime).
   `dev` also turns on wasvy's `devtools` (Bevy's remote protocol served over HTTP, for the
-  wasvy CLI). wasvy 0.0.11 enables them anyway, through its own dependency on
-  `wasvy_runtime` with default features, so distributed runtimes still contain that code
-  until wasvy depends on it without them. They do not start the server, which wasvy only
-  starts in builds with debug assertions, but log a warning that the feature is unused.
+  wasvy CLI), which start in builds with debug assertions.
 - Linux builds run on a system with glibc 2.43 (such as a Fedora 44 or Ubuntu 26.04 image),
   so that they need nothing newer. The system libraries Bevy needs (ALSA, udev, ...) are
   documented. macOS builds set `MACOSX_DEPLOYMENT_TARGET=27.0`.
@@ -674,7 +671,7 @@ registries move at different speeds:
 
 | Release | Crates | Pace |
 |---|---|---|
-| Runtime (the Rune version) | `runeengine`, `bevy_rune`, `runeengine_runtime` | Pinned by projects; changes slowly, per [Compatibility between releases](#compatibility-between-releases) |
+| Runtime (the Rune version) | `runeengine`, `bevy_rune`, `runeengine_mod_host`, `runeengine_runtime` | Pinned by projects; changes slowly, per [Compatibility between releases](#compatibility-between-releases) |
 | Front | `runeengine_cli` | Auto-updated; released often |
 | rpak app | `runeengine_rpak_app` | Updated on players' machines, at the pace of the app |
 | Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_accounts_server`, `runeengine_accounts_api`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
@@ -872,7 +869,7 @@ procedure of its own: see [Publishing crates for the first time](releasing.md#pu
   Raising it is released as a patch version, not as a breaking change: whoever builds with
   an older Rust keeps getting the last versions that declare it, since resolver 3 picks by
   `rust-version`, and nothing in the API changes. It still goes in each changelog.
-- **docs.rs**: `runeengine` and `bevy_rune` build Bevy, and through wasvy, wasmtime; docs.rs
+- **docs.rs**: `runeengine`, `bevy_rune` and `runeengine_mod_host` build Bevy and wasmtime; docs.rs
   builds them for one target (`[package.metadata.docs.rs] targets`) rather than its default
   several. If they still run into its limits on build time or memory, their features are
   narrowed there too.
@@ -939,6 +936,7 @@ or re-export:
 | Crate | Public dependencies |
 |---|---|
 | `bevy_rune` | `bevy` (`RunePlugin` implements `Plugin`) |
+| `runeengine_mod_host` | `bevy` (`ModHostPlugin` implements `Plugin`) |
 | `runeengine` | `bevy` (`Rune::run` returns `AppExit`) |
 | `runeengine_rmod_api` | `semver`, `jiff`, `serde` |
 | `runeengine_rmod_manifest` | `semver`, `serde`, `serde_json` |
@@ -952,7 +950,7 @@ or re-export:
 - Crates not published yet and not in the table (`rpak_client`) join the table when they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.
-- `wasvy` is not in the API of `bevy_rune` today; raising it changes what mods can call,
+- `wasvy_runtime` is not in the API of `bevy_rune` or `runeengine_mod_host` today; raising it changes what mods can call,
   which the mod host API's own version says. It joins the table if a type of it is
   exposed.
 - The list is kept by hand, in the pull request that exposes a dependency or stops

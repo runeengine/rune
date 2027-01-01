@@ -611,7 +611,7 @@ spawn.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
 
 ### Large configs
 
-wasvy makes a new instance of the mod for each run of a system, so a mod cannot keep a config it has
+`mod_host` makes a new instance of the mod for each run of a system, so a mod cannot keep a config it has
 parsed. A system that asks for it in `Update` parses all of it every frame, which is fine for ten
 values and not for thousands.
 
@@ -628,10 +628,10 @@ entities they work on. It then misses changes made while running, unless it look
 
 ### Other ways, not taken
 
-- **A function of the host**, `config.get()`: nicer to call, but wasvy links all mods with one linker
+- **A function of the host**, `config.get()`: nicer to call, but `mod_host` links all mods with one linker
   and does not tell a function which mod calls it. It would take a change there. A mod that imports
-  it also fails to load in a runtime without it. Worth another look if wasvy gets it.
-- **Environment variables or files**, through WASI: wasvy makes the WASI context itself, with neither,
+  it also fails to load in a runtime without it. Worth another look, as `mod_host` is Rune's own.
+- **Environment variables or files**, through WASI: `mod_host` makes the WASI context, with neither,
   and takes no other.
 - **An argument of `setup`**: its signature is wasvy's, and what it keeps is gone by the next run.
 

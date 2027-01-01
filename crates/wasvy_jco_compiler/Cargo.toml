@@ -1,6 +1,6 @@
 [package]
 name = "wasvy_jco_compiler"
-description = "Compiles wasvy mods for wasvy_jco to run, in a browser, with jco"
+description = "Compiles wasvy mods for mod_host to run, in a browser, with jco"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

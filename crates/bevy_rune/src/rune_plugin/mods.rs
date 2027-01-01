@@ -22,8 +22,6 @@ use bevy::log::error;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use wasvy::runtime as wasvy_runtime;
 use wasvy_runtime::component::insert_component;
 use wasvy_runtime::prelude::{Mods, RuntimeCommands};
 use wasvy_runtime::serialize::CodecResource;
@@ -105,7 +103,7 @@ pub(crate) fn register_mod_sources(
     }
 }
 
-/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after the wasvy `ModLoaderPlugin` is added.
+/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after wasvy's `ModRuntimePlugin` is added.
 pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &Scenes) {
     let entries = mods.iter().map(ModSource::entry_asset_path).collect();
     let configs = mods.iter().filter_map(|module| module.config.clone());

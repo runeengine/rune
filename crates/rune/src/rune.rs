@@ -71,8 +71,7 @@ impl Rune {
         }
     }
 
-    /// The app that [`run`](Self::run) runs, to add to it first. In a browser, that has to be a
-    /// plugin that loads mods.
+    /// The app that [`run`](Self::run) runs, to add to it first.
     pub fn app(&self) -> Result<App, RunError> {
         let project_dir = match self.dir_reader {
             Some(_) => self.run_options.project_dir.clone(),

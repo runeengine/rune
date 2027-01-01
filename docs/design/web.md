@@ -3,8 +3,8 @@
 What `rune run <file>.rpak` is natively, in a web page: it takes one rpak and runs it. It
 tests whether this can work at all, and is not part of Rune's releases.
 
-Its crates are with the others, in `crates`: `rpak_web`, `rune_runtime_web`, `rune_web_server`,
-`wasvy_jco` and `wasvy_jco_compiler`. What builds and tests them is in [`xtask`](../../crates/xtask),
+Its crates are with the others, in `crates`: `rpak_web`, `rune_runtime_web`, `rune_web_server` and
+`wasvy_jco_compiler`, and a part of `mod_host`, which runs mods natively too. What builds and tests them is in [`xtask`](../../crates/xtask),
 behind its feature `web`, with the mods that are measured in its `mods/bench`. The demo is
 [`examples/projects/hello_web`](../../examples/projects/hello_web).
 
@@ -118,16 +118,18 @@ only from the compiler here. They are JavaScript, run as a module from a `blob:`
 a content security policy has to allow.
 
 [jco](https://github.com/bytecodealliance/jco) needs a host for the interface of wasvy: the
-`wasvy_jco` crate, with its `ts/host.ts`, in place of `wasvy_wasm`, which runs mods with wasmtime.
-It is written against the public API of `wasvy_runtime`, so that no crate has to be patched.
+`mod_host` crate, with its `ts/host.ts`. Natively the same crate runs mods with wasmtime, in place of
+`wasvy_wasm`. What mods do to the world is the same code for both; only how a mod is loaded and called, and how it
+gets its handles and WASI, is written twice. It is written against the public API of `wasvy_runtime`, so that no
+crate has to be patched.
 
 `wasvy_jco_compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser.
 With the options it sets, it compiles mods to the same bytes as jco's npm package. It is a wasm file
 of its own, `compiler-<hash>` in `pkg`, that is only fetched when there is a mod to compile.
 
-`crates/wasvy_jco/ts/wasi.ts` is the WASI (preview 2) mods import, mostly for their standard library. As
-natively, mods have no arguments, environment variables, files or HTTP. Unlike natively, their
-input is empty and they have no network: `std::net` returns errors. What a mod prints goes to the
+`crates/mod_host/ts/wasi.ts` is the WASI (preview 2) mods import, mostly for their standard library. As
+natively, mods have no arguments, environment variables, files or network: `std::net` returns errors.
+Unlike natively, their input is empty. What a mod prints goes to the
 console, a line at a time. `std::thread::sleep` stops the whole page, as it stops the game
 natively.
 
@@ -153,15 +155,15 @@ has it). Per frame, from `cargo xtask-web bench`:
 | A system that changes 200 `Transform`s | 2.4 ms | 18 ms |
 | A system with 1 million steps of integer math and memory access | 6.3 ms | 37 ms |
 
-Part of the difference with 200 entities is not the engine: wasvy_wasm starts the query over for
-each result, which `wasvy_jco` does not.
+Part of the difference with 200 entities is not the engine: wasvy_wasm, which Pulley was measured with, starts
+the query over for each result, which `mod_host` does not.
 
-**An instance for each run of a system** is what most of the 0.5 ms is for. wasvy does so natively,
-where it is cheap, and `wasvy_jco` does the same, so that mods work alike. With many small
+**An instance for each run of a system** is what most of the 0.5 ms is for. Natively it is cheap,
+and mods have to work alike. With many small
 systems it would add up: keeping the instance took a run from 0.36 ms to 0.07 ms in a test outside
 Bevy. But a mod could then keep state between runs, which it cannot natively.
 
-What `wasvy_jco` does not do: methods that a host adds to wasvy's interface are not supported, only
+What `mod_host` does not do, natively either: methods that a host adds to wasvy's interface are not supported, only
 the interface itself.
 
 Not tried: browsers other than Chromium, a real GPU, input, sound, large projects, and calling

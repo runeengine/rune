@@ -133,7 +133,7 @@ jobs:
           fi
 
           # Crates a failed run published are reached by re-running that run, on its commit.
-          for crate in bevy_rune runeengine; do
+          for crate in runeengine_mod_host bevy_rune runeengine; do
             published=$(bash .github/scripts/crates-io-version.sh "$crate" "$VERSION")
             case $published in
               new | missing) ;;
@@ -403,6 +403,21 @@ jobs:
       # In dependency order, each with a token of its own: one lasts 30 minutes, and each crate
       # builds Bevy. A token is only asked for when there is something to publish, since
       # crates.io gives none before the crates exist.
+      - name: Check runeengine_mod_host
+        id: mod_host
+        run: bash .github/scripts/publish-needed.sh runeengine_mod_host
+
+      - name: Get a token for runeengine_mod_host
+        id: mod_host_auth
+        if: steps.mod_host.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish runeengine_mod_host
+        if: steps.mod_host.outputs.publish == 'true'
+        run: cargo publish --locked -p runeengine_mod_host
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.mod_host_auth.outputs.token }}
+
       - name: Check bevy_rune
         id: bevy_rune
         run: bash .github/scripts/publish-needed.sh bevy_rune

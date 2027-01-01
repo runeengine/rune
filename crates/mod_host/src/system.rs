@@ -1,8 +1,8 @@
 //! Finds the systems a mod declares, and builds them for a world.
 
-use crate::host::{self, Params, running};
+use crate::engine::Module;
 use crate::query::{Fetched, QueryFor, resolve};
-use crate::{Module, js};
+use crate::world::{self, Params, running};
 use anyhow::{Result, anyhow};
 use bevy::ecs::system::{BoxedSystem, LocalBuilder, SystemParamBuilder};
 use bevy::log::trace;
@@ -13,28 +13,30 @@ use wasvy_runtime::asset::ModDiscovery;
 use wasvy_runtime::schedule::ModScheduleName;
 use wasvy_runtime::system::{ModSystemBuild, ModSystemContext, ModSystemDefinition, ModSystemName};
 
-/// What the `setup` of a mod declared, up to where it failed if it did.
-#[derive(Deserialize)]
-struct Setup {
-    systems: Vec<Declaration>,
-    error: Option<String>,
+/// A system, as the `setup` of a mod declared it.
+#[derive(Default, Deserialize)]
+pub struct Declaration {
+    pub name: String,
+    /// The items of a query, or `None` for commands.
+    pub params: Vec<Option<Vec<QueryFor>>>,
+    pub schedules: Vec<Schedule>,
+    /// Indices of other systems.
+    pub before: Vec<usize>,
+    pub after: Vec<usize>,
 }
 
-#[derive(Deserialize)]
-struct Declaration {
-    name: String,
-    /// The items of a query, or `None` for commands.
-    params: Vec<Option<Vec<QueryFor>>>,
-    schedules: Vec<Schedule>,
-    /// Indices of other systems.
-    before: Vec<usize>,
-    after: Vec<usize>,
+/// What a system is called with.
+#[derive(Clone, Copy)]
+pub enum Param {
+    Commands,
+    /// By its index among the queries of the system.
+    Query(usize),
 }
 
 /// The `schedule` of wasvy's interface.
 #[derive(Clone, Deserialize)]
 #[serde(tag = "tag", content = "val", rename_all = "kebab-case")]
-enum Schedule {
+pub enum Schedule {
     ModStartup,
     PreUpdate,
     Update,
@@ -60,11 +62,14 @@ impl From<Schedule> for ModScheduleName {
     }
 }
 
-pub fn discover(module: &Arc<Module>) -> Result<ModDiscovery> {
-    let Setup { systems, error } = serde_json::from_str(&js::setup(module.0))?;
+/// Runs the `setup` of `module`. What it declared before it failed, if it did, is kept.
+pub fn discover(module: Module) -> ModDiscovery {
+    let module = Arc::new(module);
+    let (systems, result) = module.setup();
     let mut discovery = ModDiscovery::default();
-    if let Some(error) = error {
-        discovery.errors.push(anyhow!("setup failed: {error}"));
+    if let Err(error) = result {
+        // In one message: only the outermost of an error is shown.
+        discovery.errors.push(anyhow!("setup failed: {error:#}"));
     }
     // Only systems that are in a schedule can be ordered against.
     let names = |indices: &[usize]| {
@@ -87,7 +92,7 @@ pub fn discover(module: &Arc<Module>) -> Result<ModDiscovery> {
         definition.after = names(&system.after);
         discovery.systems.push(definition);
     }
-    Ok(discovery)
+    discovery
 }
 
 struct Factory {
@@ -100,8 +105,7 @@ struct Factory {
 struct Input {
     module: Arc<Module>,
     name: String,
-    /// The index of a query, or -1 for commands.
-    params: Vec<i32>,
+    params: Vec<Param>,
     queries: Vec<Vec<Fetched>>,
 }
 
@@ -123,11 +127,11 @@ impl ModSystemBuild for Factory {
         let mut builders = Vec::new();
         for param in &self.params {
             let Some(items) = param else {
-                params.push(-1);
+                params.push(Param::Commands);
                 continue;
             };
             let (fetched, builder) = resolve(items, world, access.clone())?;
-            params.push(queries.len() as i32);
+            params.push(Param::Query(queries.len()));
             queries.push(fetched);
             builders.push(builder);
         }
@@ -137,19 +141,19 @@ impl ModSystemBuild for Factory {
             params,
             queries,
         };
-        let system = (LocalBuilder(input), host::params(builders))
+        let system = (LocalBuilder(input), world::params(builders))
             .build_state(world)
             .build_system(run)
-            .with_name(format!("wasvy_jco[{mod_name}]::{}", self.name));
+            .with_name(format!("mod_host[{mod_name}]::{}", self.name));
         Ok(Box::new(IntoSystem::into_system(system)))
     }
 }
 
 fn run(input: Local<Input>, mut params: Params) -> bevy::ecs::error::Result {
     trace!("Running system \"{}\"", input.name);
-    running(&mut params, &input.queries, || {
-        js::run(input.module.0, &input.name, &input.params)
-    })
-    .map_err(|e| js::error(e).context(format!("mod system `{}` failed", input.name)))?;
+    let result = running(&mut params, &input.queries, || {
+        input.module.run(&input.name, &input.params)
+    });
+    result.map_err(|e| e.context(format!("mod system `{}` failed", input.name)))?;
     Ok(())
 }

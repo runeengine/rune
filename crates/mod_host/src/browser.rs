@@ -1,0 +1,155 @@
+//! Runs mods with the engine of the browser: `wasvy_jco_compiler` turns a mod into JavaScript and core
+//! wasm with jco, and `ts/host.ts` runs that and gives it the interface, for which it calls [`Host`].
+
+use crate::system::{Declaration, Param};
+use crate::world;
+use anyhow::{Result, anyhow};
+use bevy::ecs::entity::Entity;
+use js_sys::Uint8Array;
+use serde::Deserialize;
+use wasm_bindgen::prelude::*;
+
+/// `ts/host.ts`, which `cargo xtask-web bundle` builds to where it is next to the runtime.
+#[wasm_bindgen(raw_module = "./mod_host/js/host.js")]
+extern "C" {
+    fn init(host: Host);
+
+    #[wasm_bindgen(catch)]
+    async fn load(packed: Uint8Array) -> Result<JsValue, JsValue>;
+
+    fn unload(id: u32);
+
+    fn setup(id: u32) -> String;
+
+    #[wasm_bindgen(catch)]
+    fn run(id: u32, system: &str, params: &[i32]) -> Result<(), JsValue>;
+}
+
+pub struct Engine;
+
+impl Engine {
+    pub fn new() -> Self {
+        init(Host);
+        Self
+    }
+
+    /// Loads what `wasvy_jco_compiler` made of a mod. Anything else runs as part of the page.
+    pub async fn load(&self, bytes: &[u8]) -> Result<Module> {
+        let id = load(Uint8Array::from(bytes)).await.map_err(error)?;
+        Ok(Module(id.as_f64().expect("`load` returns a number") as u32))
+    }
+}
+
+/// A mod in `ts/host.ts`, by its id there.
+pub struct Module(u32);
+
+impl Drop for Module {
+    fn drop(&mut self) {
+        unload(self.0);
+    }
+}
+
+/// What `setup` in `ts/host.ts` returns.
+#[derive(Deserialize)]
+struct Setup {
+    systems: Vec<Declaration>,
+    error: Option<String>,
+}
+
+impl Module {
+    /// The systems the mod declared, up to where its `setup` failed if it did.
+    pub fn setup(&self) -> (Vec<Declaration>, Result<()>) {
+        let Setup { systems, error } =
+            serde_json::from_str(&setup(self.0)).expect("`setup` returns this");
+        (systems, error.map_or(Ok(()), |e| Err(anyhow!(e))))
+    }
+
+    /// Runs a system in a new instance of the mod.
+    pub fn run(&self, system: &str, params: &[Param]) -> Result<()> {
+        let params: Vec<i32> = params
+            .iter()
+            .map(|param| match param {
+                Param::Commands => -1,
+                Param::Query(index) => *index as i32,
+            })
+            .collect();
+        run(self.0, system, &params).map_err(error)
+    }
+}
+
+fn error(e: JsValue) -> anyhow::Error {
+    match e.dyn_ref::<js_sys::Error>() {
+        Some(e) => anyhow!("{}", String::from(e.message())),
+        None => anyhow!("{e:?}"),
+    }
+}
+
+fn js<T>(result: Result<T>) -> Result<T, JsError> {
+    result.map_err(|e| JsError::new(&format!("{e:#}")))
+}
+
+/// [`world`], for `ts/host.ts`. Entities are passed as their bits, and queries and components as
+/// their index.
+#[wasm_bindgen]
+pub struct Host;
+
+#[wasm_bindgen]
+impl Host {
+    pub fn spawn(&self) -> Result<u64, JsError> {
+        js(world::spawn().map(Entity::to_bits))
+    }
+
+    pub fn insert(&self, entity: u64, type_path: String, value: Vec<u8>) -> Result<(), JsError> {
+        js(world::insert(Entity::from_bits(entity), type_path, value))
+    }
+
+    pub fn remove(&self, entity: u64, type_path: String) -> Result<(), JsError> {
+        js(world::remove(Entity::from_bits(entity), type_path))
+    }
+
+    pub fn despawn(&self, entity: u64) -> Result<(), JsError> {
+        js(world::despawn(Entity::from_bits(entity)))
+    }
+
+    pub fn try_despawn(&self, entity: u64) -> Result<(), JsError> {
+        js(world::try_despawn(Entity::from_bits(entity)))
+    }
+
+    /// The entities that `query` matches.
+    pub fn entities(&self, query: usize) -> Result<Vec<u64>, JsError> {
+        let entities = js(world::entities(query))?;
+        Ok(entities.into_iter().map(Entity::to_bits).collect())
+    }
+
+    pub fn get(&self, query: usize, entity: u64, index: usize) -> Result<Vec<u8>, JsError> {
+        js(world::get(query, Entity::from_bits(entity), index))
+    }
+
+    pub fn set(
+        &self,
+        query: usize,
+        entity: u64,
+        index: usize,
+        value: Vec<u8>,
+    ) -> Result<(), JsError> {
+        js(world::set(query, Entity::from_bits(entity), index, value))
+    }
+
+    /// Calls a method that Bevy's reflection knows, with its arguments as JSON.
+    pub fn invoke(
+        &self,
+        query: usize,
+        entity: u64,
+        index: usize,
+        method: &str,
+        params: &[u8],
+    ) -> Result<Vec<u8>, JsError> {
+        let entity = Entity::from_bits(entity);
+        js(world::invoke(query, entity, index, method, params))
+    }
+
+    /// The name of the format that components are passed in.
+    pub fn codec(&self) -> Result<String, JsError> {
+        js(world::codec())
+    }
+}

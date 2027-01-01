@@ -62,6 +62,39 @@ fn mods_find_what_a_scene_places() {
     runs(project_dir, spinner(), Some(scenes), greeting);
 }
 
+/// As `interface_works` in `crates/xtask/src/web/test.rs`, in a browser.
+#[test]
+fn mods_use_the_interface() {
+    let project_dir = example("projects/hello_world");
+    let said = runs(project_dir, bench("interface"), None, "interface: found 2");
+    assert_eq!(said, ["interface: changed"]);
+}
+
+/// As `std_works` in `crates/xtask/src/web/test.rs`, in a browser.
+#[test]
+fn mods_use_the_standard_library() {
+    let project_dir = example("projects/hello_world");
+    // Written without the end of a line, just before it exits.
+    let said = runs(project_dir, bench("std"), None, "std: exits");
+    let expected = [
+        "std: in parts, \u{3042}",
+        "std: args 0",
+        "std: vars 0",
+        "std: stdin Some(0)",
+        "std: terminal false",
+        "std: after 2026 true",
+        "std: slept true",
+        "std: map 2",
+        "std: read true",
+        "std: write true",
+        "std: list true",
+        "std: tcp true",
+        "std: udp true",
+        "std: lookup true",
+    ];
+    assert_eq!(said, expected);
+}
+
 #[test]
 fn images_end_it_with_an_error() {
     let temp = tempfile::tempdir().unwrap();
@@ -125,6 +158,7 @@ fn start(project_dir: PathBuf, mods: PathBuf) -> Child {
     };
     Command::new(env!("CARGO_BIN_EXE_rune-rt"))
         .args(launch.args(1))
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -144,6 +178,31 @@ fn spinner() -> LaunchMod {
     }
 }
 
+/// Builds the mod that is also tested in a browser, with `feature`.
+fn bench(feature: &str) -> LaunchMod {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    // One for each feature, since tests run at the same time.
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bench-{feature}"));
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "--locked", "--release"])
+        .args(["--target", "wasm32-wasip2", "--features", feature])
+        .arg("--manifest-path")
+        .arg(crates.join("xtask/mods/bench/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(status.success(), "the mod was not built: {status}");
+    LaunchMod {
+        id: "bench".into(),
+        name: None,
+        version: "0.1.0".parse().unwrap(),
+        dir: target.join("wasm32-wasip2/release"),
+        entry: "bench.wasm".into(),
+        config: None,
+    }
+}
+
 /// The absolute path of `path` in `examples`.
 fn example(path: &str) -> PathBuf {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -151,7 +210,13 @@ fn example(path: &str) -> PathBuf {
 }
 
 /// Runs the project in `project_dir` with `module`, and the scenes in the file `scenes`, until that prints a line with `greeting`.
-fn runs(project_dir: PathBuf, module: LaunchMod, scenes: Option<PathBuf>, greeting: &str) {
+/// Returns the lines before it.
+fn runs(
+    project_dir: PathBuf,
+    module: LaunchMod,
+    scenes: Option<PathBuf>,
+    greeting: &str,
+) -> Vec<String> {
     let temp = tempfile::tempdir().unwrap();
     let mods = temp.path().join("mods.toml");
     let list = ModList {
@@ -198,4 +263,5 @@ fn runs(project_dir: PathBuf, module: LaunchMod, scenes: Option<PathBuf>, greeti
         "the mod did not run (runtime {status})\nstdout:\n{}\nstderr:\n{stderr}",
         stdout.join("\n")
     );
+    stdout
 }

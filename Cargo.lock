@@ -1830,9 +1830,9 @@ version = "0.0.3"
 dependencies = [
  "anyhow",
  "bevy",
+ "runeengine_mod_host",
  "serde",
  "serde_json",
- "wasvy",
  "wasvy_runtime",
 ]
 
@@ -4346,15 +4346,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "fragile"
-version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fdb2ef9571de3fe79fb6b3b7f0567ddcce6b6c9cefdbc76af63895cf97b54649"
-dependencies = [
- "futures-core",
 ]
 
 [[package]]
@@ -9134,6 +9125,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "runeengine_mod_host"
+version = "0.0.3"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wasvy_runtime",
+]
+
+[[package]]
 name = "runeengine_registry_core"
 version = "0.0.1"
 dependencies = [
@@ -9341,7 +9348,6 @@ dependencies = [
  "runeengine",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasvy_jco",
  "wasvy_runtime",
  "web-sys",
 ]
@@ -12676,36 +12682,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasvy"
-version = "0.0.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f50114b3fc7446b409b4e11e3b094459bf44c445ab9377b893a9b258119083cb"
-dependencies = [
- "bevy_app",
- "wasvy_macros",
- "wasvy_runtime",
- "wasvy_wasm",
-]
-
-[[package]]
 name = "wasvy_interface"
 version = "0.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d5f298ec37491f6f9a986add237fc8b8c8d608a43541f368aadb11c2f34898e"
-
-[[package]]
-name = "wasvy_jco"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "bevy",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasvy_runtime",
-]
 
 [[package]]
 name = "wasvy_jco_compiler"
@@ -12753,27 +12733,6 @@ dependencies = [
  "serde_json",
  "wasvy_interface",
  "wasvy_macros",
-]
-
-[[package]]
-name = "wasvy_wasm"
-version = "0.0.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4444de6bc6a8dbd91178e5c678722f30e049d228904d027f40f6bc65c21d564a"
-dependencies = [
- "anyhow",
- "bevy_app",
- "bevy_asset",
- "bevy_derive",
- "bevy_ecs",
- "bevy_log",
- "bevy_reflect",
- "error-collection",
- "fragile",
- "wasmtime",
- "wasmtime-wasi",
- "wasvy_macros",
- "wasvy_runtime",
 ]
 
 [[package]]

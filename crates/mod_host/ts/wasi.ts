@@ -1,6 +1,6 @@
 // The WASI that mods import (preview 2), mostly for the standard library of their language. As
-// wasvy gives it to them natively, there are no arguments, environment variables or files. Other
-// than natively, there is no input and no network: a browser has none to give.
+// natively (../src/native.rs), there are no arguments, environment variables, files or network. Other
+// than natively, there is no input: a browser has none to give.
 //
 // Mods are called synchronously, and so is everything here. Functions fail as WIT says by
 // throwing the error, and return `undefined` for `none`.

@@ -93,19 +93,19 @@ jobs:
       # By hand: crates.io takes a token from trusted publishing to publish only.
       - name: Say how to yank the crates
         run: |
-          # So that runeengine is never offered with a bevy_rune that is yanked.
+          # So that none is ever offered with a dependency that is yanked.
           if [ "$UNDO" = true ]; then
             what=Unyank
-            commands=$(printf 'cargo yank --undo %s\n' "bevy_rune@$VERSION" "runeengine@$VERSION")
+            commands=$(printf 'cargo yank --undo %s\n' "runeengine_mod_host@$VERSION" "bevy_rune@$VERSION" "runeengine@$VERSION")
           else
             what=Yank
-            commands=$(printf 'cargo yank %s\n' "runeengine@$VERSION" "bevy_rune@$VERSION")
+            commands=$(printf 'cargo yank %s\n' "runeengine@$VERSION" "bevy_rune@$VERSION" "runeengine_mod_host@$VERSION")
           fi
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## $what the crates too
 
           The index is done. If $VERSION of the runtime's crates is on crates.io, ${what,} it there as
-          well, with a crates.io token of the \`yank\` scope, limited to these two crates, in
+          well, with a crates.io token of the \`yank\` scope, limited to these crates, in
           \`CARGO_REGISTRY_TOKEN\`. Revoke the token afterwards.
 
           \`\`\`sh

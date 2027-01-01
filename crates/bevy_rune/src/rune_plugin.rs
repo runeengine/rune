@@ -15,10 +15,12 @@ use bevy::asset::io::AssetSourceId;
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::resource::Resource;
 use bevy::log::{DEFAULT_FILTER, Level, LogPlugin};
+use mod_host::ModHostPlugin;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use wasvy_runtime::plugin::ModRuntimePlugin;
 
 /// How often minimal mode runs the schedule: 60 times a second, as a display would.
 const MINIMAL_FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -129,11 +131,7 @@ impl Plugin for RunePlugin {
             server: app.world().resource::<AssetServer>().clone(),
             refused_image,
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        app.add_plugins(wasvy::prelude::ModLoaderPlugin::default().with_codec(codec));
-        // There is no wasmtime to run mods: the app adds the plugin that loads them.
-        #[cfg(target_arch = "wasm32")]
-        app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default().with_codec(codec));
+        app.add_plugins((ModRuntimePlugin::default().with_codec(codec), ModHostPlugin));
         mods::load_mods_at_startup(app, &self.mods, &self.scenes);
     }
 }
@@ -176,8 +174,8 @@ mod tests {
     fn configs_are_components_that_mods_find_by_name() {
         use bevy::ecs::query::QueryBuilder;
         use bevy::ecs::world::FilteredEntityRef;
-        use wasvy::runtime::component::{ComponentRef, get_component};
-        use wasvy::runtime::serialize::CodecResource;
+        use wasvy_runtime::component::{ComponentRef, get_component};
+        use wasvy_runtime::serialize::CodecResource;
 
         let module = |name: &str, config| ModSource {
             name: name.to_owned(),

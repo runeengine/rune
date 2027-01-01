@@ -23,7 +23,6 @@ rune = { workspace = true, features = ["image_formats", "render"] }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 wasvy_runtime.workspace = true
-wasvy_jco.workspace = true
 web-sys = { workspace = true, features = ["Blob", "File", "Performance", "Window"] }
 
 [lints]

@@ -1,9 +1,9 @@
 //! Compiles mods with the compiler of jco: to JavaScript, and core wasm that the browser compiles.
-//! Only `../wasvy_jco` can run what it makes.
+//! Only `../mod_host` can run what it makes.
 //!
 //! No crate depends on this one. `cargo xtask-web bundle` builds it as a wasm file of its own, `compiler` in
 //! `pkg`, which `../rpak_web/ts/worker.ts` loads only when there is a mod to compile. As a module
-//! of `runeengine_rpak_web` or `wasvy_jco` it would be part of their wasm, which every run loads:
+//! of `runeengine_rpak_web` or `mod_host` it would be part of their wasm, which every run loads:
 //! it is large, and only needed the first time a mod is run.
 
 #![cfg(target_family = "wasm")]
@@ -17,7 +17,7 @@ use wasmparser::{Parser, Payload};
 /// The version of the interface the runtime implements.
 const ECS: &str = "0.0.11";
 
-/// Compiles the component `wasm` to one file, for `load` in `../wasvy_jco/ts/host.ts`.
+/// Compiles the component `wasm` to one file, for `load` in `../mod_host/ts/host.ts`.
 #[wasm_bindgen]
 pub fn compile(wasm: &[u8]) -> Result<Vec<u8>, JsError> {
     let options = TranspileOpts::builder()
