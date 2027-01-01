@@ -162,6 +162,9 @@ the crate or program changed. This goes before what the rest of this document as
 reading old formats or working with older registries, which holds from 1.0.0 of the runtime on.
 
 - **Old forms are removed, not deprecated**: no code to read, migrate or warn about them.
+- **Mods are not kept working**: the interface they are built against can change or be replaced, and a
+  mod made for an older runtime, published ones included, may have to be changed and built again. The
+  runtime has no code to run such mods.
 - **Databases are not migrated**: the schema is edited in place, and a database made with an older
   one has to be made anew.
 - **Patch releases stay patches**: from 0.1 on, a breaking change goes in a new minor version, not
