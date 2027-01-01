@@ -309,6 +309,7 @@ mod tests {
             config: None,
         };
         let config = |speed: u32| ProjectMods {
+            requires: Ok(Requires::default()),
             list: ModList {
                 scenes: None,
                 mods: vec![module("plain"), module("ui")],
