@@ -1,7 +1,7 @@
 # One set of accounts for the official services
 
-Status: decided; steps 1 to 5 of the [order of work](#order-of-work) are done, and so is the code of
-step 6, but rmod.io is not moved yet. The official rmod and rpak registries, and services added later,
+Status: decided; steps 1 to 6 of the [order of work](#order-of-work) are done, and rmod.io
+has worked this way since 2027-01-01. The official rmod and rpak registries, and services added later,
 share accounts, logins and scopes by asking an accounts server, which alone has them in its database.
 Someone who hosts a registry can still run it as one server with one database.
 
@@ -221,7 +221,8 @@ pages and API there, and `scribe scope` is told the registry's own address.
 
 ## Moving rmod.io
 
-What is published there is for testing, and is not moved. Accounts and tokens are made again.
+Done on 2027-01-01. What had been published there was for testing and was not moved, and accounts and
+tokens were made again.
 
 How to run each server is in the READMEs of
 [`accounts_server_worker`](../../crates/accounts_server_worker/README.md#deploying) and
@@ -232,7 +233,7 @@ How to run each server is in the READMEs of
 2. Make the key of the registry, with `openssl rand -hex 32`.
 3. Deploy the accounts server and give it its secrets. It has to be there first: a Worker with a binding
    to one that does not exist cannot be deployed.
-4. Register its callback and sign-out addresses at WorkOS.
+4. Register its callback, sign-out and sign-in addresses at WorkOS.
 5. Check signing in at the accounts server, and that reserved names are refused. Nothing of rmod.io has
    changed so far.
 6. Give the registry its key, `RMOD_REGISTRY_ACCOUNTS_SERVER_KEY`, and deploy it. Then set the username
@@ -254,10 +255,10 @@ Each is a pull request:
 2. Split `AccountStore`, with few, larger questions. Nothing works differently. Done.
 3. Give scopes an internal id, and have the registry work without the accounts it asks for. Done.
 4. The accounts server: its API, the client for registries, and signing in with a code. Reserved names
-   move here. Done, but for its Worker and the binding, which are step 6.
+   move here. Done, with its Worker and the binding in step 6.
 5. Manage scopes there, with `scribe scope`. Done, but that `scribe` gets its token by itself, which is
    step 7.
-6. Its Worker, the move of rmod.io, and instructions for both. The Worker and the instructions are done.
+6. Its Worker, the move of rmod.io, and instructions for both. Done.
 7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it.
 
 The rpak registry has no publishing yet, and is made this way from the start.
