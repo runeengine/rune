@@ -1,12 +1,12 @@
 # Builds the Rune runtime for every target (but macOS for now), signs it, and publishes it: archives on the GitHub
-# release v<version>, its crates on crates.io, and the signed index on gh-pages. Design:
+# release v<version>, its crates on crates.io, and the signed index on dist-index. Design:
 # docs/design/releasing.md.
 #
 # Started by hand ("Run workflow"):
 # - release: from the release branch of its version's line only (0.1.2 from release/v0.1, and
 #   0.0.2 from release/v0.0.2, since each 0.0.x is a line of its own).
 #   Publishes the version of runeengine_runtime, the Rune version.
-# - bootstrap: once, for the first release: as release, but starts the index on gh-pages.
+# - bootstrap: once, for the first release: as release, but starts the index on dist-index.
 # - dry-run: from any branch. Builds and packages everything, signs with a throwaway key into
 #   a mirror uploaded as an artifact, and publishes nothing.
 #
@@ -30,7 +30,7 @@ on:
 permissions:
   contents: read
 
-# Releases and yanks (yank.yml) take turns on gh-pages; dry runs touch nothing.
+# Releases and yanks (yank.yml) take turns on dist-index; dry runs touch nothing.
 concurrency:
   group: ${{ inputs.mode == 'dry-run' && format('release-dry-run-{0}', github.run_id) || 'dist-index' }}
   cancel-in-progress: false
@@ -110,20 +110,20 @@ jobs:
             exit 1
           fi
 
-          if [ -n "$(git ls-remote --heads "$remote" gh-pages)" ]; then
-            git fetch --depth 1 "$remote" gh-pages
+          if [ -n "$(git ls-remote --heads "$remote" dist-index)" ]; then
+            git fetch --depth 1 "$remote" dist-index
             index=$(git show FETCH_HEAD:runtime/index.json 2>/dev/null || true)
           else
             index=
           fi
           if [ "$MODE" = bootstrap ]; then
             if [ -n "$index" ]; then
-              echo "::error::gh-pages already has runtime/index.json: use release"
+              echo "::error::dist-index already has runtime/index.json: use release"
               exit 1
             fi
           else
             if [ -z "$index" ]; then
-              echo "::error::gh-pages has no runtime/index.json: run bootstrap for the first release"
+              echo "::error::dist-index has no runtime/index.json: run bootstrap for the first release"
               exit 1
             fi
             if jq -e --arg v "$VERSION" '.versions[] | select(.version == $v)' <<<"$index" >/dev/null; then
@@ -275,11 +275,11 @@ jobs:
       - name: Check the tag's signature
         run: bash .github/scripts/check-release-tag.sh "v$VERSION" "$SHA"
 
-      - name: Check out gh-pages
+      - name: Check out dist-index
         if: inputs.mode == 'release'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: gh-pages
+          ref: dist-index
           path: site
           persist-credentials: false
 
@@ -441,23 +441,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write # gh-pages
+      contents: write # dist-index
     env:
       VERSION: ${{ needs.check.outputs.version }}
       MODE: ${{ inputs.mode }}
     steps:
-      - name: Check out gh-pages
+      - name: Check out dist-index
         if: inputs.mode == 'release'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: gh-pages
+          ref: dist-index
           path: site
           # The token is given to the one push that needs it.
           persist-credentials: false
 
-      - name: Start gh-pages
+      - name: Start dist-index
         if: inputs.mode == 'bootstrap'
-        run: git init -b gh-pages site
+        run: git init -b dist-index site
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -474,7 +474,7 @@ jobs:
             exit 1
           fi
           if [ "$MODE" = release ] && [ "$(git -C site rev-parse HEAD:runtime/index.json)" != "$BASE" ]; then
-            echo "::error::the index on gh-pages has changed since this one was signed: re-run the job Release, which signs it again, and approve the jobs after it"
+            echo "::error::the index on dist-index has changed since this one was signed: re-run the job Release, which signs it again, and approve the jobs after it"
             exit 1
           fi
           mkdir -p site/runtime
@@ -488,10 +488,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          touch .nojekyll
-          git add .nojekyll runtime/index.json runtime/index.json.sig
+          git add runtime/index.json runtime/index.json.sig
           git commit -m "Publish the Rune $VERSION runtime"
-          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:gh-pages
+          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:dist-index
         env:
           GH_TOKEN: ${{ github.token }}
 

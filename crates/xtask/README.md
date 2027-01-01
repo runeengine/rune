@@ -18,7 +18,7 @@ CI does this ([`release.yml`](https://github.com/runeengine/rune/blob/main/.gith
 cargo xtask package-runtime --exe target/<target>/dist/rune-rt --target <target> --version <version> --out dist [--check]
 
 # Once, with every target's archive and dist/*.tar.gz.json in dist/, in a checkout of the
-# gh-pages branch (site/), where the published index is.
+# dist-index branch (site/), where the published index is.
 RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current site --key index.key --official
 ```
 
@@ -27,7 +27,7 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
   (`cargo pkgid -p runeengine_runtime`), which is the Rune version. `--check` runs the executable with `--toolchain-metadata`, only possible where it
   can run.
 - `publish-index` reads the published index from a directory laid out as a server serves it
-  (`--current <dir>`: `<dir>/runtime/index.json` and `.sig`, a checkout of `gh-pages` or a
+  (`--current <dir>`: `<dir>/runtime/index.json` and `.sig`, a checkout of `dist-index` or a
   mirror), checks it as a front does, against the keys a front trusts and the signing key,
   adds the version, and writes the signed index back (or to `--out`). `--new --out <dir>`
   starts an index for the first release. It needs no network: it uses `rune_toolchain`'s
