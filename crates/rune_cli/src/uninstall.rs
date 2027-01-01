@@ -319,6 +319,7 @@ impl Data {
             home.mods_dir(),
             home.runs_dir(),
             home.rpaks_dir(),
+            home.html_dir(),
             root.join("credentials.toml"),
         ];
         root.is_dir().then(|| Self {

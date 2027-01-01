@@ -1,8 +1,8 @@
 # Running web exports of other engines
 
-Status: draft design, nothing of it is implemented or tried. What is said here of other engines and
-hosts is from [their documentation](#sources), read in December 2026; what is not in there is
-[listed to be tried](#to-be-tried).
+Status: a prototype. `rune run` and `rune pack` do what is said here; the app and the registry do
+nothing of it yet. What is said here of other engines and hosts is from [their documentation](#sources),
+read in December 2026, or was [tried](#what-was-tried).
 
 How an rpak can hold a game that another engine exported for the web, such as Godot, Unity or
 GDevelop, and how that is run. It is not [Rune in a browser](web.md), which runs Rune projects.
@@ -14,7 +14,8 @@ browser runs. A runtime that does no more than open such a directory runs the ga
 them, without knowing any.
 
 [The manifest of an rpak](rpak-format.md) can name other runtimes than Rune already. This adds the
-first one, called `web`.
+first one, called `html`: not `web`, since `rune run --web` and [the web prototype](web.md) mean Rune in a
+browser.
 
 What it gives a game is what comes with an rpak: one file with a name and version, that is shared, and
 later published, installed and started as any other.
@@ -33,9 +34,9 @@ title = "Platformer"
 version = "1.0.0"
 
 [compat]
-web = "1"
+html = "1"
 
-[runtime.web]                  # optional, as is each field
+[runtime.html]                 # optional, as is each field
 entry = "index.html"           # in assets; this is the default
 cross-origin-isolated = false  # true for games with threads
 network = false                # true for games that go online
@@ -53,10 +54,10 @@ assets/game.pck
 
 ## The version
 
-`web = "1"` is the version of [what the host promises](#what-the-host-provides), which this document
+`html = "1"` is the version of [what the host promises](#what-the-host-provides), which this document
 defines. It is not that of a browser or an engine.
 
-- **1.1 adds** something a game can ask for. A game that needs it says `web = "1.1"`, and a host that
+- **1.1 adds** something a game can ask for. A game that needs it says `html = "1.1"`, and a host that
   only has 1.0 refuses it.
 - **2.0 takes something away**, or changes it.
 
@@ -65,18 +66,18 @@ the browser of the user has, and exports check that themselves.
 
 ## The manifest
 
-| Field of `[runtime.web]` | Default | |
+| Field of `[runtime.html]` | Default | |
 |---|---|---|
 | `entry` | `"index.html"` | The page to open: a relative path inside `assets` |
 | `cross-origin-isolated` | `false` | Whether to send the headers that [threads](#threads) need |
 | `network` | `false` | Whether the game may [connect to other sites](#network) |
 
-- **`[compat]` has to name `web`** for `rune run` to use it. Without `[compat]` any runtime will do
+- **`[compat]` has to name `html`** for `rune run` to use it. Without `[compat]` any runtime will do
   by the rules of the format, and `rune` goes on taking that to be itself.
 - **`[mods]` has to be empty**. Nothing would load them, and leaving them out in silence would run
   something else than the author made.
-- **With both `rune` and `web`**, `rune run` uses `rune`.
-- **`rune pack` refuses fields it does not know** in `[runtime.web]`, so that a misspelled one is
+- **With both `rune` and `html`**, `rune run` uses `rune`.
+- **`rune pack` refuses fields it does not know** in `[runtime.html]`, so that a misspelled one is
   noticed. When running they are ignored: `[compat]` says whether the host is new enough.
 
 There is no field for the engine. Nothing would act on it, and a wrong one would go unnoticed.
@@ -143,7 +144,8 @@ With `network = false`, a `Content-Security-Policy` keeps the page to its own or
 `blob:` and `data:` addresses. Inline scripts, `eval` and compiling wasm are allowed: exports use
 them, and all of the code is the game's own anyway.
 
-With `network = true` it can connect to any site that allows it, over HTTPS and WebSocket.
+With `network = true` it can also load from and connect to any site that allows it, over HTTPS and
+secure WebSocket (`https:` and `wss:`).
 
 - **What it is for**: people can be told that a game goes online before they start it, and one
   that says it does not fails when it tries.
@@ -156,7 +158,7 @@ With `network = true` it can connect to any site that allows it, over HTTPS and 
 - **Service workers**: the request for the script of one, which has the header `Service-Worker`, gets
   a 403. One would go on answering with the files of an old version after an update. Godot can export
   one, to work offline and to add the headers for threads: the host does both.
-- **Camera, microphone, location and the like**: denied with `Permissions-Policy`. Fullscreen,
+- **Camera, microphone, location, USB and the like**, which a page has to ask the user for: denied with `Permissions-Policy`. Fullscreen,
   capturing the pointer, gamepads and sound work as on any page. Games can get fields for the
   others when one needs them.
 - **An API of ours**: a game cannot tell that it runs from an rpak. Accounts or saves kept online
@@ -169,15 +171,16 @@ The front reads `[compat]` before it looks for a toolchain:
 | `[compat]` | |
 |---|---|
 | Has `rune`, or is empty or missing | As today |
-| Has `web` and not `rune` | The web host, if it fits the version |
+| Has `html` and not `rune` | The host of `html`, if it fits the version |
 | Only others | Refused, as today |
 
-The web host is part of `rune`, not of a toolchain. It is small, no release of the runtime changes
+The host is part of `rune`, not of a toolchain. It is small, no release of the runtime changes
 it, and somebody who only plays such games has no use for a runtime of tens of MB.
 
 1. Unpack the rpak to the cache, as today. A project directory is used as it is.
-2. List the files in `assets`. Only what is in that list is ever served, so no address leads out of
-   it, and case is compared exactly.
+2. List the files in `assets` that `rune pack` would pack. Only what is in that list is ever served, so
+   no address leads out of it, and case is compared exactly. The list and the manifest are read again
+   when the page is reloaded, so that a new export can be tried without starting again.
 3. Serve them on this machine only, and open the page in the user's browser.
 4. Run until Ctrl+C.
 
@@ -195,7 +198,8 @@ http://<id>.localhost:<port>/index.html
 
 - **`<id>`** is the first 32 hexadecimal digits of the SHA-256 of the [identity](#identity). Two
   games never share an origin, whatever their ports.
-- **`<port>`** follows from the same hash, within a fixed range. The port is part of the origin, so
+- **`<port>`** follows from the same hash, from 20000 to 29999: browsers refuse none of these, and
+  systems do not give them out by themselves. The port is part of the origin, so
   it has to be the same each time, and several games can run at once.
 - **If the port is taken, it fails**, and says so. `rune run --web` takes any other port then, where
   only compiled mods are missing. Here all saves would seem gone, and new ones would be lost.
@@ -209,27 +213,47 @@ http://<id>.localhost:<port>/index.html
 | Where it comes from | Identity |
 |---|---|
 | A registry | The registry and the project's name |
-| An `.rpak` file | "file" and the project's name |
-| A project directory | "directory" and its absolute path |
+| An `.rpak` file | "file", the project's name, and [which saves](#saves-of-files) of that name |
+| A project directory | "directory" and its absolute path, with links resolved |
+
+### Saves of files
 
 The name in a file is [only a claim](rpak-format.md#names). An rpak from anywhere can call itself
 `@alice/platformer`, and must not get at the saves of the one a registry has checked. Between files of
-the same name nothing can tell an update from a fake. The saves are shared then, which is the price
-of keeping them across updates.
+the same name nothing can tell an update from a fake, so the user is asked, but only when the file has
+changed. `rune` remembers in `~/.rune/html/saves.toml`, by the name, the hash of each file that was run and
+which saves it has:
+
+| The file | |
+|---|---|
+| Was run before | Has the saves it had, without a question |
+| Is the first of its name | Has the first saves of that name, without a question |
+| Is another than those run before | The user is asked |
+
+```text
+This is not the file of @alice/platformer that was run before. If it is an update of the same
+game, continue with its saves. Otherwise it starts with saves of its own.
+Continue with the saves? [y/n]
+```
+
+- **Yes** gives it the saves of the file of that name that was run last.
+- **No** gives it new ones, at an address of their own. Those of the other file stay as they are.
+- **There is no default**: a wrong yes gives saves away, and a wrong no makes them seem lost.
+- **Without a terminal to ask in, it is not run**, and says why.
+- **If what was remembered is lost**, the next file of each name gets the first saves of it again.
 
 ## `rune pack` and `rune rpak inspect`
 
-`rune pack` packs for `web` when `rune run` would run it so, and checks that:
+`rune pack` packs for `html` when `rune run` would run it so, and checks that:
 
 - `[mods]` is empty,
 - `entry` is in what is packed, and is an `.html` file,
-- `[runtime.web]` has only fields that are known, of the right types.
+- `[runtime.html]` has only fields that are known, of the right types.
 
-It no longer warns that it does not know the runtime `web`. Hidden files stay
-[left out](../spec/rpak.md#assets), and it lists them as today.
+Hidden files stay [left out](../spec/rpak.md#assets), and it lists them as for other projects.
 
-`rune rpak inspect` has a line `rune:` for the versions that will do. It would show each runtime of
-`[compat]` instead, and for `web` whether the game goes online.
+`rune rpak inspect` shows each runtime of `[compat]` and its versions, and for `html` whether the game
+goes online.
 
 The archive format does not change. Its limit of 1 GiB unpacked is above what itch.io takes, which
 is 500 MB and 1,000 files.
@@ -271,9 +295,9 @@ for each game, and the engine is that of the system, which differs between syste
 
 | Where | What |
 |---|---|
-| `rmod_manifest` | `RuntimeTables` keeps only names today; it has to give the contents of one table too |
-| `rpak_site`, new | The contract, without a server: from a path and `[runtime.web]` to a file, a status and headers |
-| `rune_cli` | Choosing the runtime, the server (`tiny_http`, as in `rune_web_server`), the checks when packing |
+| [`rpak_site`](../../crates/rpak_site) | The contract, without a server: from a path and `[runtime.html]`, which it reads itself, to a file, a status and headers |
+| `rune_cli`, `html.rs` | Choosing the runtime, the server (`tiny_http`, as in `rune_web_server`), the checks when packing |
+| `rune_cli`, `html_saves.rs` | [Which saves](#saves-of-files) a file has |
 
 The contract is a crate of its own so that `rune`, the app and a registry on Workers cannot come to
 differ. It has no dependencies that a Worker cannot have.
@@ -282,7 +306,7 @@ differ. It has no dependencies that a Worker cannot have.
 
 - **A runtime for each engine** (`godot`, `unity`): it could share the engine between games, and run
   them natively. But each engine needs work of its own, for every version of it, and Unity's
-  player is not ours to pass on. `web` does not stand in the way of a `godot` later.
+  player is not ours to pass on. `html` does not stand in the way of a `godot` later.
 - **A mod that runs such games** inside Rune: mods can only reach Bevy's entities and components. It
   would also mean writing the other engine again.
 - **Another file format**, such as the zip itch.io takes: it has no name, version or runtime in it, so
@@ -297,33 +321,46 @@ differ. It has no dependencies that a Worker cannot have.
 
 ## Steps
 
-1. `rpak_site`, and `rune run` for a project directory. Try it with an export of each engine, which
-   answers [what is not known yet](#to-be-tried).
-2. `rune pack`, and running the rpak.
+1. Done: `rpak_site`, and `rune run` for a project directory.
+2. Done: `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
 3. A page in the book for authors: export to `assets`, write `rune.toml`, pack.
 4. The app and the registry, with their own designs.
 
-Nothing should be published with `web = "1"` before the first two are done: until then the contract
-can still change.
+Nothing should be published with `html = "1"` before [the rest is tried](#to-be-tried): until then the
+contract can still change.
+
+### What was tried
+
+In December 2026, with `rune run` on Linux and Chromium without a window:
+
+| | |
+|---|---|
+| Godot 4.4.1, with and without threads | Starts, with threads only with `cross-origin-isolated` |
+| The same as a progressive web app | Starts too. That its service worker is refused is only an error in the console |
+| GDevelop 5.7.290, its example "Platformer" | Starts |
+| `user://` of Godot, and the storage of GDevelop | Kept after `rune` and the browser were started again |
+| Rpaks of Godot's | Keep the saves in an update if told to, and otherwise start with their own |
+| `<id>.localhost` | Leads to this machine, and is a secure context |
+| wasm compressed with gzip and Brotli, as Unity does | Compiled while it downloads |
+| Going to another place in a long sound, and workers from `blob:` | Work |
+| Connecting to another site with `network = false` | Refused |
+
+GDevelop's was exported with its own library, through `gdcore-tools`, and not with its editor.
 
 ### To be tried
 
 | | If not |
 |---|---|
-| `<id>.localhost` leads to this machine in Chromium, Firefox and Safari, and is a secure context there | `127.0.0.1` with only the port to tell games apart |
-| Godot's export starts with its service worker refused, with and without threads | Serve one that does nothing |
-| Godot's `user://`, Unity's `PlayerPrefs` and GDevelop's storage are kept after a restart and an update | |
-| The exports work with the `Content-Security-Policy` | Allow what they need |
-| Unity's exports with gzip, Brotli and the fallback all start | |
+| `<id>.localhost` in Firefox and Safari, also as a secure context | `127.0.0.1` with only the port to tell games apart |
+| Brotli over HTTP in Firefox and Safari, which may only take it over HTTPS | Unpack it before sending |
+| Exports of Unity, with gzip, Brotli and the fallback, and whether `PlayerPrefs` are kept | |
+| `rune run` on Windows and macOS | |
+| Games with `network = true` | Allow what they need |
 
 Known already: projects in C# cannot be exported for the web with Godot 4.
 
 ## Open questions
 
-- **The name `web`**: `rune run --web` and [the web prototype](web.md) mean Rune in a browser, which is
-  `rune` in `[compat]`. `html` would be harder to confuse, but says less.
-- **Saves of rpaks from files**: whether sharing them by name alone is right, or whether to ask when
-  the file is not the one that was run before.
 - **Removing a game's saves**: they are in the user's browser, where `rune` cannot reach them.
 - **Knowing when a game is closed**: `rune run` stays until Ctrl+C. A web view would solve it.
 - **`network` by site**: a list of sites in place of `true` tells people more, but authors have to know

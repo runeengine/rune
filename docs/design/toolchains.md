@@ -671,7 +671,7 @@ registries move at different speeds:
 | Front | `runeengine_cli` | Auto-updated; released often |
 | rpak app | `runeengine_rpak_app` | Updated on players' machines, at the pace of the app |
 | Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_accounts_server`, `runeengine_accounts_api`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
-| Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
+| Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_rpak_site`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
 
 - Crates within a release share its version and move in lockstep.
 - **The rpak app is a release of its own**, although it is a front too (see
@@ -938,6 +938,7 @@ or re-export:
 | `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
 | `runeengine_rmod` | `serde_json`; `semver` (through types re-exported from `rmod_manifest`) |
 | `runeengine_rmod_client`, `runeengine_scribe_resolver`, `runeengine_cli` | `semver` |
+| `runeengine_rpak_site` | `semver`, `serde`, `toml` |
 | `runeengine_rpak` | `serde_json` (through `config_to_json` of `rmod_manifest`) |
 | `runeengine_scribe` | `semver`, `serde`; `clap` with `cli` |
 

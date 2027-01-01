@@ -58,6 +58,13 @@ and the binary is `rune`.
   - `--web` runs it in a browser: experimental, with a toolchain that has `web/rune-web-server`,
     which no release does yet (see
     [`docs/design/web.md`](https://github.com/runeengine/rune/blob/main/docs/design/web.md)).
+  - A project with `html` in `[compat]`, and not `rune`, has a web export of another engine, such
+    as Godot, in its `assets`. It is served on this machine and opened in the browser, without a
+    toolchain (`RUNE_WEB_OPEN=0` only says where). Experimental (see
+    [`docs/design/web-exports.md`](https://github.com/runeengine/rune/blob/main/docs/design/web-exports.md)).
+    Saves are kept in the browser, by the directory of the project. For an rpak it is remembered in
+    `~/.rune/html` which saves it has; if another file of the same name was run before, it asks whether
+    to continue with the saves of that one.
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
     for `rune toolchain gc`.
 - `rune pack [PATH] [--output FILE] [--offline] [--no-build]`: packs the project in `PATH` (default: the
@@ -70,8 +77,8 @@ and the binary is `rune`.
   files are left out; it says how many, and with `--debug`, which.
 - `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
   files themselves are never touched, and running one again unpacks it again.
-  - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the Rune
-    versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
+  - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the runtimes
+    and versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
     neither unpacked nor run. The sources of its mods are what its `rune.lock` says: nothing
     proves them.
   - `list`: name, version, start of the hash and size of each.

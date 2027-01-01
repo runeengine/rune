@@ -2,6 +2,8 @@ mod cli;
 mod config;
 mod config_file;
 mod config_show;
+mod html;
+mod html_saves;
 mod mods;
 mod package_manager;
 mod pick;
@@ -78,6 +80,14 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         }
     };
 
+    if html::is_for(&project_dir) {
+        let source = match rpak_cache::hash(&project_dir).filter(|_| bundled) {
+            Some(sha256) => html::Source::File { sha256 },
+            None => html::Source::Directory,
+        };
+        return html_command(args, toolchain, &project_dir, &source);
+    }
+
     let launch = Launch {
         project_dir,
         minimal: args.minimal,
@@ -91,6 +101,39 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
         Build::IfCargo
     };
     toolchain::run(toolchain, &launch, bundled, args.offline, build, args.web)
+}
+
+/// Runs the project in `project_dir`, a web export of another engine.
+fn html_command(
+    args: &RunArgs,
+    toolchain: Option<&Override>,
+    project_dir: &Path,
+    source: &html::Source,
+) -> ExitCode {
+    // None of these could have an effect.
+    let refused = if toolchain.is_some() {
+        Some("+TOOLCHAIN")
+    } else if args.minimal {
+        Some("--minimal")
+    } else if !args.args.is_empty() {
+        Some("arguments after `--`")
+    } else {
+        None
+    };
+    let result = match refused {
+        Some(option) => Err(format!(
+            "a project for `{}` runs in the browser, and cannot be run with {option}",
+            rpak_site::RUNTIME_NAME
+        )),
+        None => html::run(project_dir, source),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `bytes`, to be read.
