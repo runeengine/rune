@@ -226,7 +226,7 @@ of keeping them across updates.
 - `[runtime.web]` has only fields that are known, of the right types.
 
 It no longer warns that it does not know the runtime `web`. Hidden files stay
-[left out](../../spec/rpak.md#assets), and it lists them as today.
+[left out](../spec/rpak.md#assets), and it lists them as today.
 
 `rune rpak inspect` has a line `rune:` for the versions that will do. It would show each runtime of
 `[compat]` instead, and for `web` whether the game goes online.

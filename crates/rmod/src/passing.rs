@@ -1,5 +1,5 @@
 //! What each mod of a project gets as its config: what the project writes, and what mods write in the configs
-//! of those they depend on (see `spec/rpak.md`).
+//! of those they depend on (see `docs/spec/rpak.md`).
 
 use crate::{Item, Manifest, item_key};
 use serde_json::{Map, Value};
@@ -336,7 +336,7 @@ impl Configs {
     }
 
     /// Checks that no mod writes `items` of the config of the mod `name`, or anything in them: those that
-    /// [only the project decides](https://github.com/runeengine/rune/blob/main/spec/rmod.md#items-that-only-the-project-decides).
+    /// [only the project decides](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#items-that-only-the-project-decides).
     /// What mods pass on is followed to who wrote it.
     ///
     /// This does not depend on what the project writes: a value that a mod has in case that it is given none counts

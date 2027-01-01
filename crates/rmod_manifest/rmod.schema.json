@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "rmod.toml",
-  "description": "The manifest of a mod. It is specified in https://github.com/runeengine/rune/blob/main/spec/rmod.md, which has rules that this schema cannot say.",
+  "description": "The manifest of a mod. It is specified in https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md, which has rules that this schema cannot say.",
   "type": "object",
   "additionalProperties": false,
   "required": ["mod"],

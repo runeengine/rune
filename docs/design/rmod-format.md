@@ -1,7 +1,7 @@
 # The rmod format
 
 Status: draft design. Implemented. This is why the format is as it is. What it is, and what has to be
-followed, is in its [specification](../../spec/rmod.md) alone. The registry's API is in the README of
+followed, is in its [specification](../spec/rmod.md) alone. The registry's API is in the README of
 [`rmod_api`](../../crates/rmod_api).
 
 What a mod is outside the runtime that loads it: its manifest, its archive, and what a registry says of
@@ -10,7 +10,7 @@ writes, as the name and version are. [The rpak format](rpak-format.md) does the 
 
 ## The manifest
 
-It has [these tables](../../spec/rmod.md#the-manifest), told apart by who reads them:
+It has [these tables](../spec/rmod.md#the-manifest), told apart by who reads them:
 
 | Table | Holds | Read by |
 |---|---|---|
@@ -22,7 +22,7 @@ It has [these tables](../../spec/rmod.md#the-manifest), told apart by who reads 
 
 ## `[compat]`
 
-An rpak's manifest has the same table, by [the same rules](../../spec/rmod.md#runtimes). The format knows
+An rpak's manifest has the same table, by [the same rules](../spec/rmod.md#runtimes). The format knows
 no name of a runtime in particular.
 
 ### Versions
