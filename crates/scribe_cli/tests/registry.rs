@@ -191,7 +191,22 @@ fn publish_yank_scopes_and_search() {
     std::fs::write(dir.join("config.schema.json"), "{}").unwrap();
     let stderr = alice.fail(&["publish", ui]);
     assert!(stderr.contains("invalid config schema"), "{stderr}");
-    std::fs::write(dir.join("rmod.toml"), manifest).unwrap();
+
+    // And so is a name that Rune does not know, or a key.
+    let requires = |name: &str| format!("{manifest}\n[runtime.rune]\nrequires = [\"{name}\"]\n");
+    std::fs::write(dir.join("rmod.toml"), requires("render2b")).unwrap();
+    let stderr = alice.fail(&["publish", ui]);
+    let expected = "rmod.toml: `requires` in [runtime.rune] has \"render2b\", which is not known";
+    assert!(stderr.contains(expected), "{stderr}");
+    std::fs::write(
+        dir.join("rmod.toml"),
+        requires("render2d").replace("requires", "require"),
+    )
+    .unwrap();
+    let stderr = alice.fail(&["publish", ui]);
+    let expected = "rmod.toml: [runtime.rune] has the key \"require\", which is not known";
+    assert!(stderr.contains(expected), "{stderr}");
+    std::fs::write(dir.join("rmod.toml"), &manifest).unwrap();
 
     // Changes need a token, and say how to save one; reading does not.
     for args in [
@@ -271,6 +286,26 @@ fn publish_yank_scopes_and_search() {
     let (_, stdout, stderr) = bob.run(&["search", "--page", "2"], "");
     assert_eq!(stdout, "");
     assert!(stderr.contains("of 1 mods"), "{stderr}");
+
+    // What looks left out is only a warning.
+    let publish_sprite = |version: &str, more: &str| {
+        write_mod(&dir, "@acme/sprite", version);
+        let manifest = std::fs::read_to_string(dir.join("rmod.toml")).unwrap();
+        std::fs::write(dir.join("rmod.toml"), format!("{manifest}\n{more}\n")).unwrap();
+        std::fs::write(dir.join("mod.wasm"), "\0asm bevy_sprite::sprite::Sprite").unwrap();
+        let (success, stdout, stderr) = bob.run(&["publish", ui], "");
+        assert!(success, "{stderr}");
+        assert!(stdout.starts_with("Published @acme/sprite"), "{stdout}");
+        stderr
+    };
+    assert_eq!(
+        publish_sprite("1.0.0", ""),
+        "warning: mod.wasm names `bevy_sprite::...`, but `requires` in [runtime.rune] of rmod.toml \
+         does not have `render2d`\n"
+    );
+    let declared = "[runtime.rune]\nrequires = [\"render2d\"]";
+    assert_eq!(publish_sprite("1.1.0", declared), "");
+    assert_eq!(publish_sprite("1.2.0", "[compat]\nother = \"1\""), "");
 }
 
 #[test]

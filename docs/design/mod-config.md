@@ -119,7 +119,7 @@ An example of the crate, `examples/config_schema.rs`, prints it, and `scribe bui
 the file. So scribe knows nothing of schemars or how a crate is laid out, and what is published is a
 plain file, which people can review and which other tools read without Rust. The example runs outside of the
 runtime, as the `build.rs` of a crate does. Other languages have such tools too, and the schema can always be
-written by hand.
+written by hand. The schemas of [components](placing.md#writing-one) are made in the same way, by another example.
 
 ### Defaults
 
@@ -628,7 +628,7 @@ keyword of the format, whose value says what the file has to be:
 
 | `x-rmod-asset` | Files |
 |---|---|
-| `"image"` | PNG and JPEG, and what else the runtime reads. For Rune, by its `image_formats`: BMP, GIF and WebP |
+| `"image"` | PNG and JPEG, and what else the runtime reads. For Rune: BMP, GIF and WebP |
 | `"file"` | Any |
 
 Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by its ending only.

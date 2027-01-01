@@ -145,6 +145,8 @@ starts with says whose it is:
   mod that needs Rune easy to recognise, and lets another runtime refuse it with an error that says why.
 - **A name cannot be seen in the imports**, so a mod that imports only the base can still need Rune by a name. Its
   `[compat]` has to say so. Whether tools can find it is an [open question](#open-questions).
+- **What Rune adds itself** starts with `rune:` too, so far `rune:scene`, a component that shows a
+  [scene](placing.md#more-than-one-scene).
 - **A name that starts with `rmod:` or `rune:` and is not known is refused**, so that more can be added. So is the
   path of a type of Bevy without `rune:bevy/`, which would else be a component that nothing has.
 

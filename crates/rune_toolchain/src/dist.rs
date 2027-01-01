@@ -15,8 +15,8 @@ use std::time::Duration;
 pub const DIST_SERVER_ENV: &str = "RUNE_DIST_SERVER";
 
 /// The official server, laid out as a mirror is: the project's own domain, so that the index and
-/// archives can move without changing published fronts. It redirects to where they are hosted
-/// (GitHub Pages and GitHub Releases).
+/// archives can move without changing published fronts. It serves the index, and redirects to
+/// GitHub Releases for archives.
 const OFFICIAL_SERVER: &str = "https://dist.runeengine.org";
 
 /// The largest index or signature read.

@@ -96,7 +96,11 @@ changes go on. This holds for all code, documentation and database schemas, what
 the crate they are in, the `rune` command and the registries included. It holds for mods too: the
 interface they are built against can change, and mods made for an older runtime need not keep working.
 Remove old forms instead of supporting them beside new ones, and do not write migrations. Breaking
-changes are still [marked](#commit-messages) and written in changelogs. See
+changes are still [marked](#commit-messages) and written in changelogs.
+
+Until the runtime is 0.1.0, do not write errors or warnings for data made before a breaking change
+either. From 0.1.0 on, tell users of a change only if their data is of the minor version just before
+it. See
 [Until the runtime is 1.0.0](docs/design/toolchains.md#until-the-runtime-is-100).
 
 ## Branches

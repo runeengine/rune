@@ -19,8 +19,8 @@ version after 0.1.1. The runtime's call `cargo xtask package-runtime`,
 [toolchains](toolchains.md#building) for what those do and why.
 
 How a Rune release is built, signed and published by CI (GitHub Actions): a runtime archive
-per target on a GitHub release, the runtime's crates on crates.io, and the signed index on
-GitHub Pages that fronts read.
+per target on a GitHub release, the runtime's crates on crates.io, and the signed index
+that fronts read.
 
 ## What one release publishes
 
@@ -32,7 +32,7 @@ GitHub Releases, tag v<version>             immutable once published
 crates.io                                  a version can be yanked, never replaced
 └── runeengine_mod_host, bevy_rune, runeengine
 
-gh-pages branch → GitHub Pages, which https://dist.runeengine.org redirects to
+dist-index branch, which https://dist.runeengine.org serves
 └── runtime/index.json, runtime/index.json.sig       the version added, signed again
 ```
 
@@ -169,7 +169,7 @@ check ──► build (matrix, 4 targets, no secrets) ──► release (environ
 ### check
 
 - Reads the version from `Cargo.toml`; fails if `v<version>` exists, the index on
-  `gh-pages` lists it, or crates.io has it for `runeengine_mod_host`, `bevy_rune` or `runeengine`.
+  `dist-index` lists it, or crates.io has it for `runeengine_mod_host`, `bevy_rune` or `runeengine`.
 - Fails unless the branch is the one of the version's line (`release/v0.1` for 0.1.2,
   `release/v0.0.2` for 0.0.2) and the commit is its tip (a dispatch from another branch is a
   dry run, see [Dry runs](#dry-runs)).
@@ -382,7 +382,7 @@ Steps:
 
 1. [Signs and pushes the tag](#signing-the-tag), before anything is built, since that runs the
    build scripts of dependencies; then downloads every build's `dist/`, and
-   checks out `gh-pages` into `site/`.
+   checks out `dist-index` into `site/`.
 2. `cargo xtask publish-index --fragments dist --current site --key <key> --official`: refuses
    a key that is not one of those built into fronts, checks the published index as a front
    does, adds the version, signs the index, and signs each archive (`<archive>.minisig`). If
@@ -414,18 +414,18 @@ reaches crates.io from a run that could not publish its executables.
 ### index
 
 Last, so that the index never lists something that cannot be downloaded, and that fronts see a
-version only once all of it is out. Commits `runtime/index.json` and `.sig` to `gh-pages` and
-pushes. Pages serves the branch as it is.
+version only once all of it is out. Commits `runtime/index.json` and `.sig` to `dist-index` and
+pushes. [The domain](#the-domain) serves what the branch holds, some minutes later at most.
 
 - **No environment**: it has no key, and what it pushes was signed, so approved, in `release`.
   It has `contents: write`, and runs nothing but `git`.
 - **It checks what it pushes**: that the artifact is what `release` signed (its SHA-256), since
-  build scripts run in other jobs of the run; and that the index on `gh-pages` is still the
+  build scripts run in other jobs of the run; and that the index on `dist-index` is still the
   one it was made from. Another release or a yank may run between a failed attempt and the
   next, and the index signed before would undo it.
 
 The whole workflow runs in one `concurrency` group that never cancels, so two releases
-(or a release and a yank) never race on `gh-pages`.
+(or a release and a yank) never race on `dist-index`.
 
 ### When publishing fails part way
 
@@ -437,7 +437,7 @@ The whole workflow runs in one `concurrency` group that never cancels, so two re
   works. "Re-run failed jobs" goes on from the job that failed. When that is `release`, it
   skips creating the release and checks that the published archives are the ones it would
   upload (same SHA-256). A draft left by a failed run is deleted and made again.
-- When `index` finds that the index on `gh-pages` has changed since, re-run the job `release`
+- When `index` finds that the index on `dist-index` has changed since, re-run the job `release`
   alone: it signs the index as it is now, and GitHub runs the jobs after it again.
 - Only "Re-run failed jobs" does this: it reuses the builds' artifacts. "Re-run all jobs"
   would build again, and executables are not reproducible, so the archives would no longer
@@ -491,7 +491,7 @@ after its crate, by [another](#the-front).
 ## Yanking
 
 A second workflow, `yank`, started by hand with a version and `undo`, in the same
-environment and concurrency group: checks out `gh-pages`, runs `cargo xtask yank`, and
+environment and concurrency group: checks out `dist-index`, runs `cargo xtask yank`, and
 pushes the index signed again. The release itself is untouched.
 
 Once the runtime's crates are on crates.io, that version of each of them is yanked (or
@@ -505,10 +505,10 @@ reverse, so that none is ever offered with a dependency that is yanked.
 ## The first release
 
 The first runtime released is 0.0.2. In the mode `release`, the workflow never starts an index
-(`publish-index --new`): if checking out `gh-pages` ever failed silently, `--new` would publish
+(`publish-index --new`): if checking out `dist-index` ever failed silently, `--new` would publish
 an index without every earlier version. The first index is made once, by the mode `bootstrap`,
-which fails when `runtime/index.json` already exists on `gh-pages`, and is otherwise the same
-workflow. Pages is turned on right after, since the branch does not exist before.
+which fails when `runtime/index.json` already exists on `dist-index`, and is otherwise the same
+workflow.
 
 0.0.1 has no tag, release or runtime: only `bevy_rune` and `runeengine` were published on
 crates.io in that version, by hand, so that trusted publishing could be set up for them (see
@@ -620,9 +620,9 @@ The workflows rely on settings made by hand, once:
   [`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches) allows: creating blocked, with an empty
   bypass list. Matching names by regular expression takes GitHub Enterprise, so the allowed
   ones are listed as exclusions: `<type>/*` for each type, `revert/*`, `revert-*/**/*`,
-  `dependabot/**/*`, `main`, `release/*`, and `gh-pages`, which the first release created. A
-  new type, or a tool that makes branches, has to be added there. The rest of a name is
-  checked by the `pre-push` hook alone.
+  `dependabot/**/*`, `main`, `release/*`, and `dist-index`. A new type, or a tool
+  that makes branches, has to be added there. The rest of a name is checked by the `pre-push` hook
+  alone.
 - **Pull requests** created by collaborators only (Settings, General, Features): people with
   write access. To be opened to everyone once outside contributions are wanted.
 - **Merging** by squash only: a pull request becomes one commit on its branch, which a fix can
@@ -635,19 +635,17 @@ The workflows rely on settings made by hand, once:
   stopped at the push, or reported.
 - **Wiki and Projects** off, being unused: documentation lives in the repository, where it
   changes in the same pull request as the code.
-- **Pages**: deploy from the `gh-pages` branch, its root, with HTTPS enforced and no domain of
-  its own: with one, `runeengine.github.io/rune` would redirect to it, and
-  [the domain](#the-domain) back again.
+- **Pages**: source GitHub Actions, with the domain `docs.runeengine.org`, a `CNAME` record to
+  `runeengine.github.io`, and HTTPS enforced. The domain is set here and not in a file: with this
+  source, GitHub ignores `CNAME` files.
+- **Environment `github-pages`**: deployment branch `main` only, no secrets. Used by
+  [`book.yml`](../../.github/workflows/book.yml).
 - **DNS** (Cloudflare): `dist` as described in [The domain](#the-domain). The `TXT` record
   `_github-pages-challenge-runeengine` stays, since it proves to GitHub that the organization
   owns `runeengine.org`.
 - **Actions**: workflow permissions read-only by default (the workflows ask for more per
   job).
 
-- **Environment `docs`**: deployment branch `main` only; secret `DOCS_DEPLOY_KEY`, the private
-  half of the deploy key below. Made before the first run of
-  [`book.yml`](../../.github/workflows/book.yml), since GitHub creates a missing environment
-  without restrictions.
 - **Environment `cloudflare`**: deployment tags `cli/v*` only; secret `CLOUDFLARE_API_TOKEN`, a
   Cloudflare API token with the permission Zone, Single Redirect, Edit on the zone `runeengine.org`
   and nothing else. Made before the first release that uses
@@ -668,20 +666,16 @@ The workflows rely on settings made by hand, once:
 - **Actions policy** `dependabot-review: pull_request_target` (Settings, Actions, Policies): allows
   that event for `.github/workflows/dependabot-review.yml` alone. GitHub blocks it by default in
   public repositories, and the workflow then fails to start.
-- **Repository `runeengine/docs`**: a deploy key with write access, used by nothing else;
-  Pages deployed from the root of `main`, once the first publish has created it, with the
-  domain `docs.runeengine.org`, a `CNAME` record to `runeengine.github.io`. No ruleset may
-  block force pushes to its `main`.
 
 ## The domain
 
 Fronts ask `https://dist.runeengine.org` for everything (see [Locations are not trusted, hashes
-are](toolchains.md#locations-are-not-trusted-hashes-are)). It holds no files: Cloudflare answers
-with a redirect, set by five Redirect Rules (302, without the query string):
+are](toolchains.md#locations-are-not-trusted-hashes-are)). It holds no files. A Worker of Cloudflare's
+gives [the index](#serving-the-index); everything else is a redirect, set by four Redirect Rules (302,
+without the query string):
 
 | Request URL (wildcard pattern) | Target URL |
 |---|---|
-| `http*://dist.runeengine.org/runtime/index.json*` | `https://runeengine.github.io/rune/runtime/index.json${2}` |
 | `http*://dist.runeengine.org/runtime/*/*` | `https://github.com/runeengine/rune/releases/download/v${2}/${3}` |
 | `https://dist.runeengine.org/install.sh` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.sh` |
 | `https://dist.runeengine.org/install.ps1` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.ps1` |
@@ -690,13 +684,8 @@ with a redirect, set by five Redirect Rules (302, without the query string):
 - **DNS**: `dist` is an `AAAA` record to `100::`, an address that discards what it is sent, and
   is proxied, so that Cloudflare answers for it. Nothing ever connects to the address.
 - **302, not 301**: a permanent redirect may be remembered, and would hold back a move.
-- **Not a proxy in front of Pages**: GitHub renews the certificate of a domain only while the
-  domain leads to it directly, so a proxied one may expire. Here Cloudflare has the domain's
-  certificate and GitHub that of `runeengine.github.io`.
-- **Why the index too**: a name is either proxied or not, and archives can only be redirected
-  where it is.
-- **Nothing to do in a runtime's release**: its rules hold for every version, and `.minisig` files
-  and the index's signature follow the same two. The release is published before the index lists
+- **Nothing to do in a runtime's release**: the rule holds for every version, and for `.minisig`
+  files, and the Worker reads the branch. The release is published before the index lists
   it, so a redirect never leads to an archive that is not there yet.
 - **The installers' rules name a version**, the front's newest. They cannot use
   `releases/latest`, which may be the runtime's. Each [release of the
@@ -707,23 +696,53 @@ with a redirect, set by five Redirect Rules (302, without the query string):
 - **The schema of `rmod.toml`** is for [text editors](mod-config.md#editing-rmodtoml). Its address is in the
   `rmod.toml` of mods, also of published ones, so it has to stay. It leads to the file on `main`, so changing that
   takes no release.
-- **Not trusted, for runtimes**: a wrong rule can stop downloads, but not change what is
-  installed, which is checked against the signed index.
+- **Not trusted, for runtimes**: a wrong rule or Worker can stop downloads, or serve an older index
+  with its signature, which hides a new version or a yank. It cannot change what is installed,
+  which is checked against the signed index.
 - **Trusted, for the installers**: nothing checks the script that is run, so whoever can change
   the rules in Cloudflare chooses what new users install.
-- **Moving off GitHub**: the files are copied, then the rules changed, or the domain given to
-  what serves them. The front 0.1.0 asks GitHub for archives itself, so the releases stay.
+- **Moving off GitHub**: the files are copied, then the rules and the Worker's source changed, or
+  the domain given to what serves them. The front 0.1.0 asks GitHub for archives itself, so the
+  releases stay.
+
+### Serving the index
+
+The Worker [`dist-index`](../../workers/dist-index/README.md) reads the index and its signature from
+the branch `dist-index`, at `raw.githubusercontent.com`, when it is asked for them. CI needs no secret
+of Cloudflare for it, and has no step that can fail after the push.
+
+- **The cache is in front of the Worker** (Workers Cache), so the Worker only runs, and GitHub is only
+  asked, when what is kept is older than a minute. A redirect to GitHub would need no Worker, but
+  people behind one address would share the limit GitHub sets on it.
+- **When GitHub fails or limits the Worker**, the cache goes on giving the last index for up to a
+  week. A place of Cloudflare's that has not got the index answers 502, and a front goes on with [the
+  index it has](toolchains.md#newer-releases), if any. Each version of the Worker has a cache of its
+  own, so this also holds right after deploying one.
+- **Two routes, not a custom domain**: the Worker gets the two addresses of the index and nothing
+  else. Redirect Rules come before Workers, so none may match these two.
+- **How late the index may be**: GitHub lets the files be kept for 5 minutes, and the cache adds one.
+  The two files are kept apart from each other, so for that long after a release a front may get a new
+  index with the old signature. It refuses it, and succeeds when asked again later.
+- **The daily limit**: without a paid plan, an account's Workers answer 100,000 requests a day, cached
+  ones included, and the registry's count too. Looking for newer releases takes two, once a day at
+  most, so that is some 50,000 people a day.
+- **Its logs** say what GitHub answered when it did not give the index, such as `GitHub answered 429`.
+- **Not a copy in the Worker** (static assets): it would answer without GitHub, and replace both files at
+  once, but each release and yank would have to deploy it, with a Cloudflare token in CI and one more
+  step that can fail between the branch and what is served.
+- **Going around the Worker**, in an emergency: remove its routes, and add a Redirect Rule from
+  `http*://dist.runeengine.org/runtime/index.json*` to
+  `https://raw.githubusercontent.com/runeengine/rune/dist-index/runtime/index.json${2}`.
 
 ## The book
 
 The guide for users is written in [`book/`](../../book), so that it changes in the same pull
-request as the code, but served by Pages of another repository, `runeengine/docs`: a repository
-has one Pages site, and that of this one serves the index of runtimes.
+request as the code, and served by GitHub Pages of this repository. A repository has one Pages
+site, which is why [the index](#serving-the-index) is served in another way.
 
-[`book.yml`](../../.github/workflows/book.yml) builds the book on pull requests that change it.
-On `main` it also pushes the built site to `runeengine/docs`, as a single commit that replaces
-the last one, so built files do not pile up. The key that can push there is only given to the
-job that does, which runs no other tool. Only the book of `main` is published, not one per
+[`book.yml`](../../.github/workflows/book.yml) builds the book on pull requests that change it, and
+on `main` also publishes it, with GitHub's own actions: there is no key, and no branch with built
+files. The job that publishes runs nothing else. Only the book of `main` is published, not one per
 version.
 
 ## Reproducing a build

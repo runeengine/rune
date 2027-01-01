@@ -19,6 +19,12 @@ pub const SUPPORTED_CONTRACTS: RangeInclusive<u32> = 1..=1;
 /// any runtime what it is: when linking a local build, or when packaging a toolchain.
 pub const METADATA_ARG: &str = "--toolchain-metadata";
 
+/// What runtimes built with this crate have for mods that require it, by the names of `requires` in `[runtime.rune]`
+/// of `rmod.toml`: a runtime is always built with the default features of the engine.
+pub const RUNTIME_FEATURES: [&str; 7] = [
+    "render", "render2d", "render3d", "window", "input", "audio", "ui",
+];
+
 /// Contents of `toolchain.toml`.
 ///
 /// Unknown fields are allowed: a runtime may be newer than the front that reads it.
@@ -27,6 +33,8 @@ struct Metadata {
     version: Version,
     contracts: Vec<u32>,
     executable: PathBuf,
+    #[serde(default)]
+    features: Vec<String>,
 }
 
 /// The `toolchain.toml` of a runtime of `version`, built with this crate, whose executable is
@@ -37,6 +45,7 @@ pub fn runtime_metadata(version: &Version, executable: impl Into<PathBuf>) -> St
         version: version.clone(),
         contracts: SUPPORTED_CONTRACTS.collect(),
         executable: executable.into(),
+        features: RUNTIME_FEATURES.map(str::to_owned).to_vec(),
     };
     toml::to_string(&metadata).expect("toolchain metadata serializes to TOML")
 }
@@ -51,6 +60,9 @@ pub struct Toolchain {
     pub dir: PathBuf,
     /// The runtime's executable, inside [`Self::dir`].
     pub executable: PathBuf,
+    /// What it has for mods that require it, unless it runs with `--minimal`, where it has nothing of it. A newer
+    /// runtime can have some that this front does not know. None if it does not say.
+    pub features: Vec<String>,
     /// The name of the link, for a linked toolchain (see [`Toolchains::link`]).
     ///
     /// [`Toolchains::link`]: crate::Toolchains::link
@@ -117,6 +129,7 @@ impl Toolchain {
             contracts,
             executable: dir.join(executable),
             dir: dir.to_path_buf(),
+            features: metadata.features,
             link: None,
         })
     }

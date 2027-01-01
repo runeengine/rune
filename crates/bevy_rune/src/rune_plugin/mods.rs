@@ -88,8 +88,8 @@ pub(crate) fn configs(mods: &[ModSource]) -> HashMap<String, String> {
 pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &Scenes) {
     let entries = mods.iter().map(ModSource::entry_asset_path).collect();
     app.insert_resource(ModEntries(entries))
-        .insert_resource(scenes.clone())
         .add_systems(Startup, (scene::spawn_main, load_mods).chain());
+    scene::add_scenes(app, scenes);
 }
 
 fn load_mods(entries: Res<ModEntries>, server: Res<AssetServer>, mut mods: ResMut<Mods>) {

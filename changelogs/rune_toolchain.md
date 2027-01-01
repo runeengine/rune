@@ -8,9 +8,11 @@
 ### Added
 
 - `write_atomic`, which writes a file whole or not at all.
+- Runtimes say in their `toolchain.toml` what mods can require of them: `RUNTIME_FEATURES`.
 
 ### Changed
 
+- Breaking: `Toolchain` has a new field, `features`.
 - Breaking: `LaunchMod` has a new field, `config`, for a mod that takes one. Lists with such a mod cannot be read by
   earlier versions.
 - Breaking: `ModList` has a new field, `scenes`, for a project that has any. Lists with it cannot be read by earlier

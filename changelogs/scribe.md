@@ -29,10 +29,14 @@
 - `publish` checks what a mod writes in the configs of those it depends on, and `install` that no two mods
   write the same: `Error::Passed` and `Error::Configs`.
 - `build_mod` runs the example `config_schema` of a crate, if it has one, and writes the config schema of the mod
-  with what it prints.
+  with what it prints. The example `component_schemas` does so for the schemas of components.
 - `publish` and `install` check that mods leave to the project what only that decides.
 - Mods can name components, with `[components.<name>]` in `rmod.toml`. `publish` checks their schemas.
+- `ResolvedMod::runtime`, the settings of a mod for single runtimes.
+- `publish` refuses a mod with names or keys in `[runtime.rune]` that Rune does not know: `Error::RuntimeTable`.
+  It warns of what the mod looks like it requires but does not say.
 - `new_mod` and `init_mod` write an `rmod.toml` that names its JSON Schema, for text editors.
+- `new_mod` and `init_mod` write an `rmod.toml` with an empty `requires`, and say what it is for.
 
 ### Changed
 

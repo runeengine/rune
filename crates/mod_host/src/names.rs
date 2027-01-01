@@ -13,6 +13,8 @@ const COMPONENT: &str = "rmod:component/";
 const RESOURCE: &str = "rmod:resource/";
 /// Before the name of a mod and its event.
 const EVENT: &str = "rmod:event/";
+/// Before what only Rune has.
+const OF_RUNE: &str = "rune:";
 /// Before the path of a type.
 const OF_BEVY: &str = "rune:bevy/";
 
@@ -77,12 +79,14 @@ pub fn event_name<'a>(name: &'a str, types: &AppTypeRegistry) -> Result<&'a str>
     Ok(name)
 }
 
-/// The path of the type of Bevy that `name` is, if it is one.
+/// The path of the type of Bevy or Rune that `name` is, if it is one.
 fn of_bevy<'a>(name: &'a str, types: &AppTypeRegistry) -> Result<Option<&'a str>> {
     let is_type = |path: &str| types.read().get_with_type_path(path).is_some();
     match name.strip_prefix(OF_BEVY) {
         Some(path) if is_type(path) => Ok(Some(path)),
         Some(path) => bail!("there is no `{path}` of Bevy in this runtime"),
+        // Those of Rune are called as mods do, such as `rune:scene`.
+        None if name.starts_with(OF_RUNE) && is_type(name) => Ok(Some(name)),
         None if is_type(name) => {
             bail!("`{name}` is a type of Bevy, which mods call `{OF_BEVY}{name}`")
         }
@@ -170,6 +174,27 @@ mod tests {
         }
         let error = parse(Transform::type_path()).unwrap_err().to_string();
         assert!(error.contains("rune:bevy/bevy_transform::"), "{error}");
+    }
+
+    #[test]
+    fn rune_has_components_too() {
+        #[derive(bevy::prelude::Component, bevy::reflect::Reflect)]
+        #[reflect(type_path = false)]
+        struct Own;
+        impl TypePath for Own {
+            fn type_path() -> &'static str {
+                "rune:own"
+            }
+            fn short_type_path() -> &'static str {
+                Self::type_path()
+            }
+        }
+
+        let types = AppTypeRegistry::default();
+        let parse = || Named::parse("rune:own".to_owned(), &types);
+        assert!(parse().is_err());
+        types.write().register::<Own>();
+        assert_eq!(parse().unwrap(), Named::Path("rune:own".to_owned()));
     }
 
     #[test]

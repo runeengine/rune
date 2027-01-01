@@ -59,6 +59,7 @@ pub fn read(
             errors.extend(found.iter().map(|e| format!("{path}: {entity_is}: {e}")));
         }
     }
+    errors.extend(check_named(&files, &scenes));
     if !errors.is_empty() {
         return Err(joined(&errors));
     }
@@ -66,6 +67,63 @@ pub fn read(
         checker.mods.get(alias).map(|module| module.name)
     })
     .map(Some)
+}
+
+/// What is wrong with the scenes that those in `scenes` name: one may not be in `files`, or have itself in it.
+fn check_named(files: &BTreeMap<String, String>, scenes: &BTreeMap<String, Scene>) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, scene) in scenes {
+        for (index, entity) in scene.entities.iter().enumerate() {
+            let Some(inner) = &entity.scene else {
+                continue;
+            };
+            let error = if !files.contains_key(inner) {
+                format!("there is no scene `{inner}`, but {}", listed(files.keys()))
+            } else if let Some(way) = way_to(scenes, inner, name) {
+                let way: Vec<_> = way.iter().map(|name| format!("`{name}`")).collect();
+                format!(
+                    "`{name}` would be in itself: it has {}",
+                    way.join(", which has ")
+                )
+            } else {
+                continue;
+            };
+            let (path, entity) = (rpak::scene_path(name), entity.describe(index));
+            errors.push(format!("{path}: {entity}: `scene`: {error}"));
+        }
+    }
+    errors
+}
+
+/// The scenes that lead from `from` to `to`, each in the one before, with both of them. None if `to` is not in `from`.
+fn way_to<'a>(
+    scenes: &'a BTreeMap<String, Scene>,
+    from: &'a str,
+    to: &str,
+) -> Option<Vec<&'a str>> {
+    // Those that were found, with the one that they were found in.
+    let mut found = BTreeMap::from([(from, None)]);
+    let mut next = vec![from];
+    while let Some(name) = next.pop() {
+        if name == to {
+            let mut way: Vec<_> =
+                std::iter::successors(Some(name), |name| found.get(name).copied().flatten())
+                    .collect();
+            way.reverse();
+            return Some(way);
+        }
+        let entities = scenes
+            .get(name)
+            .into_iter()
+            .flat_map(|scene| &scene.entities);
+        for inner in entities.filter_map(|entity| entity.scene.as_deref()) {
+            if !found.contains_key(inner) {
+                found.insert(inner, Some(name));
+                next.push(inner);
+            }
+        }
+    }
+    None
 }
 
 /// What the components in scenes are checked by.
@@ -114,7 +172,7 @@ impl Checker<'_> {
                 // Most likely it is mistyped.
                 if !self.others.contains(&runtime.as_str()) {
                     errors.push(format!(
-                        "there is no `{runtime}`: an entity has `name`, `mods` and `{RUNTIME_NAME}`, or another \
+                        "there is no `{runtime}`: an entity has `name`, `scene`, `mods` and `{RUNTIME_NAME}`, or another \
                          runtime that [compat] in {MANIFEST_FILE_NAME} names"
                     ));
                 }

@@ -57,13 +57,33 @@ fn mods_find_what_a_scene_places() {
     let temp = tempfile::tempdir().unwrap();
     let scenes = temp.path().join("scenes.json");
     let json = r#"{ "main": [
-        { "rune": { "camera": {} } },
+        { "scene": "inner", "rune": { "camera": {} } }
+    ], "inner": [
         { "components": { "rmod:component/spinner/text": { "text": "Hello from a test" } } }
     ] }"#;
     std::fs::write(&scenes, json).unwrap();
     let project_dir = example("projects/hello_web");
     let greeting = "It shows: Hello from a test";
     runs(project_dir, vec![spinner()], Some(scenes), greeting);
+}
+
+#[test]
+fn mods_go_from_one_scene_to_the_next() {
+    let temp = tempfile::tempdir().unwrap();
+    let scenes = temp.path().join("scenes.json");
+    let json = r#"{
+        "one": [{ "components": { "rmod:component/bench/placed": "first" } }],
+        "two": [{ "components": { "rmod:component/bench/placed": "second" } }]
+    }"#;
+    std::fs::write(&scenes, json).unwrap();
+    let project_dir = example("projects/hello_world");
+    let said = runs(
+        project_dir,
+        vec![bench("scene")],
+        Some(scenes),
+        "scene: second",
+    );
+    assert_eq!(said, ["scene: first"]);
 }
 
 /// As `interface_works` in `crates/xtask/src/web/test.rs`, in a browser.
@@ -125,7 +145,10 @@ fn images_end_it_with_an_error() {
         std::fs::write(&path, json).unwrap();
         path
     };
-    let scene = r#"{ "main": [{ "rune": { "sprite": { "image": "mark.png" } } }] }"#;
+    let scene = r#"{
+        "main": [{ "scene": "inner" }],
+        "inner": [{ "rune": { "sprite": { "image": "mark.png" } } }]
+    }"#;
     let of_scene = ModList {
         scenes: Some(file("scenes.json", scene)),
         mods: Vec::new(),

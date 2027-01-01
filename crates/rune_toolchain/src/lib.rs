@@ -18,6 +18,7 @@
 //! version = "0.3.2"
 //! contracts = [1]                 # versions of the front to runtime contract it speaks
 //! executable = "rune-rt"          # relative to the toolchain directory
+//! features = ["render", "window"] # what mods can require of it
 //! ```
 //!
 //! Local builds of the runtime can be linked by name instead of installed (see
@@ -51,7 +52,8 @@ mod store;
 pub use launch::{CONTRACT_ARG, EXIT_FAILURE, EXIT_USAGE, Launch, LaunchError, MODS_ARG};
 pub use links::{Link, RUNTIME_NAME, is_valid_link_name};
 pub use metadata::{
-    METADATA_ARG, METADATA_FILE_NAME, SUPPORTED_CONTRACTS, Toolchain, runtime_metadata,
+    METADATA_ARG, METADATA_FILE_NAME, RUNTIME_FEATURES, SUPPORTED_CONTRACTS, Toolchain,
+    runtime_metadata,
 };
 pub use mods::{LaunchMod, ModList, is_valid_mod_id};
 pub use projects::{KnownProject, PROJECTS_FILE_NAME};

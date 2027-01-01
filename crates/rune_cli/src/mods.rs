@@ -3,6 +3,7 @@
 //! `rune.lock`, so its format can change with the front alone.
 
 use crate::config::{Config, Purpose};
+use crate::requires::Requires;
 use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
@@ -21,6 +22,8 @@ pub struct ProjectMods {
     configs: BTreeMap<String, Config>,
     /// The scenes as the runtime gets them, if the project has any.
     scenes: Option<Value>,
+    /// What the mods require of the runtime.
+    pub requires: Result<Requires, String>,
 }
 
 impl ProjectMods {
@@ -66,16 +69,31 @@ pub fn resolve(
 }
 
 /// The mods of `manifest`, that of the project in `project_dir`, as [`resolve`] finds and builds them, but not
-/// yet checked. Their schemas are copied for editors.
+/// yet checked. The schemas for text editors are written.
 pub fn find(
     manifest: &Manifest,
     project_dir: &Path,
     offline: bool,
     build: Build,
 ) -> Result<Vec<ResolvedMod>, String> {
-    if manifest.mods.is_empty() {
-        return Ok(Vec::new());
+    let resolved = if manifest.mods.is_empty() {
+        Vec::new()
+    } else {
+        find_mods(manifest, project_dir, offline, build)?
+    };
+    if let Err(e) = crate::editor::write_schemas(project_dir, manifest, &resolved) {
+        eprintln!("warning: could not write the schemas for text editors: {e}");
     }
+    Ok(resolved)
+}
+
+/// [`find`], for a project that has any.
+fn find_mods(
+    manifest: &Manifest,
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+) -> Result<Vec<ResolvedMod>, String> {
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
         .mod_store();
@@ -123,12 +141,7 @@ pub fn find(
     if build != Build::Never {
         build_mods(manifest, project_dir, offline, build)?;
     }
-    let resolved =
-        scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    if let Err(e) = crate::config_file::write_schemas(project_dir, &resolved) {
-        eprintln!("warning: could not copy the config schemas of mods for editors: {e}");
-    }
-    Ok(resolved)
+    scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
@@ -181,6 +194,7 @@ pub fn list(
         }
         .to_string());
     }
+    let requires = Requires::of(&resolved);
     let resolved = with_ids(resolved);
     let configs = crate::config::read(project_dir, &resolved, purpose)?;
     let scenes = crate::scenes::read(project_dir, &resolved, purpose)?;
@@ -204,6 +218,7 @@ pub fn list(
         list,
         configs,
         scenes,
+        requires,
     })
 }
 
@@ -237,6 +252,7 @@ fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
         mut list,
         configs,
         scenes,
+        requires: _,
     } = mods;
     let config_dir = dir.join(CONFIG_DIR);
     if !configs.is_empty() {
@@ -300,6 +316,7 @@ mod tests {
             config: None,
         };
         let config = |speed: u32| ProjectMods {
+            requires: Ok(Requires::default()),
             list: ModList {
                 scenes: None,
                 mods: vec![module("plain"), module("ui")],
@@ -331,6 +348,7 @@ mod tests {
             list: ModList::default(),
             configs: BTreeMap::new(),
             scenes: Some(serde_json::json!({ "main": [{}] })),
+            requires: Ok(Requires::default()),
         };
         assert!(!mods.is_empty());
         let list = ModList::read(&write_to(mods, &temp.path().join("run")).unwrap()).unwrap();

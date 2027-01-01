@@ -201,17 +201,18 @@ fn an_rpak_is_inspected() {
     assert_eq!(
         shown[4..],
         [
+            "needs:   none (1 mod does not say what it needs)",
             "mods:    1",
-            "  ui 0.2.0  9 B  not locked  rune: ^0.3",
+            "  ui 0.2.0  9 B  not locked  rune: ^0.3  needs: not declared",
             "assets:  1 (3 B)",
         ]
     );
 
     let output = inspect(&path, &["--files"]);
     let shown = lines(&output);
-    assert_eq!(shown[7], "files:");
-    assert_eq!(shown[8], "  assets/img/a.png  3 B");
-    assert_eq!(shown.len(), 12);
+    assert_eq!(shown[8], "files:");
+    assert_eq!(shown[9], "  assets/img/a.png  3 B");
+    assert_eq!(shown.len(), 13);
 
     fs::write(&path, "not an rpak").unwrap();
     assert_fails(&inspect(&path, &[]), "game-0.1.0.rpak: ");
@@ -254,7 +255,7 @@ fn an_inspected_rpak_cannot_command_the_terminal() {
     assert_eq!(shown[1], "title:   a?[2Jb");
     assert_eq!(shown[2], "one?rune: ^9?1m");
     assert_eq!(shown[3], "rune:    any version (none is declared)");
-    assert!(shown[7].contains("registry+https://example.com/?[2K"));
+    assert!(shown[8].contains("registry+https://example.com/?[2K"));
     assert!(shown.contains(&"  assets/a  0 B"));
     let controls = |line: &&str| line.contains(char::is_control);
     assert!(!shown.iter().any(controls), "{shown:?}");
@@ -363,6 +364,59 @@ fn configs_name_assets_that_are_there() {
     }
     let output = pack("img/a.png");
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn what_an_rpak_needs_is_what_all_its_mods_require() {
+    let project = Project::new("game", "0.3");
+    let module = |name: &str, entry: &str, more: &str| {
+        format!("[mod]\nname = \"{name}\"\nversion = \"1.2.0\"\nentry = \"{entry}\"\n{more}")
+    };
+    let requires = |names: &str| format!("[runtime.rune]\nrequires = [{names}]\n");
+    project.write(
+        "paths/rmod.toml",
+        &module("@bob/paths", "a.wasm", &requires("'audio'")),
+    );
+    project.write("paths/a.wasm", "component");
+    let output = Command::new(env!("CARGO_BIN_EXE_rune"))
+        .args(["scribe", "store", "add", "paths"])
+        .current_dir(project.dir.path())
+        .env("RUNE_HOME", project.path("home"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let shown = |ui: &str| {
+        let ui = format!("[dependencies]\npaths = \"@bob/paths@1\"\n{ui}");
+        project.write("ui/rmod.toml", &module("ui", "ui.wasm", &ui));
+        let output = project.pack(&["game"]);
+        assert!(output.status.success(), "{output:?}");
+        let output = inspect(&project.path("game-0.1.0.rpak"), &[]);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let needs = |shown: &str| {
+        let line = shown.lines().find(|line| line.starts_with("needs: "));
+        line.unwrap().to_owned()
+    };
+    let all = shown(&requires("'render3d', 'input'"));
+    assert_eq!(needs(&all), "needs:   render, render3d, input, audio");
+    assert!(all.contains("  needs: render, render3d, input\n"), "{all}");
+    assert!(all.contains("  needs: audio\n"), "{all}");
+
+    let all = shown("");
+    let expected = "needs:   audio (1 mod does not say what it needs)";
+    assert_eq!(needs(&all), expected);
+    assert!(all.contains("  needs: not declared\n"), "{all}");
+
+    let unknown = needs(&shown(&requires("'sound'")));
+    assert!(unknown.starts_with("needs:   unknown (ui: "), "{unknown}");
+    assert!(unknown.contains("\"sound\""), "{unknown}");
+
+    // The scenes of the project need something too.
+    project.write("game/scenes/main.toml", "[[entity]]\nrune.camera = {}\n");
+    let all = needs(&shown(&requires("")));
+    assert_eq!(all, "needs:   render, render2d, audio");
 }
 
 #[test]
@@ -699,6 +753,11 @@ fn scenes_are_checked_and_packed() {
             "there is no file `assets/b.png`",
         ),
         ("rune.camera.zoom = 2", "`rune.camera`: "),
+        ("scene = { name = 'camp' }", "`scene` must be a string"),
+        (
+            "scene = 'camp'",
+            "`scene`: there is no scene `camp`, but `main`",
+        ),
         ("rnue.camera = {}", "there is no `rnue`"),
         ("mods = 1", "`mods` must be a table"),
     ] {
@@ -736,4 +795,97 @@ fn other_runtimes_that_the_project_names_can_have_components() {
     project.write("game/rune.toml", &named);
     let output = project.pack(&["game"]);
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn editors_get_a_schema_of_scenes() {
+    let project = with_component();
+    let schema_path = project.path("game/.rune/scene.schema.json");
+    assert!(project.pack(&["game"]).status.success());
+    assert!(!schema_path.exists());
+
+    let manifest = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    let named = manifest.replace("[compat]\n", "[compat]\nother = \"1\"\n");
+    project.write("game/rune.toml", &named);
+    // Also for a scene that is not valid yet.
+    project.write("game/scenes/main.toml", "[[entity]]\nrune.a = {}\n");
+    assert!(!project.pack(&["game"]).status.success());
+    let schema = fs::read_to_string(schema_path).unwrap();
+    let schema = jsonschema::draft202012::new(&serde_json::from_str(&schema).unwrap()).unwrap();
+
+    // It says the same as `rune` does.
+    project.write("game/assets/a.png", "png");
+    for (entity, is_valid) in [
+        ("name = 'a'", true),
+        ("mods.ui.enemy = { speed = 1, image = 'a.png' }", true),
+        ("rune = { camera = {}, sprite.image = 'a.png' }", true),
+        (
+            "rune.transform = { position = [1, 2.5], scale = [1, 2, 3] }",
+            true,
+        ),
+        ("other.light = { any = 1 }", true),
+        ("name = 1", false),
+        ("mods.ui.enemy = {}", false),
+        ("mods.ui.foe = {}", false),
+        ("mods.iu.enemy = {}", false),
+        ("rune.transform.position = [1]", false),
+        ("rune.transform.scale = [1]", false),
+        ("rune.trans = {}", false),
+        ("other.light = 1", false),
+        ("rnue.camera = {}", false),
+    ] {
+        let scene = format!("[[entity]]\n{entity}\n");
+        assert_eq!(
+            schema.is_valid(&rpak::config_to_json(&scene).unwrap()),
+            is_valid,
+            "{entity}"
+        );
+        project.write("game/scenes/main.toml", &scene);
+        let output = project.pack(&["game"]);
+        assert_eq!(output.status.success(), is_valid, "{entity}: {output:?}");
+    }
+}
+
+#[test]
+fn a_project_without_mods_has_scenes_too() {
+    let project = Project::new("game", "0.3");
+    project.write(
+        "game/rune.toml",
+        "[project]\nname = \"game\"\nversion = \"0.1.0\"\n[compat]\nrune = \"0.3\"\n",
+    );
+    project.write("game/scenes/main.toml", "[[entity]]\nrune.camera = {}\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(project.path("game/.rune/scene.schema.json").is_file());
+}
+
+#[test]
+fn a_scene_cannot_be_in_itself() {
+    let project = with_component();
+    let has = |names: &[&str]| {
+        let entities = names
+            .iter()
+            .map(|name| format!("[[entity]]\nscene = '{name}'\n"));
+        entities.collect::<String>()
+    };
+    project.write("game/scenes/main.toml", &has(&["camp", "tent", "camp"]));
+    project.write("game/scenes/camp.toml", &has(&["tent", "tent"]));
+    project.write("game/scenes/tent.toml", "[[entity]]\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+
+    project.write("game/scenes/tent.toml", &has(&["tent"]));
+    let itself = "scenes/tent.toml: entity 1: `scene`: `tent` would be in itself: it has `tent`";
+    assert_fails(&project.pack(&["game"]), itself);
+    // Also in those that `main` does not have: a mod can show them.
+    project.write("game/scenes/main.toml", "");
+    project.write("game/scenes/tent.toml", &has(&["bed"]));
+    project.write("game/scenes/bed.toml", &has(&["camp"]));
+    let output = project.pack(&["game"]);
+    assert_fails(
+        &output,
+        "scenes/camp.toml: entity 2: `scene`: `camp` would be in itself: it has `tent`, which has `bed`, \
+         which has `camp`",
+    );
+    assert_fails(&output, "scenes/bed.toml: entity 1: ");
 }

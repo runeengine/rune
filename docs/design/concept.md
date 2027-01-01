@@ -76,7 +76,7 @@ the rest.
 |---|---|---|
 | `rune.toml` | Which mods, in which versions | `rune`, which picks and downloads them |
 | `config/<alias>.toml` | The values a mod works with | The mod, once `rune` has checked them |
-| `scenes/<name>.toml`, [not there yet](placing.md) | What is there, and where | The runtime, which spawns it, and the mods, which move it |
+| [`scenes/<name>.toml`](placing.md) | What is there, and where | The runtime, which spawns it, and the mods, which move it |
 
 This is apart from being buildless. A game in plain JavaScript is buildless, and mostly programmed. Being declared has limits:
 
@@ -102,11 +102,22 @@ This is apart from being buildless. A game in plain JavaScript is buildless, and
 |---|---|
 | Choose mods, from a registry or a directory | Yes |
 | [Configure them and give them assets](mod-config.md) | Yes |
-| [Place what they define](placing.md) in scenes | Designed. Mods can name their components, projects cannot place them yet |
+| [Place what they define](placing.md) in scenes | Yes |
 | [Connect](placing.md#connecting) what is placed | Not designed |
 | Have code that a mod asks for | Not designed |
 
-Until the last three are there, many games need a mod of their own, and so a build of that mod.
+Until the last two are there, many games need a mod of their own, and so a build of that mod.
+
+## The name Rune
+
+"Rune" can be read as an acronym, in two ways:
+
+- **Runtime Uniting Nimble Extensions**: the formal one. The extensions are mods, and the runtime is what brings them
+  together into a game.
+- **Rune Unites, Never rEbuilds**: the playful one, which contains itself as that of GNU does. It is "compose mods, not
+  builds" once more.
+
+The name is still written "Rune", not "RUNE".
 
 ## Names not taken
 

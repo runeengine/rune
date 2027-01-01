@@ -24,7 +24,8 @@ and the binary is `rune`.
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
   passed on to the runtime as given; mods cannot read them yet. With `--minimal` there is no window, and a project that
-  shows an image ends with an error.
+  shows an image ends with an error. If the runtime, or `--minimal`, lacks what a mod
+  [requires](https://github.com/runeengine/rune/blob/main/docs/design/mod-requires.md), it is not started.
   - First it downloads the mods missing from the store, as `rune scribe install` does
     (locked ones from the registry `rune.lock` names, new ones from `RUNE_REGISTRY`), and
     updates `rune.lock`; nothing is fetched when the store has them all, nor with
@@ -79,7 +80,8 @@ and the binary is `rune`.
 - `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
   files themselves are never touched, and running one again unpacks it again.
   - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the runtimes
-    and versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
+    and versions it works with, its size, hash, mods, assets and what its mods
+    [require of the runtime](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#runtimes), and with `--files`, every file. It is
     neither unpacked nor run. The sources of its mods are what its `rune.lock` says: nothing
     proves them.
   - `list`: name, version, start of the hash and size of each.
@@ -112,6 +114,8 @@ and the binary is `rune`.
   kept, which is an error. The first line, `#:schema`, is for text editors: it names a copy of the schema in
   `.rune/schemas`, which this, `rune run` and `rune pack` keep up to date. `.rune` can be deleted, and has a
   `.gitignore` for itself.
+  - Scenes have a schema too, one for all in the project: `#:schema ../.rune/scene.schema.json`. It is written if
+    there is a directory `scenes`.
 - `rune config show [MOD] [--project DIR] [--offline]`: prints what each mod gets as its config, or only `MOD`, by
   what `rune.toml` calls it or by its own name, such as `@bob/pathfinding`. Next to each value is where it is from:
   a file of the project, or a mod that depends on that one, and the mods that passed it on. Values that nobody

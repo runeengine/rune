@@ -1,4 +1,4 @@
-# Marks a published runtime version yanked in the index on gh-pages (or no longer, with undo),
+# Marks a published runtime version yanked in the index on dist-index (or no longer, with undo),
 # and signs the index again. The release and its archives are untouched: a yanked version stays
 # downloadable for projects that pin it. The runtime's crates are then yanked on crates.io by
 # hand: the run's summary has the commands. Design: docs/design/releasing.md#yanking.
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     permissions:
-      contents: write # gh-pages
+      contents: write # dist-index
     env:
       VERSION: ${{ inputs.version }}
       UNDO: ${{ inputs.undo }}
@@ -50,7 +50,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: gh-pages
+          ref: dist-index
           path: site
           # The token is given to the push alone, as in release.yml.
           persist-credentials: false
@@ -86,7 +86,7 @@ jobs:
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git add runtime/index.json runtime/index.json.sig
           git commit -m "$what the Rune $VERSION runtime"
-          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:gh-pages
+          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:dist-index
         env:
           GH_TOKEN: ${{ github.token }}
 

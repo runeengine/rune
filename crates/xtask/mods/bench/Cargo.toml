@@ -15,6 +15,7 @@ compute = []
 entities = []
 idle = []
 image = []
+scene = []
 interface = []
 std = []
 

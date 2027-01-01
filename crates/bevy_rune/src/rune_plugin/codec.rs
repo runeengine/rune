@@ -129,11 +129,11 @@ impl Codec for AssetCodec {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    #[cfg(all(feature = "image_formats", feature = "render"))]
+    #[cfg(feature = "render2d")]
     use super::AssetCodec;
     use crate::RunePlugin;
     use bevy::app::App;
-    #[cfg(all(feature = "image_formats", feature = "render"))]
+    #[cfg(feature = "render2d")]
     use bevy::asset::AssetServer;
     use bevy::asset::{Asset, AssetApp, Assets, Handle};
     use bevy::ecs::component::Component;
@@ -240,7 +240,7 @@ mod tests {
     }
 
     /// With the types of Bevy, and a file.
-    #[cfg(all(feature = "image_formats", feature = "render"))]
+    #[cfg(feature = "render2d")]
     #[test]
     fn a_sprite_loads_the_image_it_names() {
         use bevy::image::{CompressedImageFormats, Image, ImageLoader, ImagePlugin};
@@ -278,6 +278,22 @@ mod tests {
         }
         let image = app.world().resource::<Assets<Image>>().get(&image);
         assert_eq!(image.expect("it was loaded").width(), 128);
+    }
+
+    /// As the runtime registers it where there is sound.
+    #[cfg(feature = "audio")]
+    #[test]
+    fn mods_play_the_sound_they_name() {
+        use bevy::audio::{AudioPlayer, AudioSource};
+
+        let mut app = app();
+        app.init_asset::<AudioSource>()
+            .register_type::<AudioPlayer>();
+        let path = "bevy_audio::audio::AudioPlayer<bevy_audio::audio_source::AudioSource>";
+        let entity = spawn(&mut app, path, json!({ "Path": "a.ogg" }));
+        let player = app.world().get::<AudioPlayer>(entity);
+        let source = player.expect("it is Bevy's").0.path();
+        assert_eq!(source.unwrap().to_string(), "a.ogg");
     }
 
     #[test]

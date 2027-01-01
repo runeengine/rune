@@ -292,7 +292,7 @@ impl Package {
                 SchemaOf::Config => config_schema::check(schema, keywords)
                     .and_then(|schema| crate::fit::check_bound(&self.manifest, &schema)),
                 SchemaOf::Component(_) => {
-                    config_schema::check_component(schema, keywords, &mut left)
+                    config_schema::check_component(schema, keywords, &mut left).map(|_| ())
                 }
             };
             checked.map_err(|reason| invalid(of, path, reason))?;

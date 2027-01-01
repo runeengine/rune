@@ -71,8 +71,7 @@ impl StoredMod {
 /// Contents of [`INFO_FILE_NAME`].
 #[derive(Serialize, Deserialize)]
 struct StoredInfo {
-    /// Missing in records written before content hashes, whose mods are skipped.
-    content_hash: Option<ContentHash>,
+    content_hash: ContentHash,
     source: Source,
 }
 
@@ -134,8 +133,7 @@ impl ModStore {
                 continue;
             };
             for (_, dir) in subdirs(&version_path)? {
-                // Directories without a record (such as from an older layout) are skipped,
-                // as are those recorded by archive checksum, before content hashes.
+                // Without a record, it is not a whole mod, such as one that was only partly removed.
                 let info_path = dir.join(INFO_FILE_NAME);
                 let Ok(info) = std::fs::read_to_string(&info_path) else {
                     continue;
@@ -144,13 +142,10 @@ impl ModStore {
                     path: info_path,
                     source: std::io::Error::new(std::io::ErrorKind::InvalidData, e),
                 })?;
-                let Some(content_hash) = info.content_hash else {
-                    continue;
-                };
                 mods.push(StoredMod {
                     name: name.to_owned(),
                     version: version.clone(),
-                    content_hash,
+                    content_hash: info.content_hash,
                     source: info.source,
                     dir,
                 });
@@ -276,7 +271,7 @@ impl ModStore {
             std::process::id()
         ));
         let info = toml::to_string(&StoredInfo {
-            content_hash: Some(content_hash),
+            content_hash,
             source: source.clone(),
         })
         .expect("the store record serializes");

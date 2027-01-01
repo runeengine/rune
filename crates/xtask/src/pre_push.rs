@@ -34,7 +34,7 @@ pub fn check(refs: &str) -> Report {
 }
 
 fn check_name(branch: &str) -> Result<(), String> {
-    if ["main", "gh-pages"].contains(&branch)
+    if ["main", "dist-index"].contains(&branch)
         || branch.starts_with("release/")
         || branch.starts_with("dependabot/")
         || is_github_revert(branch)
@@ -91,7 +91,7 @@ mod tests {
     fn names() {
         for branch in [
             "main",
-            "gh-pages",
+            "dist-index",
             "release/v0.1",
             "feat/registry-web-pages",
             "fix/123-missing-entry",

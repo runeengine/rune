@@ -16,7 +16,7 @@ const ASSETS_DIR: &str = "assets";
 pub struct Rune {
     run_options: RunOptions,
     dir_reader: Option<Arc<DirReader>>,
-    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    #[cfg(all(target_arch = "wasm32", feature = "window"))]
     canvas: Option<String>,
 }
 
@@ -45,7 +45,7 @@ impl Rune {
 
     /// Draws in the canvas that `canvas`, a CSS selector, matches. By default, one is added to the
     /// page.
-    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    #[cfg(all(target_arch = "wasm32", feature = "window"))]
     pub fn with_canvas(mut self, canvas: impl Into<String>) -> Self {
         self.canvas = Some(canvas.into());
         self
@@ -93,7 +93,7 @@ impl Rune {
         if let Some(reader) = self.dir_reader.clone() {
             plugin.dir_reader(move |dir| reader(dir));
         }
-        #[cfg(all(target_arch = "wasm32", feature = "render"))]
+        #[cfg(all(target_arch = "wasm32", feature = "window"))]
         if let Some(canvas) = self.canvas.clone() {
             plugin.canvas(canvas);
         }

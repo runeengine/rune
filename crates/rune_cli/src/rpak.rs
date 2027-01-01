@@ -9,7 +9,10 @@ use crate::size;
 use rmod::Compat;
 use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, DEPENDENCIES_DIR, Excluded, Limits, MODS_DIR, Package};
 use rpak_site::Settings;
-use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, rune_versions};
+use rune_manifest::{
+    Features, MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, Scene, required_features,
+    rune_versions, scene_features,
+};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
@@ -163,6 +166,29 @@ fn goes_online(files: &BTreeMap<String, &[u8]>) -> &'static str {
     }
 }
 
+/// What the project in `package` requires of Rune: all that its mods, those that other mods depend on included, and
+/// its scenes do. With it, how many mods do not say what they require.
+///
+/// Fails if a mod requires what this `rune` does not know.
+fn features(package: &Package) -> Result<(Features, usize), String> {
+    let mut all = Features::default();
+    let mut silent = 0;
+    for (_, module) in package.mods() {
+        let info = module.manifest();
+        match required_features(&info.runtime) {
+            Ok(Some(required)) => all.add(&required),
+            Ok(None) => silent += 1,
+            Err(e) => return Err(format!("{}: {e}", info.module.name)),
+        }
+    }
+    for (name, text) in package.scenes() {
+        // It was checked with the package.
+        let scene = Scene::parse(text).map_err(|e| format!("scene `{name}`: {}", e.join("; ")))?;
+        all.add(&scene_features(&scene));
+    }
+    Ok((all, silent))
+}
+
 /// Describes the rpak at `path`, and every file in it if `files`. It is checked as `rune run`
 /// does, but neither unpacked nor run.
 pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
@@ -204,6 +230,15 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
     ));
     lines.push(format!("sha256:  {hash}"));
 
+    if rune_versions(&manifest.compat).is_ok() {
+        lines.push(match features(&package) {
+            Ok((all, 0)) => format!("needs:   {all}"),
+            Ok((all, 1)) => format!("needs:   {all} (1 mod does not say what it needs)"),
+            Ok((all, n)) => format!("needs:   {all} ({n} mods do not say what they need)"),
+            Err(e) => format!("needs:   unknown ({})", printable(&e)),
+        });
+    }
+
     let lock = package.lock();
     lines.push(format!("mods:    {}", package.mods().count()));
     for (alias, module) in package.mods() {
@@ -219,8 +254,13 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
             Some(_) => name.clone(),
             None => format!("{name} (needed by another mod)"),
         };
+        let needs = match required_features(&info.runtime) {
+            Ok(Some(required)) => required.to_string(),
+            Ok(None) => "not declared".to_owned(),
+            Err(_) => "unknown".to_owned(),
+        };
         lines.push(format!(
-            "  {called} {}  {}  {source}  rune: {}",
+            "  {called} {}  {}  {source}  rune: {}  needs: {needs}",
             info.module.version,
             size(module.entry().len() as u64),
             rune(&info.compat)
@@ -316,6 +356,7 @@ fn bundled(alias: Option<&str>, dir: PathBuf) -> Result<(ResolvedMod, Vec<String
         dir,
         locked: None,
         compat: manifest.compat.clone(),
+        runtime: manifest.runtime.clone(),
     };
     Ok((module, manifest.dependencies.keys().cloned().collect()))
 }

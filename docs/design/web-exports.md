@@ -1,6 +1,6 @@
 # Running web exports of other engines
 
-Status: a prototype. `rune run` and `rune pack` do what is said here; the app and the registry do
+Status: a prototype. `rune run` and `rune pack` do what is said here; the launcher and the registry do
 nothing of it yet. What is said here of other engines and hosts is from [their documentation](#sources),
 read in December 2026, or was [tried](#what-was-tried).
 
@@ -22,7 +22,7 @@ later published, installed and started as any other.
 
 **What it does not give**: such a game is a closed box. It has no mods, its assets cannot be
 replaced, and [what mods expose to projects](mod-config.md) means nothing to it. This is for having
-more to run in the rpak app, not a second way to make Rune projects.
+more to run in the rpak launcher, not a second way to make Rune projects.
 
 ## In short
 
@@ -84,7 +84,7 @@ There is no field for the engine. Nothing would act on it, and a wrong one would
 
 ## What the host provides
 
-Whatever runs these games, be it `rune run`, the rpak app or a site, does all of this. It is version 1.0.
+Whatever runs these games, be it `rune run`, the rpak launcher or a site, does all of this. It is version 1.0.
 
 ### Files
 
@@ -272,12 +272,12 @@ holds it in, as it does every page.
 Whether an export may be passed on is between its author and the makers of the engine, whose code
 is in it. A registry should say so where games are published.
 
-## In the rpak app and on sites
+## In the rpak launcher and on sites
 
-Later, since [the app](../../crates/rpak_app) and [the registry](../../crates/rpak_registry) do not run
+Later, since [the launcher](../../crates/rpak_launcher) and [the registry](../../crates/rpak_registry) do not run
 or serve anything yet. They keep to the same contract.
 
-**The app** can show the page in a web view of its own window. That takes a separate data directory
+**The launcher** can show the page in a web view of its own window. That takes a separate data directory
 for each game, and the engine is that of the system, which differs between systems.
 
 **A site** needs an origin for each game too:
@@ -299,7 +299,7 @@ for each game, and the engine is that of the system, which differs between syste
 | `rune_cli`, `html.rs` | Choosing the runtime, the server (`tiny_http`, as in `rune_web_server`), the checks when packing |
 | `rune_cli`, `html_saves.rs` | [Which saves](#saves-of-files) a file has |
 
-The contract is a crate of its own so that `rune`, the app and a registry on Workers cannot come to
+The contract is a crate of its own so that `rune`, the launcher and a registry on Workers cannot come to
 differ. It has no dependencies that a Worker cannot have.
 
 ## Why not
@@ -310,7 +310,7 @@ differ. It has no dependencies that a Worker cannot have.
 - **A mod that runs such games** inside Rune: mods can only reach Bevy's entities and components. It
   would also mean writing the other engine again.
 - **Another file format**, such as the zip itch.io takes: it has no name, version or runtime in it, so
-  registries and the app would have two kinds of package.
+  registries and the launcher would have two kinds of package.
 - **A frame with `sandbox` and without `allow-same-origin`**, which needs no origin for each game: the page
   is then of no origin at all, and browsers can refuse it storage. Games could not save.
 - **One origin and a path for each game**: they could read and overwrite each other's saves.
@@ -323,8 +323,9 @@ differ. It has no dependencies that a Worker cannot have.
 
 1. Done: `rpak_site`, and `rune run` for a project directory.
 2. Done: `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
-3. A page in the book for authors: export to `assets`, write `rune.toml`, pack.
-4. The app and the registry, with their own designs.
+3. Done: [a page in the book](../../book/src/games-of-other-engines.md) for authors: export to `assets`,
+   write `rune.toml`, pack.
+4. The launcher and the registry, with their own designs.
 
 Nothing should be published with `html = "1"` before [the rest is tried](#to-be-tried): until then the
 contract can still change.

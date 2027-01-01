@@ -375,6 +375,20 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
+    let requires = match &mods.requires {
+        Ok(requires) => requires.clone(),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // No runtime has any of it then, so none has to be picked, or downloaded, to know.
+    if launch.minimal
+        && let Some(e) = requires.missing(&[], "with --minimal")
+    {
+        eprintln!("error: {e}\nrun it without --minimal");
+        return ExitCode::FAILURE;
+    }
     let mod_list = if mods.is_empty() {
         None
     } else {
@@ -424,6 +438,16 @@ pub fn run(
             );
             return ExitCode::FAILURE;
         }
+    }
+    // The web runtime of a toolchain is built with the same features.
+    if !launch.minimal
+        && let Some(e) = requires.missing(
+            &picked.features,
+            &format!("with toolchain {name} (rune-rt {})", picked.version),
+        )
+    {
+        eprintln!("error: {e}");
+        return ExitCode::FAILURE;
     }
     let Some(mut command) = picked.command(launch) else {
         eprintln!(

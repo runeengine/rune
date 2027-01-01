@@ -17,6 +17,9 @@ pub type Components = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
 /// name = "boss"                            # optional
 /// mods.enemies.enemy = { speed = 5 }       # a component of the mod `enemies` in `[mods]`
 /// rune.transform = { position = [10, 0] }  # one that a runtime has
+///
+/// [[entity]]
+/// scene = "camp"                           # all that is in `scenes/camp.toml`
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Scene {
@@ -27,6 +30,8 @@ pub struct Scene {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entity {
     pub name: Option<String>,
+    /// The name of the scene that is in it.
+    pub scene: Option<String>,
     /// Those of mods, by the aliases of the mods.
     pub mods: Components,
     /// Those of runtimes, by the names of the runtimes.
@@ -34,8 +39,8 @@ pub struct Entity {
 }
 
 impl Scene {
-    /// Reads the scene in `toml`, or says all that is wrong with it. Whether there are such mods and components, and
-    /// whether the values fit their schemas, is not checked.
+    /// Reads the scene in `toml`, or says all that is wrong with it. Whether there are such scenes, mods and
+    /// components, and whether the values fit their schemas, is not checked.
     pub fn parse(toml: &str) -> Result<Self, Vec<String>> {
         let scene = config_to_json(toml).map_err(|e| vec![e])?;
         let mut errors = Vec::new();
@@ -84,6 +89,10 @@ impl Entity {
                 "name" => match value {
                     Value::String(name) => entity.name = Some(name),
                     _ => errors.push("`name` must be a string".to_owned()),
+                },
+                "scene" => match value {
+                    Value::String(scene) => entity.scene = Some(scene),
+                    _ => errors.push("`scene` must be a string, the name of a scene".to_owned()),
                 },
                 "mods" => {
                     let Some(mods) = into_table(value) else {
@@ -158,10 +167,10 @@ mod tests {
             "[[entity]]\nengine.camera = {}\n\
              [[entity]]\nname = 'boss'\nmods.name.enemy = { speed = 5 }\n\
              mods.name.fire = {}\nengine.transform.position = [1, 0.5]\n\
-             [[entity]]\n",
+             [[entity]]\nscene = 'camp'\n[[entity]]\n",
         )
         .unwrap();
-        let [camera, boss, empty] = scene.entities.as_slice() else {
+        let [camera, boss, camp, empty] = scene.entities.as_slice() else {
             panic!("{scene:?}");
         };
         assert_eq!(camera.name, None);
@@ -173,6 +182,7 @@ mod tests {
             boss.runtimes["engine"]["transform"]["position"],
             json!([1, 0.5])
         );
+        assert_eq!(camp.scene.as_deref(), Some("camp"));
         assert_eq!(*empty, Entity::default());
         assert_eq!(boss.describe(1), "entity 2 (\"boss\")");
         assert_eq!(Scene::parse("").unwrap(), Scene::default());
@@ -187,9 +197,10 @@ mod tests {
             ("[entity]", &["`[[entity]]`"]),
             ("entity = [1]", &["entity 1: it must be a table"]),
             (
-                "[[entity]]\nname = 1\nmods = 2\nengine = 3\n\"a b\" = {}",
+                "[[entity]]\nname = 1\nscene = {}\nmods = 2\nengine = 3\n\"a b\" = {}",
                 &[
                     "`name` must",
+                    "`scene` must",
                     "`mods` must",
                     "`engine` must",
                     "no `\"a b\"`",

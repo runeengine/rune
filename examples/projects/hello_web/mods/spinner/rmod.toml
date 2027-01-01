@@ -12,5 +12,9 @@ schema = "config.schema.json"
 [components.text]
 schema = "text.schema.json"
 
+[runtime.rune]
+# It shows text and an image.
+requires = ["render2d"]
+
 [compat]
 rune = ">=0.0.1"

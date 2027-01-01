@@ -132,7 +132,8 @@ The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in 
 (`rustup target add wasm32-wasip2`), and copies the component of the crate to the `mod.entry` of
 `rmod.toml`, whatever the crate is named. It fails if the crate and `rmod.toml` have different
 versions; a crate without a version is fine. If the crate has an example `examples/config_schema.rs`, `build` runs
-it on this machine and writes what it prints to the config schema that `rmod.toml` names. `rune run` and `rune pack` build the mods a project
+it on this machine and writes what it prints to the config schema that `rmod.toml` names. An example
+`examples/component_schemas.rs` prints those of the mod's components, in a JSON object by their names. `rune run` and `rune pack` build the mods a project
 gives by `path` in the same way. Mods in other languages are built with their own tools.
 
 `publish` and `yank` use the token saved by `login` for that registry. Changing scopes needs another
@@ -143,6 +144,8 @@ the directory, but for a version taken from `Cargo.toml` or `package.json`, whic
 It first checks the
 [schema](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas) of the mod's config, if it takes one, and those of its
 [components](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#schemas-of-components).
+It refuses names and keys in `[runtime.rune]` that Rune does not know, and warns of what the mod looks like it
+[requires](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#runtimes) without saying so.
 It also checks what the mod
 [writes in the configs](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#what-a-mod-writes-in-their-configs)
 of the mods it depends on, by the schemas of the newest versions that will do. What cannot work is an error, and

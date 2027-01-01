@@ -140,9 +140,7 @@ fn count(mut score: ResMut<Score>) {
   `Option` of it as `start` does.
 - **`commands.insert_resource`** makes it, or replaces it, once the system has run.
   `commands.remove_resource::<Score>()` takes it away.
-- **It stays when the mod is loaded again**, as after a new build while the game runs. So `start` only makes it if it
-  is not there.
-- **Other mods can use it** too, by its name.
+- **Other mods can use it** too, by its name. So `start` only makes it if it is not there.
 
 ### Telling what happened
 
@@ -176,6 +174,32 @@ fn count_hits(hits: EventReader<Hit>, mut score: ResMut<Score>) {
   run, since a resource is not there, reads none.
 - **What is still true later**, such as that a door is open, belongs in a component or a resource: a mod that is loaded
   later does not get the events from before.
+
+## What it needs to run
+
+A mod that draws is of no use where nothing is drawn, as with `rune run --minimal`, which has no window. Say in `rmod.toml`
+what your mod cannot do without:
+
+```toml
+[runtime.rune]
+requires = ["render2d", "input"]
+```
+
+| Name | For |
+|---|---|
+| `render2d` | Sprites, `Text2d` and the 2D camera |
+| `render3d` | Meshes, lights and the 3D camera |
+| `render` | What both share. It comes with either |
+| `ui` | Bevy's UI. `render2d` comes with it |
+| `window` | A window |
+| `input` | Keyboard, mouse, touch and gamepads |
+| `audio` | Sound |
+
+If any of it is missing, `rune run` says which mod requires what, and starts nothing. Without the list, the mod runs all
+the same, and mostly nobody is told why nothing is seen. Leave out what only the mods that yours uses need: they say so
+themselves.
+
+`rune scribe publish` warns if your mod names components of Bevy that belong to something it does not require.
 
 ## Using other mods
 
@@ -318,7 +342,7 @@ fn show(commands: Commands, settings: Config<Settings>) {
 }
 ```
 
-The runtime has to have been built with what draws it, as those of the toolchains are. Fonts cannot be used
+This needs `render2d` in [`requires`](#what-it-needs-to-run). Fonts cannot be used
 like this yet.
 
 PNG and JPEG are images for every runtime. Rune also takes BMP, GIF and WebP.
@@ -348,6 +372,104 @@ fn read_level(level: Option<Res<Level>>, settings: Config<Settings>, commands: C
 - **`assets::read`** copies the whole file, so read it once and keep what you need, here in the resource `Level`.
 - **`assets::Kind::Image`** loads an image ahead, so that it is there at once when a component names it. It stays
   loaded until `assets::unload`.
+
+## Components to place
+
+A config is one for the whole project. What can differ from one entity to the next goes in a component, which projects
+[place in a scene](placing.md). Name each in `rmod.toml`, with a JSON Schema as that of a config:
+
+```toml
+[components.enemy]
+schema = "enemy.schema.json"
+```
+
+Entities have it under the name of a component of yours, with `name` in `rmod.toml` and the name here:
+
+```rust
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Enemy {
+    /// To the right, in a second
+    speed: f32,
+}
+
+impl Component for Enemy {
+    const NAME: &'static str = "rmod:component/my_mod/enemy";
+}
+
+fn show(new: Query<Entity, (With<Enemy>, Without<Sprite>)>, commands: Commands, settings: Config<Settings>) {
+    for enemy in new {
+        let image = Asset::Path(settings.image.clone());
+        commands.entity(&enemy).insert(Sprite { image });
+    }
+}
+
+fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>, time: Res<Time>) {
+    for (mut transform, enemy) in enemies {
+        transform.position[0] += enemy.speed * time.delta;
+    }
+}
+```
+
+- The project says where an enemy is and how fast. All else that it needs, such as a `Sprite`, your mod gives it.
+- Do that in `Update`, for those that are `Without` it, and not in `Startup`: entities can come later too.
+- As in a config, values that the project leaves out are missing, so `Enemy` needs the same defaults as the schema says.
+- Mods can spawn entities with the component too, also those of other mods. `rune` does not check what they write.
+- Taking a component away, or a value from it, is a breaking change. Name only those that are for others.
+
+To make the schemas of structs, [as for a config](#a-schema-from-your-code), put those in `src/components.rs`, and
+print all in `examples/component_schemas.rs`, by the names of the components. The files that `rmod.toml` names are written in the
+same way:
+
+```rust
+#[path = "../src/components.rs"]
+#[allow(dead_code)]
+mod components;
+
+fn main() {
+    let schemas = serde_json::json!({
+        "enemy": schemars::schema_for!(components::Enemy),
+    });
+    println!("{schemas:#}");
+}
+```
+
+## Scenes
+
+A mod can show [scenes of the project](placing.md#scenes-in-scenes) too, by the component `rune:scene`. An entity with it
+has what is in the scene as children:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Scene {
+    name: String,
+}
+
+impl Component for Scene {
+    const NAME: &'static str = "rune:scene";
+}
+
+fn start(commands: Commands) {
+    commands.spawn(Scene { name: "level_1".to_owned() });
+}
+```
+
+To go to the next level, write another name to the component. What the last scene placed goes, and the next one's comes
+in the same frame:
+
+```rust
+fn next_level(levels: Query<Mut<Scene>>) {
+    for mut level in levels {
+        level.name = "level_2".to_owned();
+    }
+}
+```
+
+- The project can place that entity itself, with `scene = "level_1"`. Your mod finds it in the same way.
+- Writing the same name again changes nothing. To start a level over, despawn the entity and spawn a new one.
+- Despawning it, or removing the component, takes what the scene placed away.
+- A scene that the project does not have is an error in the log, and nothing is placed. Take the names in
+  [your config](#taking-a-config) rather than in your code, so that the project can call its scenes as it likes.
 
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
 with a config, an image and a component that the project places.

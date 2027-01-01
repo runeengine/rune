@@ -17,8 +17,8 @@ name = "rune-rt"
 path = "src/main.rs"
 
 [dependencies]
-# A runtime is what players run: it always renders and reads the usual image formats.
-rune = { workspace = true, features = ["render", "image_formats"] }
+# A runtime is what players run, whatever their mods require: it has all default features.
+rune.workspace = true
 rune_toolchain.workspace = true
 
 [features]

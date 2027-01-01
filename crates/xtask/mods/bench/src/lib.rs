@@ -118,6 +118,11 @@ fn setup(app: &mut App) {
         app.add_systems(Schedule::Update, load_image);
         return;
     }
+    if cfg!(feature = "scene") {
+        app.add_systems(Schedule::Startup, show_scene);
+        app.add_systems(Schedule::Update, next_scene);
+        return;
+    }
     app.add_systems(Schedule::Startup, spawn);
     if cfg!(feature = "entities") {
         app.add_systems(Schedule::Update, move_all);
@@ -290,6 +295,39 @@ fn load_image(said: Option<Res<Read>>, commands: Commands) {
     if said.is_none_or(|said| said.0 != state) {
         println!("image: {state}");
         commands.insert_resource(Read(state.to_owned()));
+    }
+}
+
+/// What is in a scene of the project.
+#[derive(Serialize, Deserialize)]
+struct Scene {
+    name: String,
+}
+
+impl Component for Scene {
+    const NAME: &'static str = "rune:scene";
+}
+
+/// What the scenes place.
+#[derive(Serialize, Deserialize)]
+struct Placed(String);
+
+impl Component for Placed {
+    const NAME: &'static str = "rmod:component/bench/placed";
+}
+
+fn show_scene(commands: Commands) {
+    let name = "one".to_owned();
+    commands.spawn(Scene { name });
+}
+
+/// Says what was placed, and goes from the first scene to the second.
+fn next_scene(placed: Query<Ref<Placed>>, mut scenes: Query<Mut<Scene>>) {
+    for placed in placed {
+        println!("scene: {}", placed.0);
+        if let Some(mut scene) = scenes.next() {
+            scene.name = "two".to_owned();
+        }
     }
 }
 

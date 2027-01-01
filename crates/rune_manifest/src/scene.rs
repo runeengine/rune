@@ -21,7 +21,13 @@ pub fn component_name(name: &str, component: &str) -> String {
 /// that the project has for it. Nothing else is checked.
 ///
 /// ```json
-/// { "main": [{ "name": "boss", "rune": { "camera": {} }, "components": { "rmod:component/a/b": {} } }] }
+/// {
+///   "main": [
+///     { "name": "boss", "rune": { "camera": {} }, "components": { "rmod:component/a/b": {} } },
+///     { "scene": "camp" }
+///   ],
+///   "camp": []
+/// }
 /// ```
 pub fn scenes_to_json<'a>(
     scenes: &BTreeMap<String, Scene>,
@@ -45,6 +51,9 @@ pub fn scenes_to_json<'a>(
             if let Some(name) = &entity.name {
                 fields.insert("name".to_owned(), json!(name));
             }
+            if let Some(scene) = &entity.scene {
+                fields.insert("scene".to_owned(), json!(scene));
+            }
             if let Some(own) = entity.runtimes.get(RUNTIME_NAME) {
                 fields.insert("rune".to_owned(), json!(own));
             }
@@ -66,7 +75,7 @@ mod tests {
     fn the_runtime_gets_scenes_without_aliases() {
         let scene = Scene::parse(
             "[[entity]]\nname = 'boss'\nmods.foes.enemy = { speed = 5 }\n\
-             rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\n",
+             rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\nscene = 'camp'\n",
         );
         let scenes = [("main".to_owned(), scene.unwrap())].into();
         let name = |alias: &str| (alias == "foes").then_some("@alice/enemies");
@@ -78,7 +87,7 @@ mod tests {
                     "rune": { "transform": { "position": [1, 2] } },
                     "components": { "rmod:component/@alice/enemies/enemy": { "speed": 5 } }
                 },
-                {}
+                { "scene": "camp" }
             ] })
         );
         let error = scenes_to_json(&scenes, |_| None).unwrap_err();
@@ -94,11 +103,13 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../examples/projects/hello_web"
         );
-        let toml = std::fs::read_to_string(format!("{dir}/scenes/main.toml")).unwrap();
-        let scene = Scene::parse(&toml).unwrap();
-        let mut used: Vec<_> = scene
-            .entities
+        let scenes = ["main", "corner"].map(|name| {
+            let toml = std::fs::read_to_string(format!("{dir}/scenes/{name}.toml")).unwrap();
+            Scene::parse(&toml).unwrap()
+        });
+        let mut used: Vec<_> = scenes
             .iter()
+            .flat_map(|scene| &scene.entities)
             .filter_map(|entity| entity.runtimes.get(RUNTIME_NAME))
             .flat_map(BTreeMap::keys)
             .collect();

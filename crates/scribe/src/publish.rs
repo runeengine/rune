@@ -59,6 +59,28 @@ pub(crate) fn check_dependencies(
     }
 }
 
+/// What the mod in `package` looks like it requires of Rune without saying so, as warnings: it is only a guess.
+pub(crate) fn left_out(package: &Package) -> Vec<String> {
+    let manifest = package.manifest();
+    if rune_manifest::rune_versions(&manifest.compat).is_err() {
+        return Vec::new();
+    }
+    // Whether it can be read was checked before.
+    let declared = rune_manifest::required_features(&manifest.runtime);
+    let declared = declared.ok().flatten().unwrap_or_default();
+    rune_manifest::undeclared_features(package.entry(), &declared)
+        .into_iter()
+        .map(|(feature, path)| {
+            let more = if path.ends_with("::") { "..." } else { "" };
+            format!(
+                "{} names `{path}{more}`, but `requires` in [runtime.rune] of rmod.toml does not have `{}`",
+                manifest.module.entry.display(),
+                feature.name()
+            )
+        })
+        .collect()
+}
+
 fn parse(schema: &str) -> Result<ConfigSchema, String> {
     let refuse = |_: &str, _: &str| {
         Err("a mod cannot name an asset, which are those of the project".to_owned())

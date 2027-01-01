@@ -39,6 +39,8 @@ pub struct ResolvedMod {
     pub locked: Option<LockedMod>,
     /// The runtimes the mod works with, from its `rmod.toml`.
     pub compat: rmod::Compat,
+    /// Settings for single runtimes, from its `rmod.toml`.
+    pub runtime: rmod::RuntimeTables,
 }
 
 /// A mod that could not be resolved.
@@ -276,5 +278,6 @@ fn resolve_dir(
         config_schema,
         locked,
         compat: manifest.compat,
+        runtime: manifest.runtime,
     })
 }
