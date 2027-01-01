@@ -47,6 +47,26 @@ JavaScript. That happens by itself where the game is played, and is no step of m
 The closest relative is Docker Compose with images that others built: `rune.toml` is like `compose.yaml`, and mods are
 like the images.
 
+### Games in HTML, CSS and JavaScript
+
+A game written in plain HTML, CSS and JavaScript has no build either, and "buildless" is what web developers call
+working without a bundler. So having no build does not set Rune apart. Why there is none, and what the author does
+instead, do:
+
+| | Plain HTML, CSS and JavaScript | Rune |
+|---|---|---|
+| Why there is no build | Browsers run the source as it is | The authors of the mods have done it |
+| The author of a game | Writes code | Chooses mods, configures and places them |
+| Parts are joined by | Code, which differs for each library | Config, by a contract that is the same for all mods |
+| A mistake in that is found | Mostly by running the game | By `rune`, before anything runs |
+
+The web is ahead in two things. What no library does can be written on the spot, where a game in Rune needs a new mod,
+and so a build of it. And a browser and a text editor are enough to start.
+
+Parts with such a contract could be made for JavaScript too. What Rune has is that the contract is there from the start,
+for every mod. This is why "buildless" should not stand without "compose mods, not builds": the second half is what
+sets Rune apart.
+
 ## What follows for the design
 
 - **What a game needs from a mod has to be in the mod's contract.** A value that is only in the mod's code can only be
