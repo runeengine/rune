@@ -4,7 +4,7 @@ What `rune run <file>.rpak` is natively, in a web page: it takes one rpak and ru
 tests whether this can work at all, and is not part of Rune's releases.
 
 Its crates are with the others, in `crates`: `rpak_web`, `rune_runtime_web`, `rune_web_server` and
-`wasvy_jco_compiler`, and a part of `mod_host`, which runs mods natively too. What builds and tests them is in [`xtask`](../../crates/xtask),
+`mod_compiler`, and a part of `mod_host`, which runs mods natively too. What builds and tests them is in [`xtask`](../../crates/xtask),
 behind its feature `web`, with the mods that are measured in its `mods/bench`. The demo is
 [`examples/projects/hello_web`](../../examples/projects/hello_web).
 
@@ -99,7 +99,7 @@ this machine only, and opens it.
 
 | Native | Here |
 |---|---|
-| `rune`, the front | `crates/rune_web_server/www/rune-web.ts`, and `crates/rpak_web/ts/worker.ts` with `runeengine_rpak_web` (reads and checks the rpak) and `wasvy_jco_compiler` |
+| `rune`, the front | `crates/rune_web_server/www/rune-web.ts`, and `crates/rpak_web/ts/worker.ts` with `runeengine_rpak_web` (reads and checks the rpak) and `mod_compiler` |
 | `~/.rune` | The origin private file system (OPFS) of the page: `rune/rpaks`, `rune/compiled` |
 | `rune-rt` | `runeengine_runtime_web`: the `rune` library, as natively, built for `wasm32-unknown-unknown` |
 | wasmtime compiling mods to machine code | jco compiling mods to JavaScript and core wasm, which the browser's own engine runs |
@@ -120,10 +120,9 @@ a content security policy has to allow.
 [jco](https://github.com/bytecodealliance/jco) needs a host for the [interface of mods](mod-api.md): the
 `mod_host` crate, with its `ts/host.ts`. Natively the same crate runs mods with wasmtime, in place of
 `wasvy_wasm`. What mods do to the world is the same code for both; only how a mod is loaded and called, and how it
-gets its handles and WASI, is written twice. It is written against the public API of `wasvy_runtime`, so that no
-crate has to be patched.
+gets its handles and WASI, is written twice.
 
-`wasvy_jco_compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser.
+`mod_compiler` is `js-component-bindgen`, the Rust crate jco is made of, built for the browser.
 With the options it sets, it compiles mods to the same bytes as jco's npm package. It is a wasm file
 of its own, `compiler-<hash>` in `pkg`, that is only fetched when there is a mod to compile.
 

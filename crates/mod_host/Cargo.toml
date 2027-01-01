@@ -21,7 +21,6 @@ anyhow.workspace = true
 bevy = { workspace = true, features = ["bevy_asset", "bevy_log", "serialize"] }
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-wasvy_runtime.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 wasmtime.workspace = true

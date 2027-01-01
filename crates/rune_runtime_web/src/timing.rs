@@ -1,9 +1,9 @@
 //! Measures how long mods take, for `cargo xtask-web bench`.
 
 use bevy::prelude::*;
+use mod_host::ModSystems;
 use std::cell::Cell;
 use wasm_bindgen::prelude::*;
-use wasvy_runtime::prelude::ModSystemSet;
 
 thread_local! {
     static BEGIN: Cell<f64> = const { Cell::new(0.0) };
@@ -14,12 +14,12 @@ pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (|| BEGIN.set(now())).before(ModSystemSet::All),
+            (|| BEGIN.set(now())).before(ModSystems),
             (|| {
                 let (frames, time) = TOTAL.get();
                 TOTAL.set((frames + 1, time + now() - BEGIN.get()));
             })
-            .after(ModSystemSet::All),
+            .after(ModSystems),
         ),
     );
 }

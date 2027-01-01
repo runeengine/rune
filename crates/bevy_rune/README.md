@@ -8,8 +8,8 @@ options and adds it to a Bevy `App`.
 - **Normal mode**: Bevy's `DefaultPlugins`, loading assets from the absolute directory given to
   `RunePluginBuilder::asset_dir`.
 - **Minimal mode**: no Bevy plugins; the app that adds `RunePlugin` provides what it needs.
-- **Mod loading**: `ModRuntimePlugin` of `wasvy_runtime`, and the `ModHostPlugin` of
-  [`mod_host`](https://github.com/runeengine/rune/tree/main/crates/mod_host), which runs mods.
+- **Mods**: the `ModHostPlugin` of
+  [`mod_host`](https://github.com/runeengine/rune/tree/main/crates/mod_host), which loads and runs them.
 - `debug` is accepted but does nothing yet.
 
 ```rust

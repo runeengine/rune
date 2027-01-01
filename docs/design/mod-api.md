@@ -4,7 +4,8 @@ Status: draft. All four [steps](#steps) are implemented: `rmod:api`, in
 [`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library [`rune_mod`](../../crates/rune_mod). It took the
 place of wasvy's interface, `wasvy:ecs@0.0.11`. Most of it is not bound to Rune or Bevy.
 
-What is said of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code. [What was tried](#what-was-tried) has been
+Rune was built on [wasvy](https://github.com/wasvy-org/wasvy) when this was written, and now has nothing of it: what
+it still did is in `mod_host` too. What is said here of it, and of Bevy 0.20.1, is from reading their code. [What was tried](#what-was-tried) has been
 run.
 
 ## In short
@@ -481,7 +482,15 @@ that is not the place of such a function traps.
 
 ## How the runtime does it
 
-`wasvy_runtime` can stay for all of this. What is new is in `mod_host`, and in `bevy_rune`, which knows the mods.
+It is in `mod_host`, and in `bevy_rune`, which knows the mods.
+
+- **Mods are assets**, which `mod_host` loads when `bevy_rune` tells it to. Each starts in the frame after it was
+  loaded, so the order in which mods start depends on how long each takes to load. Those that were loaded at the same
+  time start in the order of the list. The systems for the start run once, in a schedule of their own.
+- **Mods are not loaded again** when their file changes, nor taken away while the project runs. Either would need to
+  know what a mod made, and no record of that is kept.
+- **Components that only mods know** are registered under their name, and their values are kept as JSON. Those of Bevy
+  are found by the path of their type, and go through reflection.
 
 - **Which mod is running**: each is loaded from an asset source of its own, `rmod-<id>`. `bevy_rune` gives `mod_host`
   the config for each, and the loader finds it by the source of the file.
@@ -496,7 +505,7 @@ that is not the place of such a function traps.
   as now.
 - **Files** are an asset type with a loader of its own. Bevy picks the loader by type when it is given one, so the
   ending of the file does not matter.
-- **Names of systems** have to be unique in `wasvy_runtime`, so `mod_host` adds a number to them for now.
+- **Names of systems** are only for logs and errors. What is before or after what goes by their numbers.
 - **In browsers** the same Rust code does all this. `ts/host.ts` gets the functions and the new kinds of params.
   It no longer has to work out what jco calls the export of a system.
 

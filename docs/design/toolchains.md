@@ -557,8 +557,6 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
 - With `--profile dist` and without the runtime's `dev` feature, which is off by default:
   `rune` has no default features, and crates turn `dev` on only when asked (`--features dev`,
   for local builds of the runtime).
-  `dev` also turns on wasvy's `devtools` (Bevy's remote protocol served over HTTP, for the
-  wasvy CLI), which start in builds with debug assertions.
 - Linux builds run on a system with glibc 2.43 (such as a Fedora 44 or Ubuntu 26.04 image),
   so that they need nothing newer. The system libraries Bevy needs (ALSA, udev, ...) are
   documented. macOS builds set `MACOSX_DEPLOYMENT_TARGET=27.0`.
@@ -950,9 +948,7 @@ or re-export:
 - Crates not published yet and not in the table (`rpak_client`) join the table when they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.
-- `wasvy_runtime` is not in the API of `bevy_rune` or `runeengine_mod_host` today; mods only see `rmod:api`, which
-  has a version of its own. It joins the table if a type of it is
-  exposed.
+- Mods only see `rmod:api`, which has a version of its own.
 - The list is kept by hand, in the pull request that exposes a dependency or stops
   exposing it. Should it drift, `cargo public-api` can list what each crate exposes.
 

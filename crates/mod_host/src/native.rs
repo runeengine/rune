@@ -3,7 +3,7 @@
 use crate::assets::{Kind, State};
 use crate::query::QueryFor;
 use crate::resource::ResourceFor;
-use crate::system::{Declaration, Param, ParamFor, Schedule};
+use crate::system::{Declaration, DeclaredSchedule, Param, ParamFor};
 use crate::world;
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::entity::Entity;
@@ -271,7 +271,7 @@ impl app::HostApp for Host {
         schedule: app::Schedule,
         systems: Vec<Resource<System>>,
     ) -> wasmtime::Result<()> {
-        let schedule = Schedule::from(schedule);
+        let schedule = DeclaredSchedule::from(schedule);
         for system in &systems {
             self.declaration(system)?.schedules.push(schedule);
         }
@@ -607,7 +607,7 @@ impl From<ecs::QueryFor> for QueryFor {
     }
 }
 
-impl From<app::Schedule> for Schedule {
+impl From<app::Schedule> for DeclaredSchedule {
     fn from(schedule: app::Schedule) -> Self {
         match schedule {
             app::Schedule::Startup => Self::Startup,

@@ -1,4 +1,4 @@
-// Runs the mods that ../../wasvy_jco_compiler compiled, for the runtime: ../src/browser.rs has the other
+// Runs the mods that ../../mod_compiler compiled, for the runtime: ../src/browser.rs has the other
 // half.
 //
 // The classes are the resources of the rmod:api interfaces. A mod only gets handles of
@@ -74,7 +74,7 @@ export function init(runtime: Host): void {
   host = runtime;
 }
 
-/** Loads what `compile` in ../../wasvy_jco_compiler gave, and returns its id. `json` is its config. */
+/** Loads what `compile` in ../../mod_compiler gave, and returns its id. `json` is its config. */
 export async function load(packed: Uint8Array<ArrayBuffer>, json: string): Promise<number> {
   const files = unpack(packed);
   const js = URL.createObjectURL(new Blob([files.get("mod.js")!], { type: "text/javascript" }));

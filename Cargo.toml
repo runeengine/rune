@@ -49,9 +49,6 @@ wasmtime = { version = "50.0.5", default-features = false, features = [
     "std",
 ] }
 wasmtime-wasi = { version = "50.0.5", default-features = false, features = ["p2"] }
-# What `wasvy` is made of, without what runs mods: mod_host does. Without `devtools` (a remote
-# control server, see bevy_rune's `dev` feature).
-wasvy_runtime = { version = "0.0.11", default-features = false, features = ["serde_json"] }
 
 # Browsers
 js-sys = "0.3"

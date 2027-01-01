@@ -1,4 +1,4 @@
-//! Runs mods with the engine of the browser: `wasvy_jco_compiler` turns a mod into JavaScript and core
+//! Runs mods with the engine of the browser: `runeengine_mod_compiler` turns a mod into JavaScript and core
 //! wasm with jco, and `ts/host.ts` runs that and gives it the interface, for which it calls [`Host`].
 
 use crate::assets::{Kind, State};
@@ -36,7 +36,7 @@ impl Engine {
         Self
     }
 
-    /// Loads what `wasvy_jco_compiler` made of a mod. Anything else runs as part of the page. `config` is the
+    /// Loads what `runeengine_mod_compiler` made of a mod. Anything else runs as part of the page. `config` is the
     /// JSON that the mod gets.
     pub async fn load(&self, bytes: &[u8], config: Arc<str>) -> Result<Module> {
         let id = load(Uint8Array::from(bytes), &config).await;

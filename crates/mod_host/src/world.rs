@@ -2,10 +2,11 @@
 //! functions that mods import.
 
 use crate::assets::{File, Kind, Loaded, State};
+use crate::component::{self, CodecResource, Json};
 use crate::event::{Cursor, Event};
 use crate::names::{Named, NamedResource, time_to_json, transform_from_json, transform_to_json};
 use crate::query::{BoxedBuilder, Component, Fetched, Queries};
-use crate::resource::{self, Json};
+use crate::resource;
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::component::ComponentId;
 use bevy::ecs::message::Messages;
@@ -15,22 +16,14 @@ use bevy::prelude::*;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ptr::NonNull;
-use wasvy_runtime::commands::RuntimeCommands;
-use wasvy_runtime::component::{
-    WasmComponentRegistry, get_component, insert_component, remove_component, set_component,
-};
-use wasvy_runtime::serialize::CodecResource;
 
 /// The params of every mod's system.
 #[derive(SystemParam)]
 #[system_param(builder)]
 pub struct Params<'w, 's> {
-    pub commands: RuntimeCommands<'w, 's>,
-    /// For resources, which stay when the mod is gone.
-    pub resources: Commands<'w, 's>,
+    pub commands: Commands<'w, 's>,
     pub type_registry: Res<'w, AppTypeRegistry>,
     pub codec: Res<'w, CodecResource>,
-    pub wasm_registry: Res<'w, WasmComponentRegistry>,
     pub files: Res<'w, Assets<File>>,
     pub queries: Queries<'w, 's>,
 }
@@ -39,10 +32,8 @@ pub struct Params<'w, 's> {
 pub fn params(queries: Vec<BoxedBuilder>) -> impl SystemParamBuilder<Params<'static, 'static>> {
     ParamsBuilder {
         commands: ParamBuilder,
-        resources: ParamBuilder,
         type_registry: ParamBuilder,
         codec: ParamBuilder,
-        wasm_registry: ParamBuilder,
         files: ParamBuilder,
         queries: ParamSetBuilder(queries),
     }
@@ -146,12 +137,12 @@ pub fn insert(entity: Entity, name: String, value: Vec<u8>) -> Result<()> {
                 params.commands.entity(entity).insert(transform);
                 Ok(())
             }
-            Named::Path(path) => insert_component(
+            Named::Path(path) => component::insert(
                 &mut params.commands,
                 &params.type_registry,
                 &params.codec,
                 entity,
-                path,
+                &path,
                 value,
             ),
         }
@@ -166,7 +157,7 @@ pub fn remove(entity: Entity, name: String) -> Result<()> {
                 params.commands.entity(entity).remove::<Transform>();
             }
             Named::Path(path) => {
-                remove_component(&mut params.commands, &params.wasm_registry, entity, path);
+                component::remove(&mut params.commands, &params.type_registry, entity, path);
             }
         }
         Ok(())
@@ -259,7 +250,7 @@ pub fn insert_resource(name: String, value: Vec<u8>) -> Result<()> {
     access(|r| {
         let name = r.resource_of_mods(name)?;
         let insert = move |world: &mut World| resource::insert(world, &name, value);
-        r.params.resources.queue(insert);
+        r.params.commands.queue(insert);
         Ok(())
     })
 }
@@ -269,7 +260,7 @@ pub fn remove_resource(name: String) -> Result<()> {
     access(|r| {
         let name = r.resource_of_mods(name)?;
         let remove = move |world: &mut World| resource::remove(world, &name);
-        r.params.resources.queue(remove);
+        r.params.commands.queue(remove);
         Ok(())
     })
 }
@@ -334,7 +325,7 @@ fn read(
             Ok(unsafe { value.deref::<Json>() }.0.clone())
         }
         Component::Events(_) => bail!("events are not read like this"),
-        Component::Other(component) => get_component(entity, component, types, codec),
+        Component::Other(component) => component.get(entity, types, codec),
     }
 }
 
@@ -358,7 +349,7 @@ fn write(
             unsafe { old.as_mut().deref_mut::<Json>() }.0 = value;
         }
         Component::Events(_) => bail!("events are not written like this"),
-        Component::Other(component) => set_component(entity, component, value, types, codec)?,
+        Component::Other(component) => component.set(entity, value, types, codec)?,
     }
     Ok(())
 }

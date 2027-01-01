@@ -640,11 +640,11 @@ The exact rules are in the [specification](../spec/rmod.md#assets-in-schemas).
 
 The path alone is of little use: a mod cannot make a `Sprite` of it. Components pass between a mod
 and Bevy as JSON, and the image of a `Sprite` is a `Handle<Image>`, which does not go through JSON
-as wasvy converts it by itself.
+as reflection converts it by itself.
 
 Bevy has what is needed. `HandleDeserializeProcessor` reads a handle from a path and starts loading
-the file, and `HandleSerializeProcessor` writes it back. wasvy takes another codec, with
-`with_codec`. Rune gives it one that is `JsonCodec` with these two and the asset server:
+the file, and `HandleSerializeProcessor` writes it back. `mod_host` is
+given the codec for values of Bevy's types, and that of `bevy_rune` has these two and the asset server:
 
 ```rust
 component(SPRITE, json!({ "image": { "Path": config.background } }))

@@ -28,15 +28,13 @@ bevy = { workspace = true, features = [
 mod_host.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
-wasvy_runtime.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["web", "webgl2"] }
 
 [features]
 default = []
-# wasvy's devtools serve Bevy's remote protocol over HTTP in debug builds, for the wasvy CLI.
-dev = ["bevy/debug", "bevy/track_location", "bevy/bevy_dev_tools", "wasvy_runtime/devtools"]
+dev = ["bevy/debug", "bevy/track_location", "bevy/bevy_dev_tools"]
 render = [
     "bevy/bevy_window",
     "bevy/bevy_winit",

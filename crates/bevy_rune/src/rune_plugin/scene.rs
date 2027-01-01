@@ -3,16 +3,14 @@
 use bevy::ecs::name::Name;
 use bevy::ecs::reflect::AppTypeRegistry;
 use bevy::ecs::resource::Resource;
-use bevy::ecs::system::Res;
+use bevy::ecs::system::{Commands, Res};
 use bevy::log::error;
 use bevy::math::{Quat, Vec3};
 use bevy::transform::components::Transform;
+use mod_host::component::{self, CodecResource};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use wasvy_runtime::component::insert_component;
-use wasvy_runtime::prelude::RuntimeCommands;
-use wasvy_runtime::serialize::CodecResource;
 
 /// The scene that is there from the start.
 const MAIN: &str = "main";
@@ -121,7 +119,7 @@ impl Scenes {
 /// Spawns the entities of the scene `main`, if there is one.
 pub(crate) fn spawn_main(
     scenes: Res<Scenes>,
-    mut commands: RuntimeCommands,
+    mut commands: Commands,
     types: Res<AppTypeRegistry>,
     codec: Res<CodecResource>,
 ) {
@@ -142,9 +140,7 @@ pub(crate) fn spawn_main(
         let of_mods = of_mods.map(|(path, value)| (path.as_str(), value.clone()));
         for (path, value) in own.chain(of_mods) {
             let json = value.to_string().into_bytes();
-            if let Err(e) =
-                insert_component(&mut commands, &types, &codec, id, path.to_owned(), json)
-            {
+            if let Err(e) = component::insert(&mut commands, &types, &codec, id, path, json) {
                 error!("an entity of the scene `{MAIN}` cannot have `{path}`: {e}");
             }
         }
@@ -197,7 +193,7 @@ mod tests {
     fn the_entities_of_main_are_there_from_the_start() {
         use bevy::ecs::world::FilteredEntityRef;
         use bevy::prelude::QueryBuilder;
-        use wasvy_runtime::component::{ComponentRef, get_component};
+        use mod_host::component::ComponentRef;
 
         let scenes = Scenes::from_json(
             r#"{
@@ -226,14 +222,14 @@ mod tests {
         assert_eq!(named[0].0.as_str(), "boss");
         assert_eq!(named[0].1.translation, Vec3::new(1.0, 2.0, 0.0));
 
-        // As wasvy finds and reads them for a mod.
-        let enemy = ComponentRef::new("rmod:component/@alice/a/enemy", world).unwrap();
+        // As `mod_host` finds and reads them for a mod.
+        let enemy = ComponentRef::new(world, "rmod:component/@alice/a/enemy").unwrap();
         let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
-            .ref_id(enemy.component_id())
+            .ref_id(enemy.id())
             .build();
         let types = world.resource::<AppTypeRegistry>();
         let codec = world.resource::<CodecResource>();
-        let read = |entity| get_component(&entity, &enemy, types, codec).unwrap();
+        let read = |entity| enemy.get(&entity, types, codec).unwrap();
         let mut found: Vec<Value> = query
             .iter(world)
             .map(|entity| serde_json::from_slice(&read(entity)).unwrap())

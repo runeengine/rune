@@ -1,21 +1,20 @@
-//! Finds the systems a mod declares, and builds them for a world.
+//! Builds the systems that mods declare, and adds them to the schedules of a world.
 
-use crate::assets::{Loaded, Loader};
+use crate::assets::Loaded;
 use crate::engine::Module;
 use crate::event::{self, Cursor};
 use crate::query::{self, Fetched, QueryFor};
 use crate::resource::{self, ResourceFor};
 use crate::world::{self, Context, Params, running};
-use anyhow::{Result, anyhow};
+use anyhow::Result;
+use bevy::ecs::schedule::{InternedScheduleLabel, ScheduleLabel};
 use bevy::ecs::system::{BoxedSystem, LocalBuilder, SystemParamBuilder};
 use bevy::log::trace;
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
-use wasvy_runtime::asset::ModDiscovery;
-use wasvy_runtime::schedule::ModScheduleName;
-use wasvy_runtime::system::{ModSystemBuild, ModSystemContext, ModSystemDefinition, ModSystemName};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A system, as the `setup` of a mod declared it.
 #[derive(Default, Deserialize)]
@@ -25,7 +24,7 @@ pub struct Declaration {
     /// For logs. Others may have the same.
     pub name: String,
     pub params: Vec<ParamFor>,
-    pub schedules: Vec<Schedule>,
+    pub schedules: Vec<DeclaredSchedule>,
     /// Indices of other systems.
     pub before: Vec<usize>,
     pub after: Vec<usize>,
@@ -53,9 +52,9 @@ pub enum Param {
 }
 
 /// The `schedule` of the interface.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Schedule {
+pub enum DeclaredSchedule {
     Startup,
     PreUpdate,
     Update,
@@ -65,70 +64,118 @@ pub enum Schedule {
     FixedPostUpdate,
 }
 
-impl From<Schedule> for ModScheduleName {
-    fn from(schedule: Schedule) -> Self {
-        match schedule {
-            Schedule::Startup => Self::ModStartup,
-            Schedule::PreUpdate => Self::PreUpdate,
-            Schedule::Update => Self::Update,
-            Schedule::PostUpdate => Self::PostUpdate,
-            Schedule::FixedPreUpdate => Self::FixedPreUpdate,
-            Schedule::FixedUpdate => Self::FixedUpdate,
-            Schedule::FixedPostUpdate => Self::FixedPostUpdate,
-        }
+impl DeclaredSchedule {
+    /// That of Bevy. `None` for the start, which is not one that Bevy runs.
+    fn label(self) -> Option<InternedScheduleLabel> {
+        Some(match self {
+            Self::Startup => return None,
+            Self::PreUpdate => PreUpdate.intern(),
+            Self::Update => Update.intern(),
+            Self::PostUpdate => PostUpdate.intern(),
+            Self::FixedPreUpdate => FixedPreUpdate.intern(),
+            Self::FixedUpdate => FixedUpdate.intern(),
+            Self::FixedPostUpdate => FixedPostUpdate.intern(),
+        })
     }
 }
 
-/// Runs the `setup` of `module`. What it declared before it failed, if it did, is kept. Its systems load assets with
-/// `loader`.
-pub fn discover(module: Module, loader: Loader) -> ModDiscovery {
-    let module = Arc::new(module);
-    let assets = Arc::new(Loaded::new(loader));
-    let (systems, result) = module.setup();
-    let mut discovery = ModDiscovery::default();
-    if let Err(error) = result {
-        // In one message: only the outermost of an error is shown.
-        discovery.errors.push(anyhow!("setup failed: {error:#}"));
+/// Runs the systems for the start of the mods that were loaded at the same time. Each time is a new schedule.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ModStartup;
+
+/// All systems of mods, in any schedule.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ModSystems;
+
+/// One system in one schedule, which others can be ordered against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Placed(usize);
+
+impl Placed {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
     }
-    // Only systems that are in a schedule can be ordered against.
-    let names = |indices: &[usize]| {
-        indices
-            .iter()
-            .filter(|index| !systems[**index].schedules.is_empty())
-            .map(|index| unique_name(&systems, *index))
-            .collect()
+}
+
+impl SystemSet for Placed {
+    /// So that Bevy's errors name the system, and not this.
+    fn is_anonymous(&self) -> bool {
+        true
+    }
+
+    fn dyn_clone(&self) -> Box<dyn SystemSet> {
+        Box::new(*self)
+    }
+}
+
+/// Adds the `systems` of the mod `name` to the schedules of `world`, and those for the start to `startup`. Returns why
+/// some are missing.
+pub fn add(
+    world: &mut World,
+    startup: &mut Schedule,
+    name: &str,
+    module: &Arc<Module>,
+    assets: &Arc<Loaded>,
+    systems: &[Declaration],
+) -> Vec<anyhow::Error> {
+    let mut errors = Vec::new();
+    let builder = Builder {
+        name,
+        module,
+        assets,
     };
-    for (index, system) in systems.iter().enumerate() {
-        if system.schedules.is_empty() {
-            continue;
+    for schedule in [
+        DeclaredSchedule::Startup,
+        DeclaredSchedule::PreUpdate,
+        DeclaredSchedule::Update,
+        DeclaredSchedule::PostUpdate,
+        DeclaredSchedule::FixedPreUpdate,
+        DeclaredSchedule::FixedUpdate,
+        DeclaredSchedule::FixedPostUpdate,
+    ] {
+        // Of those in another schedule, nobody is before or after.
+        let placed: Vec<_> = systems
+            .iter()
+            .map(|system| system.schedules.contains(&schedule).then(Placed::new))
+            .collect();
+        for (system, set) in systems.iter().zip(&placed) {
+            let Some(set) = *set else {
+                continue;
+            };
+            let built = match builder.build(system, world) {
+                Ok(built) => built,
+                Err(error) => {
+                    errors.push(error);
+                    continue;
+                }
+            };
+            let mut config = built.in_set(set).in_set(ModSystems);
+            for other in system.before.iter().filter_map(|index| placed[*index]) {
+                config = config.before(other);
+            }
+            for other in system.after.iter().filter_map(|index| placed[*index]) {
+                config = config.after(other);
+            }
+            match schedule.label() {
+                Some(label) => {
+                    world.resource_mut::<Schedules>().add_systems(label, config);
+                }
+                None => {
+                    startup.add_systems(config);
+                }
+            }
         }
-        let factory = Factory {
-            module: module.clone(),
-            assets: assets.clone(),
-            id: system.id,
-            name: system.name.clone(),
-            params: system.params.clone(),
-        };
-        let mut definition = ModSystemDefinition::new(unique_name(&systems, index), factory)
-            .in_schedules(system.schedules.iter().copied().map(Into::into));
-        definition.before = names(&system.before);
-        definition.after = names(&system.after);
-        discovery.systems.push(definition);
     }
-    discovery
+    errors
 }
 
-/// `wasvy_runtime` refuses two systems of a mod with the same name.
-fn unique_name(systems: &[Declaration], index: usize) -> ModSystemName {
-    ModSystemName::from(format!("{}#{index}", systems[index].name))
-}
-
-struct Factory {
-    module: Arc<Module>,
-    assets: Arc<Loaded>,
-    id: u32,
-    name: String,
-    params: Vec<ParamFor>,
+/// Builds the systems of one mod.
+struct Builder<'a> {
+    name: &'a str,
+    module: &'a Arc<Module>,
+    /// Those of the mod, which its systems share.
+    assets: &'a Arc<Loaded>,
 }
 
 /// What a system keeps between its runs.
@@ -150,20 +197,19 @@ impl FromWorld for Input {
     }
 }
 
-impl ModSystemBuild for Factory {
-    fn build(&self, context: ModSystemContext<'_>) -> Result<BoxedSystem> {
-        let ModSystemContext {
-            world,
-            mod_name,
-            access,
-        } = context;
+impl Builder<'_> {
+    fn build(&self, system: &Declaration, world: &mut World) -> Result<BoxedSystem> {
+        self.try_build(system, world)
+            .map_err(|error| error.context(format!("cannot build `{}`", system.name)))
+    }
+
+    fn try_build(&self, system: &Declaration, world: &mut World) -> Result<BoxedSystem> {
         let mut params = Vec::new();
         let mut queries = Vec::new();
         let mut builders = Vec::new();
         let mut cursors = HashMap::new();
-        for param in &self.params {
+        for param in &system.params {
             let index = queries.len();
-            let access = access.clone();
             let (fetched, builder) = match param {
                 ParamFor::Commands => {
                     params.push(Param::Commands);
@@ -171,22 +217,22 @@ impl ModSystemBuild for Factory {
                 }
                 ParamFor::Query(items) => {
                     params.push(Param::Query(index));
-                    query::resolve(items, world, access)?
+                    query::resolve(items, world)?
                 }
                 ParamFor::Resource(resource) => {
                     params.push(Param::Resource(index));
-                    let (fetched, builder) = resource::resolve(resource, world, access)?;
+                    let (fetched, builder) = resource::resolve(resource, world)?;
                     (vec![fetched], builder)
                 }
                 ParamFor::EventReader(name) => {
                     params.push(Param::EventReader(index));
-                    let (fetched, builder, cursor) = event::resolve(name, false, world, access)?;
+                    let (fetched, builder, cursor) = event::resolve(name, false, world)?;
                     cursors.insert(index, cursor);
                     (vec![fetched], builder)
                 }
                 ParamFor::EventWriter(name) => {
                     params.push(Param::EventWriter(index));
-                    let (fetched, builder, _) = event::resolve(name, true, world, access)?;
+                    let (fetched, builder, _) = event::resolve(name, true, world)?;
                     (vec![fetched], builder)
                 }
             };
@@ -196,17 +242,17 @@ impl ModSystemBuild for Factory {
         let input = Input {
             module: self.module.clone(),
             assets: self.assets.clone(),
-            id: self.id,
-            name: self.name.clone(),
+            id: system.id,
+            name: system.name.clone(),
             params,
             queries,
             cursors,
         };
-        let system = (LocalBuilder(input), world::params(builders))
+        let built = (LocalBuilder(input), world::params(builders))
             .build_state(world)
             .build_system(run)
-            .with_name(format!("mod_host[{mod_name}]::{}", self.name));
-        Ok(Box::new(IntoSystem::into_system(system)))
+            .with_name(format!("mod_host[{}]::{}", self.name, system.name));
+        Ok(Box::new(IntoSystem::into_system(built)))
     }
 }
 

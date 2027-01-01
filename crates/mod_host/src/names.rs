@@ -21,7 +21,7 @@ const OF_BEVY: &str = "rune:bevy/";
 pub enum Named {
     /// `rmod:transform`, for which JSON is a [`TransformValue`].
     Transform,
-    /// What `wasvy_runtime` knows by this: a type of Bevy, or else one that only mods know.
+    /// The path of a type of Bevy, or else the name of one that only mods know.
     Path(String),
 }
 

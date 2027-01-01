@@ -3,20 +3,18 @@
 //! To Bevy, each is a component of an entity of its own, marked with [`IsResource`]. So a param for one is a query
 //! for that component.
 
+use crate::component::{ComponentRef, Json, register};
 use crate::names::NamedResource;
 use crate::query::{BoxedBuilder, Component, Fetched};
 use anyhow::{Result, anyhow, bail};
-use bevy::ecs::component::{ComponentCloneBehavior, ComponentDescriptor, ComponentId, StorageType};
-use bevy::ecs::query::FilteredAccess;
+use bevy::ecs::component::{ComponentId, StorageType};
 use bevy::ecs::reflect::{ReflectComponent, ReflectResource};
 use bevy::ecs::resource::{IS_RESOURCE, IsResource};
 use bevy::ecs::system::QueryParamBuilder;
 use bevy::prelude::*;
 use bevy::ptr::OwningPtr;
 use serde::Deserialize;
-use std::alloc::Layout;
 use std::collections::HashMap;
-use wasvy_runtime::component::ComponentRef;
 
 /// The `resource-for` of the interface: a resource, by its name, and whether the system changes it.
 #[derive(Clone, Deserialize)]
@@ -25,9 +23,6 @@ pub enum ResourceFor {
     Ref(String),
     Mut(String),
 }
-
-/// The value of a resource that only mods know.
-pub struct Json(pub Vec<u8>);
 
 /// The resources that only mods know, by name. Each has a component whose value is a [`Json`].
 ///
@@ -40,27 +35,9 @@ fn of_mods(world: &mut World, name: &str) -> ComponentId {
     if let Some(id) = world.get_resource_or_init::<OfMods>().0.get(name) {
         return *id;
     }
-    let id = register::<Json>(world, name);
+    let id = register::<Json>(world, name, StorageType::SparseSet);
     world.resource_mut::<OfMods>().0.insert(name.to_owned(), id);
     id
-}
-
-/// Registers a component called `name`, whose values are `T`. Each call makes another one.
-pub fn register<T: Send + Sync + 'static>(world: &mut World, name: &str) -> ComponentId {
-    // SAFETY: a `T` can be dropped like this, and sent and shared between threads.
-    let descriptor = unsafe {
-        ComponentDescriptor::new_with_layout(
-            name.to_owned(),
-            StorageType::SparseSet,
-            Layout::new::<T>(),
-            Some(|value| value.drop_as::<T>()),
-            true,
-            false,
-            ComponentCloneBehavior::Ignore,
-            None,
-        )
-    };
-    world.register_component_with_descriptor(descriptor)
 }
 
 /// Makes the resource of mods `name`, or replaces its value.
@@ -96,12 +73,8 @@ pub fn remove(world: &mut World, name: &str) {
     world.remove_resource_by_id(id);
 }
 
-/// What a param for `resource` gives, and the query for it within `access`.
-pub fn resolve(
-    resource: &ResourceFor,
-    world: &mut World,
-    access: FilteredAccess,
-) -> Result<(Fetched, BoxedBuilder)> {
+/// What a param for `resource` gives, and the query for it.
+pub fn resolve(resource: &ResourceFor, world: &mut World) -> Result<(Fetched, BoxedBuilder)> {
     let (ResourceFor::Ref(name) | ResourceFor::Mut(name)) = resource;
     let mutable = matches!(resource, ResourceFor::Mut(_));
     let types = world.resource::<AppTypeRegistry>().clone();
@@ -116,21 +89,19 @@ pub fn resolve(
             let registration = types.read().get_with_type_path(&path).cloned();
             registration
                 .filter(|types| types.data::<ReflectResource>().is_some())
-                .and_then(|types| types.data::<ReflectComponent>().cloned())
-                .ok_or_else(|| anyhow!("`{path}` is no resource that mods can use"))?
-                .register_component(world);
-            let component = ComponentRef::new(&path, world)?;
-            (component.component_id(), Component::Other(component))
+                .filter(|types| types.data::<ReflectComponent>().is_some())
+                .ok_or_else(|| anyhow!("`{path}` is no resource that mods can use"))?;
+            let component = ComponentRef::new(world, &path)?;
+            (component.id(), Component::Other(component))
         }
     };
-    let builder = query(id, mutable, access);
+    let builder = query(id, mutable);
     Ok((Fetched { component, mutable }, builder))
 }
 
-/// The query for the one entity that has the resource `id`, within `access`.
-pub fn query(id: ComponentId, mutable: bool, access: FilteredAccess) -> BoxedBuilder {
+/// The query for the one entity that has the resource `id`.
+pub fn query(id: ComponentId, mutable: bool) -> BoxedBuilder {
     QueryParamBuilder::new_box(move |builder| {
-        builder.extend_access(access);
         if mutable {
             builder.mut_id(id);
         } else {
@@ -180,10 +151,7 @@ mod tests {
             types.write().register::<Transform>();
             types.write().register::<Time<Virtual>>();
         }
-        let mut resolves = |resource: ResourceFor| {
-            let access = FilteredAccess::default();
-            resolve(&resource, &mut world, access).is_ok()
-        };
+        let mut resolves = |resource: ResourceFor| resolve(&resource, &mut world).is_ok();
         let bevy = |path: &str| format!("rune:bevy/{path}");
         assert!(resolves(ResourceFor::Ref("rmod:time".to_owned())));
         assert!(!resolves(ResourceFor::Mut("rmod:time".to_owned())));

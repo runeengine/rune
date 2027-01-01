@@ -3,15 +3,15 @@
 //! Each is a resource, whose value is Bevy's [`Messages`]: one Rust type, under a name for each event. So two systems
 //! that write different events can run at the same time.
 
+use crate::component::register;
 use crate::names::event_name;
 use crate::query::{BoxedBuilder, Component, Fetched};
 use crate::resource;
 use anyhow::Result;
-use bevy::ecs::component::ComponentId;
+use bevy::ecs::component::{ComponentId, StorageType};
 use bevy::ecs::message::{
     Message, MessageCursor, MessageUpdateSystems, Messages, message_update_condition,
 };
-use bevy::ecs::query::FilteredAccess;
 use bevy::prelude::*;
 use std::collections::HashMap;
 
@@ -54,20 +54,19 @@ fn component(world: &mut World, name: &str) -> ComponentId {
     if let Some(id) = world.get_resource_or_init::<Events>().0.get(name) {
         return *id;
     }
-    let id = resource::register::<Messages<Event>>(world, name);
+    let id = register::<Messages<Event>>(world, name, StorageType::SparseSet);
     // SAFETY: it was registered for this type.
     unsafe { resource::insert_by_id(world, id, Messages::<Event>::default()) };
     world.resource_mut::<Events>().0.insert(name.to_owned(), id);
     id
 }
 
-/// What a param for the event `name` gives, the query for it within `access`, and where to start reading: a mod that
+/// What a param for the event `name` gives, the query for it, and where to start reading: a mod that
 /// is loaded later misses what was before.
 pub fn resolve(
     name: &str,
     writes: bool,
     world: &mut World,
-    access: FilteredAccess,
 ) -> Result<(Fetched, BoxedBuilder, Cursor)> {
     let types = world.resource::<AppTypeRegistry>().clone();
     let id = component(world, event_name(name, &types)?);
@@ -78,7 +77,7 @@ pub fn resolve(
         component: Component::Events(id),
         mutable: writes,
     };
-    Ok((fetched, resource::query(id, writes, access), cursor))
+    Ok((fetched, resource::query(id, writes), cursor))
 }
 
 #[cfg(test)]
@@ -106,8 +105,7 @@ mod tests {
     }
 
     fn starts(world: &mut World, name: &str) -> Cursor {
-        let access = FilteredAccess::default();
-        resolve(name, false, world, access).unwrap().2
+        resolve(name, false, world).unwrap().2
     }
 
     #[test]

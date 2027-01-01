@@ -14,13 +14,12 @@ use bevy::app::{App, Last, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::resource::Resource;
-use bevy::log::{DEFAULT_FILTER, Level, LogPlugin};
+use bevy::log::{Level, LogPlugin};
 use mod_host::ModHostPlugin;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use wasvy_runtime::plugin::ModRuntimePlugin;
 
 /// How often minimal mode runs the schedule: 60 times a second, as a display would.
 const MINIMAL_FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -99,7 +98,7 @@ impl Plugin for RunePlugin {
         match &self.run_mode {
             RunMode::Minimal => {
                 // No window: a loop runs the schedule, and assets are still needed, since
-                // wasvy loads mods through the asset server.
+                // mods are loaded through the asset server.
                 app.add_plugins((
                     bevy::MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(MINIMAL_FRAME_TIME)),
                     asset_plugin(self.asset_dir.as_deref()),
@@ -111,8 +110,6 @@ impl Plugin for RunePlugin {
                     // What Bevy says of itself is not for who runs a project. `RUST_LOG` shows it.
                     .set(LogPlugin {
                         level: Level::WARN,
-                        // It only warns of how it was built.
-                        filter: format!("{DEFAULT_FILTER}wasvy_runtime::plugin=error"),
                         ..Default::default()
                     });
                 #[cfg(all(target_arch = "wasm32", feature = "render"))]
@@ -133,9 +130,10 @@ impl Plugin for RunePlugin {
         };
         let host = ModHostPlugin {
             configs: mods::configs(&self.mods),
-            image: codec::load_image(refused_image.clone()),
+            image: codec::load_image(refused_image),
+            codec: Arc::new(codec),
         };
-        app.add_plugins((ModRuntimePlugin::default().with_codec(codec), host));
+        app.add_plugins(host);
         mods::load_mods_at_startup(app, &self.mods, &self.scenes);
     }
 }

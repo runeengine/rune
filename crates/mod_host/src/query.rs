@@ -1,14 +1,13 @@
 //! The queries of a mod's system.
 
+use crate::component::{self, ComponentRef};
 use crate::names::Named;
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::component::ComponentId;
-use bevy::ecs::query::FilteredAccess;
 use bevy::ecs::system::QueryParamBuilder;
 use bevy::ecs::world::FilteredEntityMut;
 use bevy::prelude::*;
 use serde::Deserialize;
-use wasvy_runtime::component::{ComponentRef, get_component_id_for_filter};
 
 pub type Queries<'w, 's> =
     ParamSet<'w, 's, Vec<Query<'static, 'static, FilteredEntityMut<'static, 'static>>>>;
@@ -36,19 +35,15 @@ pub struct Fetched {
 pub enum Component {
     Transform,
     Time,
-    /// A resource that only mods know, whose value is a [`Json`](crate::resource::Json).
+    /// A resource that only mods know, whose value is a [`Json`](crate::component::Json).
     OfMods(ComponentId),
     /// Events of mods, whose value is [`Messages`](bevy::ecs::message::Messages) of [`Event`](crate::event::Event).
     Events(ComponentId),
     Other(ComponentRef),
 }
 
-/// The components a query gives, by their index, and how to build it within `access`.
-pub fn resolve(
-    items: &[QueryFor],
-    world: &mut World,
-    access: FilteredAccess,
-) -> Result<(Vec<Fetched>, BoxedBuilder)> {
+/// The components a query gives, by their index, and how to build it.
+pub fn resolve(items: &[QueryFor], world: &mut World) -> Result<(Vec<Fetched>, BoxedBuilder)> {
     let types = world.resource::<AppTypeRegistry>().clone();
     let mut fetched = Vec::new();
     let mut ids: Vec<(ComponentId, bool)> = Vec::new();
@@ -64,8 +59,8 @@ pub fn resolve(
                         Component::Transform,
                     ),
                     Named::Path(path) => {
-                        let component = ComponentRef::new(&path, world)?;
-                        (component.component_id(), Component::Other(component))
+                        let component = ComponentRef::new(world, &path)?;
+                        (component.id(), Component::Other(component))
                     }
                 };
                 // Under two names it may be, such as `rmod:transform` and that of Bevy.
@@ -83,7 +78,6 @@ pub fn resolve(
         }
     }
     let builder: BoxedBuilder = QueryParamBuilder::new_box(move |builder| {
-        builder.extend_access(access);
         for (id, mutable) in ids {
             if mutable {
                 builder.mut_id(id);
@@ -105,7 +99,7 @@ pub fn resolve(
 fn filter(name: &str, world: &mut World, types: &AppTypeRegistry) -> Result<Option<ComponentId>> {
     Ok(match Named::parse(name.to_owned(), types)? {
         Named::Transform => Some(world.register_component::<Transform>()),
-        Named::Path(path) => get_component_id_for_filter(&path, world),
+        Named::Path(path) => component::for_filter(world, &path),
     })
 }
 
@@ -124,10 +118,7 @@ mod tests {
             .register::<Transform>();
         let common = || "rmod:transform".to_owned();
         let bevy = || format!("rune:bevy/{}", Transform::type_path());
-        let mut resolves = |items: &[QueryFor]| {
-            let access = FilteredAccess::default();
-            resolve(items, &mut world, access).is_ok()
-        };
+        let mut resolves = |items: &[QueryFor]| resolve(items, &mut world).is_ok();
         assert!(resolves(&[QueryFor::Ref(common()), QueryFor::Ref(bevy())]));
         assert!(!resolves(&[QueryFor::Ref(common()), QueryFor::Mut(bevy())]));
         assert!(!resolves(&[QueryFor::Mut(common()), QueryFor::Ref(bevy())]));

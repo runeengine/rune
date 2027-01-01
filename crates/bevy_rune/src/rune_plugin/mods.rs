@@ -1,6 +1,6 @@
 //! Loading mods from their own directories.
 //!
-//! wasvy loads mods through the [`AssetServer`](bevy::asset::AssetServer), so each mod
+//! Mods are loaded through the [`AssetServer`], so each mod
 //! directory is registered as an asset source named `rmod-<name>` and its entry is loaded
 //! from there (`rmod-<name>://<entry>`). Mods therefore do not have to live in the project's
 //! assets directory: they may be anywhere, such as the shared mod store.
@@ -11,16 +11,16 @@
 use super::reader::{self, DirReader};
 use super::scene::{self, Scenes};
 use bevy::app::{App, Startup};
-use bevy::asset::AssetApp;
 use bevy::asset::io::{AssetSource, AssetSourceBuilder, AssetSourceId};
+use bevy::asset::{AssetApp, AssetServer};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::Res;
+use bevy::ecs::system::{Res, ResMut};
+use mod_host::Mods;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use wasvy_runtime::prelude::Mods;
 
 /// A mod to load at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +84,7 @@ pub(crate) fn configs(mods: &[ModSource]) -> HashMap<String, String> {
         .collect()
 }
 
-/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after wasvy's `ModRuntimePlugin` is added.
+/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after `ModHostPlugin` is added.
 pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &Scenes) {
     let entries = mods.iter().map(ModSource::entry_asset_path).collect();
     app.insert_resource(ModEntries(entries))
@@ -92,8 +92,8 @@ pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &S
         .add_systems(Startup, (scene::spawn_main, load_mods).chain());
 }
 
-fn load_mods(entries: Res<ModEntries>, mut mods: Mods) {
+fn load_mods(entries: Res<ModEntries>, server: Res<AssetServer>, mut mods: ResMut<Mods>) {
     for entry in &entries.0 {
-        mods.load(entry.clone());
+        mods.load(&server, entry);
     }
 }

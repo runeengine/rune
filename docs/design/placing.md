@@ -6,8 +6,8 @@ as `main` is, with components of its mods and of Rune. It follows
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
 the door", is [left for later](#connecting), but what is here has to carry it.
 
-What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and what is
-[marked so](#what-was-tried) has been run.
+What is said here of Bevy 0.20.1 and wasvy 0.0.11, which Rune was built on then, is from reading their code, and what
+is [marked so](#what-was-tried) has been run.
 
 ## In short
 
@@ -44,7 +44,7 @@ Bevy has a notation for scenes, BSN. It would be better than one of ours if it c
 - **Its files cannot be loaded.** Bevy 0.20.1 has BSN as a macro in Rust code only. Its documentation says that
   `.bsn` files are "not currently shipped". For 0.21 [the parser](https://github.com/bevyengine/bevy/pull/26043) is
   merged, and a loader is announced to follow.
-- **What mods define has no Rust type.** wasvy keeps such a component as JSON, under a name. The work on the loader
+- **What mods define has no Rust type.** `mod_host` keeps such a component as JSON, under a name. The work on the loader
   so far finds types by reflection, and nothing in it is about components without one. So most of what a scene here is
   for would likely be left out even then.
 - **It is checked too late.** `rune` checks before a runtime starts, and has no Bevy in it. JSON Schema has no
@@ -182,8 +182,7 @@ in the list of mods as `scenes`:
 
 - **Aliases are gone from it**: the runtime knows them no more than it does now.
 - **The runtime spawns `main` before it loads any mod**, so mods find it in `Startup` too.
-- **Nothing changes in the interface of mods, nor in wasvy**, which already has a function to insert a component by its
-  name and JSON.
+- **Nothing changes in the interface of mods.** `mod_host` has a function to insert a component by its name and JSON.
 - **Runtimes from before refuse the list**, as they do not know the field. It is written only for projects that have
   scenes, so others still run there. This is as it was for configs.
 - **All scenes, not only `main`**, so that [loading others](#more-than-one-scene) changes nothing here.

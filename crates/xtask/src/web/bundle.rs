@@ -47,7 +47,7 @@ pub fn run(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     // One at a time: built together, each would get the features the others turn on.
     for (package, name) in [
         ("runeengine_rpak_web", "rpak"),
-        ("wasvy_jco_compiler", "compiler"),
+        ("runeengine_mod_compiler", "compiler"),
         ("runeengine_runtime_web", "runtime"),
     ] {
         cargo([

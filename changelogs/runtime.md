@@ -9,7 +9,8 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 - `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`). `Rune::with_dir_reader` reads
   assets and mods from elsewhere than the file system, and `Rune::app` gives the app before it runs.
-- `runeengine_mod_host`, a crate that runs mods, natively and in browsers, in place of `wasvy_wasm`.
+- `runeengine_mod_host`, a crate that loads and runs mods, natively and in browsers. The runtime does not depend on
+  wasvy any more.
 - Mods get the config that the project gives them, also in `setup`. In the library, it is `ModSource::config`.
 - Mods can give components assets by path: `{ "image": { "Path": "player.png" } }` is a `Sprite` with
   that image.
@@ -28,6 +29,8 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 - Breaking: mods have no network any more, as they never had files. They could connect to anything.
 - Mods go through queries with thousands of results a little faster: a system that changes 5000 `Transform`s
   takes about a tenth less time.
+- Breaking: the feature `dev` no longer serves Bevy's remote protocol, which was for the CLI of wasvy.
+- Mods can ask for components of Bevy that no entity has had yet. This was an error.
 - Breaking: `ModSource` has a new field, `config`, and `RunOptions` one, `scenes`.
 
 ### Fixed

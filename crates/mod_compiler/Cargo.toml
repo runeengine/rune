@@ -1,5 +1,5 @@
 [package]
-name = "wasvy_jco_compiler"
+name = "runeengine_mod_compiler"
 description = "Compiles mods for mod_host to run, in a browser, with jco"
 version = "0.0.0"
 edition.workspace = true

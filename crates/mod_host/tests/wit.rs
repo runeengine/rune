@@ -23,7 +23,7 @@ fn its_version_is_the_same_everywhere() {
     let version = wit.split_once("package rmod:api@").unwrap().1;
     let version = version.split_once(';').unwrap().0;
     let written = format!("const API: &str = \"{version}\";");
-    for file in ["mod_host/src/native.rs", "wasvy_jco_compiler/src/lib.rs"] {
+    for file in ["mod_host/src/native.rs", "mod_compiler/src/lib.rs"] {
         assert!(read(file).contains(&written), "{file}");
     }
 }
