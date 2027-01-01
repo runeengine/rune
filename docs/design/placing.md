@@ -216,7 +216,7 @@ entity. What is known so far:
   which cannot be in JSON. By `Name` it can find one with a query.
 - With a scene that is there ten times, a name is in the project ten times too. It has to be looked for in the same
   scene first.
-- wasvy has no events for mods. A component that one mod spawns and the other asks for may do in their place.
+- wasvy has no events for mods. [What is to replace its interface](mod-api.md#connecting) has them.
 
 ## What was tried
 

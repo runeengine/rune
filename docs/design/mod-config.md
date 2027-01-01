@@ -630,7 +630,8 @@ entities they work on. It then misses changes made while running, unless it look
 
 - **A function of the host**, `config.get()`: nicer to call, but `mod_host` links all mods with one linker
   and does not tell a function which mod calls it. It would take a change there. A mod that imports
-  it also fails to load in a runtime without it. Worth another look, as `mod_host` is Rune's own.
+  it also fails to load in a runtime without it. `mod_host` is Rune's own, so [the interface
+  that is to replace wasvy's](mod-api.md#config) has it.
 - **Environment variables or files**, through WASI: `mod_host` makes the WASI context, with neither,
   and takes no other.
 - **An argument of `setup`**: its signature is wasvy's, and what it keeps is gone by the next run.
@@ -727,8 +728,8 @@ from = "button.pressed"
 to = "door.open"
 ```
 
-wasvy has no events for mods, so how they travel is open, and so is which button and which door,
-once there are several.
+wasvy has no events for mods. [What is to replace its interface](mod-api.md#events) has them. Which button
+and which door, once there are several, is open.
 
 ## Steps
 
@@ -754,7 +755,8 @@ Each is of use without the next.
 ## Open questions
 
 - **Configs that mods cannot change**: a mod should only read its config, and no other's. Whether
-  that can be had without a change to wasvy has not been looked into.
+  that can be had without a change to wasvy has not been looked into. With [the interface
+  that is to replace wasvy's](mod-api.md#config), it can.
 - **Several files for one mod**, should one get too long. `config/<alias>/` is free for that.
 - **Equal values from two writers**: whether refusing them gets in the way in practice.
 - **Settings for the player**, such as volume, changed while playing and kept between runs. They
