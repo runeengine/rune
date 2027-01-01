@@ -508,7 +508,7 @@ The first runtime released is 0.0.2. In the mode `release`, the workflow never s
 (`publish-index --new`): if checking out `dist-index` ever failed silently, `--new` would publish
 an index without every earlier version. The first index is made once, by the mode `bootstrap`,
 which fails when `runtime/index.json` already exists on `dist-index`, and is otherwise the same
-workflow. The branch was `gh-pages` until the index moved off GitHub Pages.
+workflow.
 
 0.0.1 has no tag, release or runtime: only `bevy_rune` and `runeengine` were published on
 crates.io in that version, by hand, so that trusted publishing could be set up for them (see
@@ -612,9 +612,9 @@ The workflows rely on settings made by hand, once:
   [`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches) allows: creating blocked, with an empty
   bypass list. Matching names by regular expression takes GitHub Enterprise, so the allowed
   ones are listed as exclusions: `<type>/*` for each type, `revert/*`, `revert-*/**/*`,
-  `dependabot/**/*`, `main`, `release/*`, `dist-index`, and `gh-pages`, where the index was. A
-  new type, or a tool that makes branches, has to be added there. The rest of a name is
-  checked by the `pre-push` hook alone.
+  `dependabot/**/*`, `main`, `release/*`, and `dist-index`. A new type, or a tool
+  that makes branches, has to be added there. The rest of a name is checked by the `pre-push` hook
+  alone.
 - **Pull requests** created by collaborators only (Settings, General, Features): people with
   write access. To be opened to everyone once outside contributions are wanted.
 - **Merging** by squash only: a pull request becomes one commit on its branch, which a fix can
@@ -718,6 +718,10 @@ of Cloudflare for it, and has no step that can fail after the push.
 - **The daily limit**: without a paid plan, an account's Workers answer 100,000 requests a day, cached
   ones included, and the registry's count too. Looking for newer releases takes two, once a day at
   most, so that is some 50,000 people a day.
+- **Its logs** say what GitHub answered when it did not give the index, such as `GitHub answered 429`.
+- **Not a copy in the Worker** (static assets): it would answer without GitHub, and replace both files at
+  once, but each release and yank would have to deploy it, with a Cloudflare token in CI and one more
+  step that can fail between the branch and what is served.
 - **Going around the Worker**, in an emergency: remove its routes, and add a Redirect Rule from
   `http*://dist.runeengine.org/runtime/index.json*` to
   `https://raw.githubusercontent.com/runeengine/rune/dist-index/runtime/index.json${2}`.
