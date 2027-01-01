@@ -73,6 +73,32 @@ version = { from = "Cargo.toml" }
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
 `[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.
 
+## What it needs to run
+
+A mod that draws is of no use where nothing is drawn, as with `rune run --minimal`, which has no window. Say in `rmod.toml`
+what your mod cannot do without:
+
+```toml
+[runtime.rune]
+requires = ["render2d", "input"]
+```
+
+| Name | For |
+|---|---|
+| `render2d` | Sprites, `Text2d` and the 2D camera |
+| `render3d` | Meshes, lights and the 3D camera |
+| `render` | What both share. It comes with either |
+| `ui` | Bevy's UI. `render2d` comes with it |
+| `window` | A window |
+| `input` | Keyboard, mouse, touch and gamepads |
+| `audio` | Sound |
+
+If any of it is missing, `rune run` says which mod requires what, and starts nothing. Without the list, the mod runs all
+the same, and mostly nobody is told why nothing is seen. Leave out what only the mods that yours uses need: they say so
+themselves.
+
+`rune scribe publish` warns if your mod names components of Bevy that belong to something it does not require.
+
 ## Using other mods
 
 A mod that needs others names them in `rmod.toml`, with the versions that will do:
@@ -204,7 +230,7 @@ let sprite = serde_json::json!({ "image": { "Path": config.image } });
 commands.spawn(&[("bevy_sprite::sprite::Sprite".to_owned(), serde_json::to_vec(&sprite).unwrap())]);
 ```
 
-The runtime has to have been built with what draws it, as those of the toolchains are. Fonts cannot be used
+This needs `render2d` in [`requires`](#what-it-needs-to-run). Fonts cannot be used
 like this yet.
 
 ## Components to place
@@ -283,6 +309,34 @@ fn main() {
     println!("{schemas:#}");
 }
 ```
+
+## Scenes
+
+A mod can show [scenes of the project](placing.md#scenes-in-scenes) too, by the component `rune:scene`. An entity with it
+has what is in the scene as children:
+
+```rust
+const SCENE: &str = "rune:scene";
+
+let level = serde_json::json!({ "name": "level_1" });
+commands.spawn(&[(SCENE.to_owned(), serde_json::to_vec(&level).unwrap())]);
+```
+
+To go to the next level, write another name to the component. What the last scene placed goes, and the next one's comes
+in the same frame. Here `levels` is a query for `QueryFor::Mut(SCENE.to_owned())`:
+
+```rust
+if let Some(found) = levels.iter() {
+    let level = serde_json::json!({ "name": "level_2" });
+    found.component(0).set(&serde_json::to_vec(&level).unwrap());
+}
+```
+
+- The project can place that entity itself, with `scene = "level_1"`. Your mod finds it in the same way.
+- Writing the same name again changes nothing. To start a level over, despawn the entity and spawn a new one.
+- Despawning it, or removing the component, takes what the scene placed away.
+- A scene that the project does not have is an error in the log, and nothing is placed. Take the names in
+  [your config](#taking-a-config) rather than in your code, so that the project can call its scenes as it likes.
 
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
 with a config, an image and a component that the project places.

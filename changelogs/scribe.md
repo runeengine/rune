@@ -38,6 +38,7 @@
 - `output`, with the feature `cli`: what commands print with `--format json` and `--format toon`, and `Failure`, an error
   with a `code`. The commands `search` and `store list` have that option.
 - `new_mod` and `init_mod` write an `rmod.toml` that names its JSON Schema, for text editors.
+- `new_mod` and `init_mod` write an `rmod.toml` with an empty `requires`, and say what it is for.
 
 ### Changed
 

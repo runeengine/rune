@@ -26,6 +26,9 @@ by what you remember.
    my_mod = { path = "mods/my_mod" }
    ```
 
+   If the mod draws, plays sound or reads keys, name that in `requires` of its `rmod.toml`, as
+   [the book says](https://github.com/runeengine/rune/blob/main/book/src/writing-a-mod.md#what-it-needs-to-run).
+
 4. **Write it** in `src/lib.rs`. Each system is in three places: a function of `Guest`, `System::new("name")` in `setup` with
    what it asks for in the same order as its parameters, and an `export` in `wit/world.wit`. What a system uses there, such as
    `query`, also goes in the `use` of that file, and is then there in Rust, as `Query`.

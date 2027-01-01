@@ -109,7 +109,8 @@ fn all_problems_are_found_and_run_says_the_same() {
     setup.write("game/config/ui.toml", "speed = \"fast\"\nsped = 1\n");
     setup.write(
         "game/scenes/main.toml",
-        "[[entity]]\nmods.nope.x = {}\n\n[[entity]]\nrune.nope = {}\n",
+        "[[entity]]\nmods.nope.x = {}\n\n[[entity]]\nrune.nope = {}\n\n\
+         [[entity]]\nscene = \"gone\"\n",
     );
 
     let (checked, code) = setup.json(&["check"]);
@@ -122,12 +123,13 @@ fn all_problems_are_found_and_run_says_the_same() {
             "invalid-config",
             "invalid-scene",
             "invalid-scene",
+            "invalid-scene",
         ],
         "{checked:#}"
     );
     let problems = checked["problems"].as_array().unwrap();
     assert_eq!(problems[1]["file"], "config/ui.toml");
-    assert_eq!(problems[4]["file"], "scenes/main.toml");
+    assert_eq!(problems[5]["file"], "scenes/main.toml");
 
     let ran = setup.rune(&["run"]);
     assert_eq!(ran.status.code(), Some(1));

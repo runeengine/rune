@@ -62,7 +62,7 @@ fn write(dir: &Path, name: &str, contents: &[u8]) -> Result<(), String> {
 }
 
 /// The JSON Schema of the scenes of a project with `mods`. It says what [reading them](crate::scenes::read) checks, but
-/// not that names are there once and assets at all.
+/// not that names are there once, and scenes and assets at all.
 fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, String> {
     let in_entity = ["properties", "entity", "items", "properties"];
     // A table that has only `properties`.
@@ -120,6 +120,10 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
     entity.insert(
         "name".to_owned(),
         json!({ "type": "string", "description": "No two entities in a scene can have the same" }),
+    );
+    entity.insert(
+        "scene".to_owned(),
+        json!({ "type": "string", "description": "All that is in `scenes/<name>.toml`, placed by this entity" }),
     );
     for (key, components, description) in [
         ("mods", of_mods, "Components of the mods in `rune.toml`"),
