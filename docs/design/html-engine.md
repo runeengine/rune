@@ -47,8 +47,8 @@ this.
 ### Updates
 
 Pages of strangers run in this engine, so its security updates have to reach users within days. CEF
-had a new stable build about every week in late 2026. So most updates are made and signed without
-waiting for a person.
+had a new stable build about every week in late 2026. So updates are made and signed without waiting
+for a person.
 
 **Only the engine changes.** CEF is built to be replaced by a newer one: a program says which
 version of its API it was built for, and CEF 158 still takes those from 133 on. Neither `rune`,
@@ -68,14 +68,14 @@ A scheduled workflow does the rest, every few hours:
 use the new engine from the next start on. Having agreed to the engine once, the user is not asked
 again for its updates.
 
-| The new build is | |
-|---|---|
-| Of the same series, such as 156.0.34 to 156.0.35 | Signed and published without approval, if the tests pass |
-| The first of another series, such as 156 to 158 | Tested in the same way, and then waits for a maintainer's approval |
-| One that fails the tests | Not published. An issue is opened |
+This holds for a new series of CEF too, such as 158 after 156. One comes about once a month, and the
+one before soon gets no more updates, so waiting for approval would leave users without them.
 
-A new series comes about once a month, and the one before soon gets no more updates. So an approval
-that waits is announced in an issue too.
+A build is not published, and an issue is opened, if:
+
+- a test fails on any system, or
+- it no longer takes the version of the API that a `rune-html` or launcher still in use was built
+  for. Those then need a release of their own first.
 
 **A key for the engine alone.** Runtimes are only signed after [a maintainer
 approves](releasing.md), and that stays so. The engine gets a key of its own, in an environment of
