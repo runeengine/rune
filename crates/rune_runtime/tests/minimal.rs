@@ -6,12 +6,12 @@
 //! Minimal mode runs until it is stopped, so the test watches the runtime's output for the
 //! mod's greeting and then kills it.
 
-use rune_toolchain::{Launch, LaunchMod, ModList};
+use rune_toolchain::{EXIT_FAILURE, Launch, LaunchMod, ModList};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the runtime may take to load the mod. Generous, for debug builds on slow CI.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -53,13 +53,82 @@ fn mods_find_what_a_scene_places() {
     let temp = tempfile::tempdir().unwrap();
     let scenes = temp.path().join("scenes.json");
     let json = r#"{ "main": [
-        { "rune": { "camera": {}, "sprite": { "image": "mark.png" } } },
+        { "rune": { "camera": {} } },
         { "components": { "rune:component/spinner/text": { "text": "Hello from a test" } } }
     ] }"#;
     std::fs::write(&scenes, json).unwrap();
     let project_dir = example("projects/hello_web");
     let greeting = "It shows: Hello from a test";
     runs(project_dir, spinner(), Some(scenes), greeting);
+}
+
+#[test]
+fn images_end_it_with_an_error() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = |name: &str, json: &str| {
+        let path = temp.path().join(name);
+        std::fs::write(&path, json).unwrap();
+        path
+    };
+    let scene = r#"{ "main": [{ "rune": { "sprite": { "image": "mark.png" } } }] }"#;
+    let of_scene = ModList {
+        scenes: Some(file("scenes.json", scene)),
+        mods: Vec::new(),
+    };
+    // Which is only known once the mod runs.
+    let of_mod = ModList {
+        scenes: None,
+        mods: vec![LaunchMod {
+            name: Some("spinner".into()),
+            config: Some(file("config.json", r#"{ "image": "mark.png" }"#)),
+            ..spinner()
+        }],
+    };
+    for list in [of_scene, of_mod] {
+        let output = exits(example("projects/hello_web"), &list);
+        assert_eq!(
+            output.status.code(),
+            Some(EXIT_FAILURE.into()),
+            "{output:?}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let expected = "error: the project shows an image, `mark.png`,";
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
+}
+
+/// What the runtime says of the project in `project_dir` with `list`, once it has ended by itself.
+fn exits(project_dir: PathBuf, list: &ModList) -> Output {
+    let temp = tempfile::tempdir().unwrap();
+    let mods = temp.path().join("mods.toml");
+    list.write(&mods).unwrap();
+    let mut child = start(project_dir, mods);
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > TIMEOUT {
+            let _ = child.kill();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.wait_with_output().unwrap()
+}
+
+/// Starts the runtime in minimal mode.
+fn start(project_dir: PathBuf, mods: PathBuf) -> Child {
+    let launch = Launch {
+        project_dir,
+        minimal: true,
+        debug: false,
+        args: Vec::new(),
+        mods: Some(mods),
+    };
+    Command::new(env!("CARGO_BIN_EXE_rune-rt"))
+        .args(launch.args(1))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
 }
 
 /// The mod of `hello_web`, without a config.
@@ -90,19 +159,7 @@ fn runs(project_dir: PathBuf, module: LaunchMod, scenes: Option<PathBuf>, greeti
         mods: vec![module],
     };
     list.write(&mods).unwrap();
-    let launch = Launch {
-        project_dir,
-        minimal: true,
-        debug: false,
-        args: Vec::new(),
-        mods: Some(mods),
-    };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rune-rt"))
-        .args(launch.args(1))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = start(project_dir, mods);
 
     // `Some(line)` for each line of stdout, then `None` once it closes, which happens when
     // the runtime exits.

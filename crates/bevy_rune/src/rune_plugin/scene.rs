@@ -113,6 +113,12 @@ impl Scenes {
     pub fn from_json(json: &str) -> Result<Self, String> {
         serde_json::from_str(json).map_err(|e| format!("invalid scenes: {e}"))
     }
+
+    /// The first image that an entity of the scene `main` shows, if there is one: the path of an asset.
+    pub fn image(&self) -> Option<&str> {
+        let mut entities = self.0.get(MAIN)?.iter();
+        entities.find_map(|entity| Some(entity.rune.sprite.as_ref()?.image.as_str()))
+    }
 }
 
 /// Spawns the entities of the scene `main`, if there is one.

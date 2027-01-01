@@ -1,6 +1,6 @@
 use bevy::app::{App, AppExit};
 use bevy::asset::io::ErasedAssetReader;
-use bevy_rune::{DirReader, ModSource, RunePlugin, Scenes};
+use bevy_rune::{DirReader, ModSource, RefusedImage, RunePlugin, Scenes};
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -58,8 +58,17 @@ impl Rune {
     /// the app starts if the project directory has no `rune.toml`, or if a mod's entry
     /// component is not there: a mod that fails to load once the app runs is only logged,
     /// and minimal mode has no log, so the app would run on without it.
+    ///
+    /// In minimal mode, images are an error, as it shows none: before the app starts if the scene `main` has one, or
+    /// once a mod gives one to a component, which ends the app.
     pub fn run(&self) -> Result<AppExit, RunError> {
-        Ok(self.app()?.run())
+        let mut app = self.app()?;
+        let refused = app.world().get_resource::<RefusedImage>().cloned();
+        let exit = app.run();
+        match refused.as_ref().and_then(RefusedImage::path) {
+            Some(image) => Err(RunError::ImageInMinimal(image.to_owned())),
+            None => Ok(exit),
+        }
     }
 
     /// The app that [`run`](Self::run) runs, to add to it first. In a browser, that has to be a
@@ -69,6 +78,11 @@ impl Rune {
             Some(_) => self.run_options.project_dir.clone(),
             None => self.find_project()?,
         };
+        if let Some(image) = self.run_options.scenes.image()
+            && self.run_options.minimal
+        {
+            return Err(RunError::ImageInMinimal(image.to_owned()));
+        }
         let mut plugin = RunePlugin::builder();
         plugin
             .minimal(self.run_options.minimal)
@@ -151,6 +165,8 @@ pub enum RunError {
         /// Path of the entry, in the mod directory.
         entry: PathBuf,
     },
+    /// The scene `main` or a mod shows this image, an asset, in minimal mode.
+    ImageInMinimal(String),
 }
 
 impl fmt::Display for RunError {
@@ -165,6 +181,11 @@ impl fmt::Display for RunError {
                 f,
                 "cannot load mod `{name}`: its entry {} is not a file",
                 entry.display()
+            ),
+            Self::ImageInMinimal(image) => write!(
+                f,
+                "the project shows an image, `{}`, which cannot be done in minimal mode: run it without `--minimal`",
+                image.escape_debug()
             ),
         }
     }

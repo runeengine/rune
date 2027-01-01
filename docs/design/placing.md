@@ -129,7 +129,7 @@ So Rune has a few of its own, with schemas as those of mods, which the runtime m
 | | Values | Becomes |
 |---|---|---|
 | `rune.transform` | `position` of two or three numbers, `rotation` in degrees, `scale` as one number, or as two or three | `Transform` |
-| `rune.sprite` | `image`, an asset | `Sprite` |
+| `rune.sprite` | `image`, an asset. With `--minimal`, it is an error | `Sprite` |
 | `rune.camera` | None | `Camera2d` |
 
 - **Mods see Bevy's**, as before. Only the project writes Rune's.

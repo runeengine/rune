@@ -3,12 +3,19 @@
 #[cfg(not(target_arch = "wasm32"))]
 use wasvy::runtime as wasvy_runtime;
 
+use bevy::app::AppExit;
 use bevy::asset::{
-    AssetServer, EphemeralHandleBehavior, HandleDeserializeProcessor, HandleSerializeProcessor,
+    AssetPath, AssetServer, EphemeralHandleBehavior, HandleDeserializeProcessor,
+    HandleSerializeProcessor, LoadFromPath, UntypedHandle,
 };
+use bevy::ecs::message::MessageWriter;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::Res;
 use bevy::reflect::serde::{TypedReflectDeserializer, TypedReflectSerializer};
 use bevy::reflect::{PartialReflect, TypeRegistration, TypeRegistry};
 use serde::de::DeserializeSeed;
+use std::any::TypeId;
+use std::sync::{Arc, OnceLock};
 use wasvy_runtime::serialize::{JsonCodec, WasvyCodec};
 
 /// wasvy's [`JsonCodec`], but for the handles of assets. Those are `{ "Path": "player.png" }`, a path
@@ -16,7 +23,60 @@ use wasvy_runtime::serialize::{JsonCodec, WasvyCodec};
 /// `Sprite` with the image that its config names.
 ///
 /// Only of types of assets that are registered for reflection, such as `Image`.
-pub(crate) struct AssetCodec(pub AssetServer);
+pub(crate) struct AssetCodec {
+    pub server: AssetServer,
+    /// Where to say which image was asked for, if none can be shown.
+    pub refused_image: Option<RefusedImage>,
+}
+
+/// The path of the first image that a mod asked for, in minimal mode, which shows none. The app then exits with an
+/// error. Kept from before the app runs, a clone says why.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct RefusedImage(Arc<OnceLock<String>>);
+
+impl RefusedImage {
+    pub fn path(&self) -> Option<&str> {
+        self.0.get().map(String::as_str)
+    }
+}
+
+/// Ends an app in which an image was refused.
+pub(crate) fn exit_if_refused(refused: Res<RefusedImage>, mut exit: MessageWriter<AppExit>) {
+    if refused.path().is_some() {
+        exit.write(AppExit::error());
+    }
+}
+
+/// Starts loading assets, but for images if those are refused: Bevy would panic, as it does not know them then. An
+/// error would end the app too, but without saying why, so the mod gets no image for the rest of the frame.
+struct Loader<'a>(&'a AssetCodec);
+
+impl LoadFromPath for Loader<'_> {
+    fn load_from_path_erased(
+        &mut self,
+        type_id: TypeId,
+        path: AssetPath<'static>,
+    ) -> UntypedHandle {
+        match &self.0.refused_image {
+            Some(refused) if is_image(type_id) => {
+                let _ = refused.0.set(path.to_string());
+                UntypedHandle::default_for_type(type_id)
+            }
+            _ => (&self.0.server).load_from_path_erased(type_id, path),
+        }
+    }
+}
+
+#[cfg(feature = "render")]
+fn is_image(type_id: TypeId) -> bool {
+    type_id == TypeId::of::<bevy::image::Image>()
+}
+
+/// Without it, there is no component of Bevy that has one.
+#[cfg(not(feature = "render"))]
+fn is_image(_: TypeId) -> bool {
+    false
+}
 
 impl WasvyCodec for AssetCodec {
     /// Fails for a handle of what was not loaded from a file, since a mod that sets the component
@@ -39,9 +99,9 @@ impl WasvyCodec for AssetCodec {
         registration: &TypeRegistration,
         registry: &TypeRegistry,
     ) -> anyhow::Result<Box<dyn PartialReflect>> {
-        let mut server = &self.0;
+        let mut loader = Loader(self);
         let mut handles = HandleDeserializeProcessor {
-            load_from_path: &mut server,
+            load_from_path: &mut loader,
         };
         let deserializer =
             TypedReflectDeserializer::with_processor(registration, registry, &mut handles);
@@ -66,8 +126,12 @@ impl WasvyCodec for AssetCodec {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    #[cfg(all(feature = "image_formats", feature = "render"))]
+    use super::AssetCodec;
     use crate::RunePlugin;
     use bevy::app::App;
+    #[cfg(all(feature = "image_formats", feature = "render"))]
+    use bevy::asset::AssetServer;
     use bevy::asset::{Asset, AssetApp, Assets, Handle};
     use bevy::ecs::component::Component;
     use bevy::ecs::reflect::{AppTypeRegistry, ReflectComponent};
@@ -191,6 +255,12 @@ mod tests {
             .asset_dir(std::path::absolute(assets).unwrap())
             .build();
         app.add_plugins((plugin, ImagePlugin::default()));
+        // As in a window, where images are not refused.
+        let server = app.world().resource::<AssetServer>().clone();
+        app.insert_resource(CodecResource::new(AssetCodec {
+            server,
+            refused_image: None,
+        }));
         // What renders does this, once it knows the GPU.
         app.register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE));
         app.finish();

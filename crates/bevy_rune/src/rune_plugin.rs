@@ -5,11 +5,12 @@ mod reader;
 mod scene;
 
 pub use builder::RunePluginBuilder;
+pub use codec::RefusedImage;
 pub use mods::{ModConfig, ModSource};
 pub use reader::DirReader;
 pub use scene::Scenes;
 
-use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
+use bevy::app::{App, Last, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::resource::Resource;
@@ -101,10 +102,6 @@ impl Plugin for RunePlugin {
                     bevy::MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(MINIMAL_FRAME_TIME)),
                     asset_plugin(self.asset_dir.as_deref()),
                 ));
-                // Nothing is drawn, but a `Sprite` still names its image, which Bevy otherwise panics at.
-                #[cfg(feature = "render")]
-                app.init_asset::<bevy::image::Image>()
-                    .register_asset_reflect::<bevy::image::Image>();
             }
             RunMode::Normal => {
                 let plugins = bevy::DefaultPlugins
@@ -123,7 +120,15 @@ impl Plugin for RunePlugin {
         }
 
         app.insert_resource(ProjectArgs(self.args.clone()));
-        let codec = codec::AssetCodec(app.world().resource::<AssetServer>().clone());
+        let refused_image = matches!(self.run_mode, RunMode::Minimal).then(RefusedImage::default);
+        if let Some(refused_image) = &refused_image {
+            app.insert_resource(refused_image.clone())
+                .add_systems(Last, codec::exit_if_refused);
+        }
+        let codec = codec::AssetCodec {
+            server: app.world().resource::<AssetServer>().clone(),
+            refused_image,
+        };
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(wasvy::prelude::ModLoaderPlugin::default().with_codec(codec));
         // There is no wasmtime to run mods: the app adds the plugin that loads them.

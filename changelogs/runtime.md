@@ -23,7 +23,8 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ### Fixed
 
-- A mod that shows an image no longer ends a project that runs with `--minimal`.
+- With `--minimal`, a project that shows an image ends with an error that says so, and no longer with a panic. In the
+  library, it is `RunError::ImageInMinimal`.
 - Mods can use Bevy's components, such as `Transform`, and text without a font of its own is drawn.
 - Warnings and errors, such as those of mods, are shown when a project runs in a window. `RUST_LOG`
   shows more.
