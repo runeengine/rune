@@ -70,6 +70,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - A project can place entities in `scenes/main.toml`, with components of its mods and Rune's own `rune.transform`,
   `rune.sprite` and `rune.camera`. `rune run` and `rune pack` check them by their schemas, and rpaks hold them.
   Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
+- A scene can have others in it, with `rune.scene = { name = "camp" }`. `rune run` and `rune pack` refuse one that is in
+  itself or not there.
 - Text editors complete and check scenes by `.rune/scene.schema.json`, which `rune run` and `rune pack` write.
 - `rune scribe build`, `rune run` and `rune pack` write the schemas of a mod's components that an example
   `examples/component_schemas.rs` prints, as they do that of its config.

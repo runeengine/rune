@@ -688,7 +688,7 @@ fn scenes_are_checked_and_packed() {
         ),
         (
             "rune.trans = {}",
-            "Rune has `camera`, `sprite`, `transform`",
+            "Rune has `camera`, `scene`, `sprite`, `transform`",
         ),
         (
             "rune.sprite = {}",
@@ -699,6 +699,14 @@ fn scenes_are_checked_and_packed() {
             "there is no file `assets/b.png`",
         ),
         ("rune.camera.zoom = 2", "`rune.camera`: "),
+        (
+            "rune.scene = {}",
+            "`rune.scene`: \"name\" is a required property",
+        ),
+        (
+            "rune.scene.name = 'camp'",
+            "`rune.scene.name`: there is no scene `camp`, but `main`",
+        ),
         ("rnue.camera = {}", "there is no `rnue`"),
         ("mods = 1", "`mods` must be a table"),
     ] {
@@ -798,4 +806,36 @@ fn a_project_without_mods_has_scenes_too() {
     let output = project.pack(&["game"]);
     assert!(output.status.success(), "{output:?}");
     assert!(project.path("game/.rune/scene.schema.json").is_file());
+}
+
+#[test]
+fn a_scene_cannot_be_in_itself() {
+    let project = with_component();
+    let has = |names: &[&str]| {
+        let entities = names
+            .iter()
+            .map(|name| format!("[[entity]]\nrune.scene.name = '{name}'\n"));
+        entities.collect::<String>()
+    };
+    project.write("game/scenes/main.toml", &has(&["camp", "tent", "camp"]));
+    project.write("game/scenes/camp.toml", &has(&["tent", "tent"]));
+    project.write("game/scenes/tent.toml", "[[entity]]\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+
+    project.write("game/scenes/tent.toml", &has(&["tent"]));
+    let itself =
+        "scenes/tent.toml: entity 1: `rune.scene.name`: `tent` would be in itself: it has `tent`";
+    assert_fails(&project.pack(&["game"]), itself);
+    // Also in those that `main` does not have: a mod can show them.
+    project.write("game/scenes/main.toml", "");
+    project.write("game/scenes/tent.toml", &has(&["bed"]));
+    project.write("game/scenes/bed.toml", &has(&["camp"]));
+    let output = project.pack(&["game"]);
+    assert_fails(
+        &output,
+        "scenes/camp.toml: entity 2: `rune.scene.name`: `camp` would be in itself: it has `tent`, which has `bed`, \
+         which has `camp`",
+    );
+    assert_fails(&output, "scenes/bed.toml: entity 1: ");
 }

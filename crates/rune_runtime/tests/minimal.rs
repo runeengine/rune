@@ -53,7 +53,8 @@ fn mods_find_what_a_scene_places() {
     let temp = tempfile::tempdir().unwrap();
     let scenes = temp.path().join("scenes.json");
     let json = r#"{ "main": [
-        { "rune": { "camera": {} } },
+        { "rune": { "camera": {}, "scene": { "name": "inner" } } }
+    ], "inner": [
         { "components": { "rune:component/spinner/text": { "text": "Hello from a test" } } }
     ] }"#;
     std::fs::write(&scenes, json).unwrap();
@@ -70,7 +71,10 @@ fn images_end_it_with_an_error() {
         std::fs::write(&path, json).unwrap();
         path
     };
-    let scene = r#"{ "main": [{ "rune": { "sprite": { "image": "mark.png" } } }] }"#;
+    let scene = r#"{
+        "main": [{ "rune": { "scene": { "name": "inner" } } }],
+        "inner": [{ "rune": { "sprite": { "image": "mark.png" } } }]
+    }"#;
     let of_scene = ModList {
         scenes: Some(file("scenes.json", scene)),
         mods: Vec::new(),

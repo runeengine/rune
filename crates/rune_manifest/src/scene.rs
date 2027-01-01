@@ -6,8 +6,9 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// The components that Rune has, `rune.<name>` in a scene, by name, with JSON Schemas as those of mods.
-pub const COMPONENTS: [(&str, &str); 3] = [
+pub const COMPONENTS: [(&str, &str); 4] = [
     ("camera", include_str!("components/camera.json")),
+    ("scene", include_str!("components/scene.json")),
     ("sprite", include_str!("components/sprite.json")),
     ("transform", include_str!("components/transform.json")),
 ];
@@ -94,11 +95,13 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../examples/projects/hello_web"
         );
-        let toml = std::fs::read_to_string(format!("{dir}/scenes/main.toml")).unwrap();
-        let scene = Scene::parse(&toml).unwrap();
-        let mut used: Vec<_> = scene
-            .entities
+        let scenes = ["main", "corner"].map(|name| {
+            let toml = std::fs::read_to_string(format!("{dir}/scenes/{name}.toml")).unwrap();
+            Scene::parse(&toml).unwrap()
+        });
+        let mut used: Vec<_> = scenes
             .iter()
+            .flat_map(|scene| &scene.entities)
             .filter_map(|entity| entity.runtimes.get(RUNTIME_NAME))
             .flat_map(BTreeMap::keys)
             .collect();

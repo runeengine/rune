@@ -277,6 +277,34 @@ fn main() {
 }
 ```
 
+## Scenes
+
+A mod can show [scenes of the project](placing.md#scenes-in-scenes) too, by the component `rune:scene`. An entity with it
+has what is in the scene as children:
+
+```rust
+const SCENE: &str = "rune:scene";
+
+let level = serde_json::json!({ "name": "level_1" });
+commands.spawn(&[(SCENE.to_owned(), serde_json::to_vec(&level).unwrap())]);
+```
+
+To go to the next level, write another name to the component. What the last scene placed goes, and the next one's comes
+in the same frame. Here `levels` is a query for `QueryFor::Mut(SCENE.to_owned())`:
+
+```rust
+if let Some(found) = levels.iter() {
+    let level = serde_json::json!({ "name": "level_2" });
+    found.component(0).set(&serde_json::to_vec(&level).unwrap());
+}
+```
+
+- The project can place that entity itself, with `rune.scene`. Your mod finds it in the same way.
+- Writing the same name again changes nothing. To start a level over, despawn the entity and spawn a new one.
+- Despawning it, or removing the component, takes what the scene placed away.
+- A scene that the project does not have is an error in the log, and nothing is placed. Take the names in
+  [your config](#taking-a-config) rather than in your code, so that the project can call its scenes as it likes.
+
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
 with a config, an image and a component that the project places.
 

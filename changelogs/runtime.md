@@ -16,6 +16,8 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
   that image.
 - The entities that a project places in its scene `main` are there before any mod is loaded, with the components of
   mods as JSON under `rune:component/<the mod's own name>/<component>`. In the library, it is `Scenes`.
+- An entity with the component `rune:scene` has what is in the scene that it names, as children. Mods can spawn, find and
+  change it, such as to go to the next level.
 
 ### Changed
 
