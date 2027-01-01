@@ -64,5 +64,5 @@ reader, whether the project and its mods are there is not checked first.
 
 ## Features
 
-`dev` (off by default), `render` and `image_formats` forward to the features of the same name in
-`bevy_rune`.
+`render`, `render2d`, `render3d`, `window`, `input`, `audio`, `ui` and `web`, all on by default, and `dev`, which is
+off, forward to the features of the same name in `bevy_rune`.

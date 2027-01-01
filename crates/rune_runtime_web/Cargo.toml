@@ -19,7 +19,7 @@ crate-type = ["cdylib"]
 [target.'cfg(target_family = "wasm")'.dependencies]
 bevy.workspace = true
 js-sys.workspace = true
-rune = { workspace = true, features = ["image_formats", "render"] }
+rune.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 wasvy_runtime.workspace = true

@@ -72,6 +72,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
 - A scene can have others in it, with `rune.scene = { name = "camp" }`. `rune run` and `rune pack` refuse one that is in
   itself or not there.
+- A mod can say what it requires of the runtime, with `requires = ["render2d"]` in `[runtime.rune]` of `rmod.toml`.
+  `rune run` does not start a project if the runtime, or `--minimal`, lacks any of it, and says which mods require
+  what. `rune scribe publish` refuses names that Rune does not know, and other keys in the table, and warns
+  of what the mod looks like it requires but does not say. `rune rpak inspect` shows what an rpak needs in all.
 - Text editors complete and check scenes by `.rune/scene.schema.json`, which `rune run` and `rune pack` write.
 - `rune scribe build`, `rune run` and `rune pack` write the schemas of a mod's components that an example
   `examples/component_schemas.rs` prints, as they do that of its config.

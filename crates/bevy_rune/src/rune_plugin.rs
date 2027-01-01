@@ -33,7 +33,7 @@ pub struct RunePlugin {
     debug: bool,
     asset_dir: Option<PathBuf>,
     dir_reader: Option<Arc<DirReader>>,
-    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    #[cfg(all(target_arch = "wasm32", feature = "window"))]
     canvas: Option<String>,
     mods: Vec<ModSource>,
     scenes: Scenes,
@@ -57,7 +57,7 @@ impl RunePlugin {
     }
 
     /// The window is the canvas, and as large as what that is in.
-    #[cfg(all(target_arch = "wasm32", feature = "render"))]
+    #[cfg(all(target_arch = "wasm32", feature = "window"))]
     fn window_plugin(&self) -> bevy::window::WindowPlugin {
         bevy::window::WindowPlugin {
             primary_window: Some(bevy::window::Window {
@@ -113,9 +113,24 @@ impl Plugin for RunePlugin {
                         filter: format!("{DEFAULT_FILTER}wasvy_runtime::plugin=error"),
                         ..Default::default()
                     });
-                #[cfg(all(target_arch = "wasm32", feature = "render"))]
+                #[cfg(all(target_arch = "wasm32", feature = "window"))]
                 let plugins = plugins.set(self.window_plugin());
+                // The types of windows come with `render`, but nothing opens one then.
+                #[cfg(all(feature = "render", not(feature = "window")))]
+                let plugins = plugins.set(bevy::window::WindowPlugin {
+                    primary_window: None,
+                    exit_condition: bevy::window::ExitCondition::DontExit,
+                    ..Default::default()
+                });
                 app.add_plugins(plugins);
+                // Bevy does not, as it is generic, and mods find components only if they are registered.
+                #[cfg(feature = "audio")]
+                app.register_type::<bevy::audio::AudioPlayer>();
+                // Without a window, whose events run the schedule, a loop does.
+                #[cfg(not(feature = "window"))]
+                if !app.is_plugin_added::<ScheduleRunnerPlugin>() {
+                    app.add_plugins(ScheduleRunnerPlugin::run_loop(MINIMAL_FRAME_TIME));
+                }
             }
         }
 

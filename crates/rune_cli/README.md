@@ -24,7 +24,8 @@ and the binary is `rune`.
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
   passed on to the runtime as given; mods cannot read them yet. With `--minimal` there is no window, and a project that
-  shows an image ends with an error.
+  shows an image ends with an error. If the runtime, or `--minimal`, lacks what a mod
+  [requires](https://github.com/runeengine/rune/blob/main/docs/design/mod-requires.md), it is not started.
   - First it downloads the mods missing from the store, as `rune scribe install` does
     (locked ones from the registry `rune.lock` names, new ones from `RUNE_REGISTRY`), and
     updates `rune.lock`; nothing is fetched when the store has them all, nor with
@@ -79,7 +80,8 @@ and the binary is `rune`.
 - `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
   files themselves are never touched, and running one again unpacks it again.
   - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the runtimes
-    and versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
+    and versions it works with, its size, hash, mods, assets and what its mods
+    [require of the runtime](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#runtimes), and with `--files`, every file. It is
     neither unpacked nor run. The sources of its mods are what its `rune.lock` says: nothing
     proves them.
   - `list`: name, version, start of the hash and size of each.

@@ -48,6 +48,7 @@ entry = "enemies.wasm"
 rune = "0.3"
 
 [runtime.rune]                                # optional
+requires = ["render2d"]
 
 [config]                                      # optional
 schema = "config.schema.json"
@@ -212,7 +213,29 @@ The name of a runtime is one or more ASCII letters, digits, `_` and `-`.
 - It must not change what the rest of the manifest means.
 - It does not say that the runtime works. Only `[compat]` does.
 
-For Rune, the name is `rune`, and there are no settings yet.
+For Rune, the name is `rune`, and there is one setting, `requires`: a list of what the mod cannot do without.
+
+```toml
+[runtime.rune]
+requires = ["render2d", "input"]
+```
+
+| Name | With it comes | |
+|---|---|---|
+| `render` | | What drawing in 2D and 3D share. It does not say that there is a window |
+| `render2d` | `render` | Sprites, `Text2d` and the 2D camera |
+| `render3d` | `render` | Meshes, lights and the 3D camera |
+| `window` | | A window |
+| `input` | | Keyboard, mouse, touch and gamepads |
+| `audio` | | Sound |
+| `ui` | `render2d` | Bevy's UI |
+
+- It must have only these names. What comes with one may be written too.
+- It should have only what the mod itself requires, not what those it depends on do.
+- `rune run` must not start a project if one of its mods has another name there, or requires what is not there the way
+  it is run.
+- Whatever publishes a mod must refuse other names, and anything in `[runtime.rune]` but `requires`, as published
+  versions are never replaced. What runs a mod may ignore other settings.
 
 ## Config schemas
 

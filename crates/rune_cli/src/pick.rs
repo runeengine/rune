@@ -301,6 +301,7 @@ mod tests {
 
     fn toolchain(version: &str) -> Toolchain {
         Toolchain {
+            features: Vec::new(),
             version: version.parse().unwrap(),
             contracts: vec![1],
             dir: "toolchain".into(),

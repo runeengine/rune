@@ -73,7 +73,7 @@ enum Task {
         #[arg(long)]
         fragments: PathBuf,
         /// Directory holding the published index (<dir>/runtime/index.json and .sig), such as
-        /// a checkout of the gh-pages branch or a mirror
+        /// a checkout of the dist-index branch or a mirror
         #[arg(long, required_unless_present = "new")]
         current: Option<PathBuf>,
         /// Start a new index, for the first release

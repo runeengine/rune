@@ -28,17 +28,24 @@ It builds for `wasm32-unknown-unknown` too, with WebGL 2. Three things differ th
   the [web prototype](https://github.com/runeengine/rune/blob/main/docs/design/web.md).
 - There is no file system: `RunePluginBuilder::dir_reader` gives the readers of the assets
   directory and of each mod's. It works natively as well.
-- `RunePluginBuilder::canvas` says which canvas to draw in (with `render`).
+- `RunePluginBuilder::canvas` says which canvas to draw in (with `window`).
 
 ## Features
 
-None are on by default. Assets, logging (warnings and errors, unless `RUST_LOG` says otherwise) and
-what mods need to use Bevy's components are always on.
+All but `dev` are on by default. Assets, states, logging (warnings and errors, unless `RUST_LOG` says
+otherwise) and what mods need to use Bevy's components are always on.
 
 - `dev`: Bevy's debugging aids (`debug`, `track_location`, `bevy_dev_tools`).
-- `render`: a window and 2D rendering (window, winit with X11 and Wayland, render, core
-  pipeline, camera, sprites, text and a default font).
-- `image_formats`: PNG, BMP, GIF, JPEG and WebP.
+- `render`: what drawing in 2D and 3D share, and images (PNG, JPEG, WebP, BMP, GIF, KTX2 and HDR).
+- `render2d`: sprites and text, with a default font. Turns on `render`.
+- `render3d`: meshes, lights and glTF. Turns on `render`.
+- `window`: a window, with X11 and Wayland on Linux. Without it, a loop runs the schedule.
+- `input`: gamepads, keyboard, mouse and touch.
+- `audio`: sound, from Ogg Vorbis, MP3, WAV and FLAC.
+- `ui`: Bevy's UI. Turns on `render2d`.
+- `web`: what browsers need, with WebGL 2. Elsewhere it does nothing.
+
+But for `web`, these are [what mods can require](https://github.com/runeengine/rune/blob/main/docs/design/mod-requires.md).
 
 Dynamic linking of Bevy, for faster rebuilds, is not a feature: turn it on per command for a
 package that depends on `bevy` directly, such as this one or `runeengine`:

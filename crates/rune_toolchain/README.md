@@ -23,6 +23,7 @@ version, and started as separate processes. The design is in
 version = "0.3.2"
 contracts = [1]                 # versions of the front to runtime contract it speaks
 executable = "rune-rt"          # relative to the toolchain directory
+features = ["render", "window"] # what mods can require of it
 ```
 
 - A directory whose name is not exactly a version, or without `toolchain.toml`, is not a
@@ -143,8 +144,8 @@ if let Some((version, archive)) = index.select(&"0.3".parse()?, TARGET) {
   index, unpacks it under a temporary name (only regular files and directories at relative
   paths), checks its `toolchain.toml` against the index and renames it into place. An
   installed version is not downloaded again.
-- Servers: `Server::Official` (`dist.runeengine.org`, which redirects to GitHub Pages for
-  the index and GitHub Releases for archives), or a mirror from `RUNE_DIST_SERVER`, over HTTP(S)
+- Servers: `Server::Official` (`dist.runeengine.org`, which serves the index and redirects
+  to GitHub Releases for archives), or a mirror from `RUNE_DIST_SERVER`, over HTTP(S)
   or from a `file://` directory.
 - `Dist::index_cached(&toolchains, max_age)` keeps the last index downloaded, with its
   signature and when and where it came from, in `<toolchains>/index/`, and downloads it again

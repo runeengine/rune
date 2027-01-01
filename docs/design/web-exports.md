@@ -323,7 +323,8 @@ differ. It has no dependencies that a Worker cannot have.
 
 1. Done: `rpak_site`, and `rune run` for a project directory.
 2. Done: `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
-3. A page in the book for authors: export to `assets`, write `rune.toml`, pack.
+3. Done: [a page in the book](../../book/src/games-of-other-engines.md) for authors: export to `assets`,
+   write `rune.toml`, pack.
 4. The app and the registry, with their own designs.
 
 Nothing should be published with `html = "1"` before [the rest is tried](#to-be-tried): until then the
