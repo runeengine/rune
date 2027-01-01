@@ -23,7 +23,8 @@ have schemas. What is missing:
 - **They do not know Rune.** It is new, and [changes without staying compatible](toolchains.md#until-the-runtime-is-100).
   What a model learned of it, if anything, is likely outdated, and it may write for Bevy what does not hold for mods.
 - **They have to read prose.** `rune toolchain list`, `rune rpak list` and the others print lines for people, whose wording
-  can change at any time. Every failure of the command itself exits with 1, and what to do about it is a sentence.
+  can change at any time. Every failure exits with 1, but for arguments that are wrong, with 2, and what to do about it is a
+  sentence.
 - **They cannot check without running.** Agents work in a loop: change, check, change again. `rune run` checks a project,
   but then opens a window and goes on until someone closes it. `rune pack` checks too, but writes an rpak.
 
@@ -38,6 +39,31 @@ same format.
   outdated soon.
 - **Changed with what it describes**: a pull request that makes a skill wrong corrects it, as with specifications.
 - **Tried, not only read**: a skill is good if an agent that has nothing else makes a mod that runs.
+
+## Where they come from
+
+Skills, and the `AGENTS.md` of a new project, are written in this repository, but are not part of `rune`: it downloads
+them, in the version that fits.
+
+- **Released with the runtime**: what a mod can do depends on the version of the runtime, more than on that of `rune`.
+  Each release `v<version>` has them as one more archive, `rune-agents-<version>.tar.gz`, the same for every platform.
+- **Downloaded from `dist.runeengine.org`**, as `runtime/<version>/rune-agents-<version>.tar.gz`. It
+  [redirects](releasing.md#the-domain) what is at such addresses to the release already, and mirrors work the same way.
+- **Signed, as runtimes are**: agents do what these files say, on the machine of whoever runs them. They get a `.minisig`
+  by the [same key](toolchains.md#signing), and `rune` writes nothing that it does not fit.
+- **Links in them name the version too**: the book on the web is that of `main`.
+- **Corrected by a release**: releases never change, so a mistake is corrected in the next patch release of the runtime.
+
+## `AGENTS.md` in new projects
+
+`rune new` and `rune init` write an `AGENTS.md`, which many agents read by themselves, and the skills with it.
+
+- **By default**, and not with `--no-agents`.
+- **For the runtime the project is for**: the version that `rune.toml` is written for, or else the newest release.
+- **Short**: what the project is made of, which commands there are for it, and where the skills are.
+- **Never in the way**: without a network, with `RUNE_OFFLINE`, or if the download fails, the project is made all the
+  same, and a note says what is missing and how to get it later.
+- **Files that are there are kept**, those of a template included.
 
 ## Output for programs
 
@@ -103,18 +129,20 @@ It is as useful in CI, and to people without an agent.
 
 ## Steps
 
-None needs another, but for the third, which builds on the second.
+The second needs the first, and the fourth the third. Otherwise, any can come first.
 
-1. **A skill** for making a mod. It changes no code, and likely helps most, so it comes first.
-2. **`--format json`** for commands that show something, and `Running: ...` on stderr.
-3. **Failures in that format** too, with types for errors.
-4. **`rune check`**, first for people, and with `--format` once that is there.
+1. **A skill** for making a mod. It changes no code, and likely helps most, so it comes first. Until the next step, it is
+   copied from this repository by hand.
+2. **Releasing and writing them**: the archive in releases, and `AGENTS.md` and the skills by `rune new`.
+3. **`--format json`** for commands that show something, and `Running: ...` on stderr.
+4. **Failures in that format** too, with types for errors.
+5. **`rune check`**, first for people, and with `--format` once that is there.
 
 ## Open questions
 
 - **Whether TOON is worth it**: whether agents read it as well as JSON, and how many tokens it saves on what `rune`
   prints, is to be measured first.
-- **Where skills are kept**: in this repository, they describe what is on `main`, while whoever uses them has a released
-  `rune`. If `rune` brings them and writes them into a project, they fit its version, but are only corrected by a release.
-- **Whether `rune new` adds something for agents**, such as an `AGENTS.md`, or only when asked to.
+- **Getting them later**: how a project gets new ones when it moves to another runtime, or gets them at all if it was made
+  without, and what happens to an `AGENTS.md` that was edited since.
+- **Agents that read other files**: where each looks for skills, and for `AGENTS.md` under a name of its own.
 - **Codes of errors**: whether exit codes should tell some failures apart too, for scripts that read no JSON.
