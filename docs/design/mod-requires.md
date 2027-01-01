@@ -176,7 +176,7 @@ are on by default. These are the features of Bevy 0.20.1 that each turns on:
 | `window` | `bevy_window`, `bevy_winit`, `x11`, `wayland` |
 | `input` | `bevy_gilrs`, `keyboard`, `mouse`, `touch`, `gestures` |
 | `audio` | `bevy_audio`, `vorbis`, `mp3`, `wav`, `flac` |
-| `ui` | Those of `render2d`, `bevy_ui`, `bevy_ui_render`, `bevy_ui_widgets`, `bevy_input_focus` |
+| `ui` | Those of `render2d`, `bevy_ui`, `bevy_ui_render`, `bevy_ui_widgets`, `bevy_input_focus`, `ui_picking` |
 | `web` | `web`, `webgl2` |
 
 Mods find `AudioPlayer` as `bevy_audio::audio::AudioPlayer<bevy_audio::audio_source::AudioSource>`. As it is generic,
@@ -205,6 +205,8 @@ Without `window`, but with the rest, nothing opens a window and a loop runs the 
   `bevy_winit` and gamepads, among others.
 - **`bevy_audio` alone plays no file**: each format is a feature of its own.
 - **`tonemapping_luts` does not build without `zstd_rust`** or `zstd_c`, which it leaves to choose.
+- **`bevy_ui_widgets` panics without `bevy_picking`**, once the app runs. It builds without, and does not turn it on.
+  `ui_picking` does.
 
 ## Steps
 

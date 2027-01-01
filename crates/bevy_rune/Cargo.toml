@@ -97,6 +97,8 @@ ui = [
     "bevy/bevy_ui_render",
     "bevy/bevy_ui_widgets",
     "bevy/bevy_input_focus",
+    # Without `bevy_picking`, which it brings, `bevy_ui_widgets` panics once the app runs.
+    "bevy/ui_picking",
 ]
 # For browsers. Elsewhere it does nothing.
 web = ["bevy/web", "bevy/webgl2"]
