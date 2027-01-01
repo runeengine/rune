@@ -9,7 +9,7 @@ project for someone, by editing its files and running commands.
 ## In short
 
 1. **Tell them**: a skill says how a mod and a project are made.
-2. **Answer them**: commands that show something can print it as JSON, and so can what fails.
+2. **Answer them**: commands that show something can print it as JSON or TOON, and so can what fails.
 3. **Let them check**: `rune check` finds what is wrong with a project without starting it.
 
 People come first. What people see by default stays made for them, and whatever is made for agents should be of use to
@@ -67,10 +67,10 @@ them, in the version that fits.
 
 ## Output for programs
 
-- **Only when asked for**, with `--format json`. Without it, commands print what they do now.
+- **Only when asked for**, with `--format json` or `--format toon`. Without it, commands print what they do now.
+- **JSON for programs, TOON for agents**: [TOON](https://github.com/toon-format/toon) says what JSON does in fewer tokens.
 - **An option with a value, not `--json`**: other formats can be added as values, without an option for each that excludes
-  the others. [TOON](https://github.com/toon-format/toon), which says what JSON does in fewer tokens, may become
-  `--format toon`.
+  the others.
 - **The same data in every format**: commands make one value, and the format is only how it is written. So a format is
   added in one place, for all commands at once.
 - **First for what only shows something**: `rune toolchain list`, `rune rpak list`, `rune rpak inspect`,
@@ -82,7 +82,8 @@ them, in the version that fits.
 
 ### Failures
 
-With `--format json`, a command that fails prints this on stdout instead, and exits with something other than 0:
+With `--format`, a command that fails prints this on stdout instead, in the format asked for, and exits with something other
+than 0. As JSON:
 
 ```json
 {
@@ -117,7 +118,7 @@ the mods, and checks configs, scenes and what mods require of the runtime.
   each tell all that is wrong in them already, but scenes are only read once the configs are right.
 - **The same code as `rune run`**: what passes one must not fail the other. It is that code with an end, not a second
   check beside it.
-- **Where it is wrong**: the file, and the place in it, as far as they are known. With `--format json`, as a list.
+- **Where it is wrong**: the file, and the place in it, as far as they are known. With `--format`, as a list.
 - **What it cannot find** is what only running shows, such as a mod that panics. An end for `rune run`, after some time or
   frames, would help there, and is not designed yet.
 
@@ -137,14 +138,12 @@ The second needs the first, and the fourth the third. Otherwise, any can come fi
 1. **A skill** for making a mod. It changes no code, and likely helps most, so it comes first. Until the next step, it is
    copied from this repository by hand.
 2. **Releasing and writing them**: the archive in releases, and `AGENTS.md` and the skills by `rune new`.
-3. **`--format json`** for commands that show something, and `Running: ...` on stderr.
+3. **`--format json`** and **`--format toon`** for commands that show something, and `Running: ...` on stderr.
 4. **Failures in that format** too, with types for errors.
 5. **`rune check`**, first for people, and with `--format` once that is there.
 
 ## Open questions
 
-- **Whether TOON is worth it**: whether agents read it as well as JSON, and how many tokens it saves on what `rune`
-  prints, is to be measured first.
 - **Getting them later**: how a project gets new ones when it moves to another runtime, or gets them at all if it was made
   without, and what happens to an `AGENTS.md` that was edited since.
 - **Agents that read other files**: where each looks for skills, and for `AGENTS.md` under a name of its own.
