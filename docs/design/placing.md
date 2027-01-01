@@ -1,7 +1,7 @@
 # Placing what mods define
 
-Status: draft design. Implemented are the first three of [the steps](#steps): a project places entities in one scene,
-`main`, with components of its mods and of Rune. It follows
+Status: draft design. Implemented are all of [the steps](#steps): a project places entities in scenes, with components
+of its mods and of Rune, and scenes in scenes. It follows
 [what a mod exposes](mod-config.md), which gives a mod one config for the whole project. This is about single
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
 the door", is [left for later](#connecting), but what is here has to carry it.
@@ -99,6 +99,7 @@ are](mod-config.md#toml-only). Each `[[entity]]` may have
 | Key | |
 |---|---|
 | `name` | Text. No two in a scene may be the same. It becomes Bevy's `Name`, which mods can read |
+| `scene` | The name of [another scene](#more-than-one-scene), which is in the entity |
 | `mods.<alias>.<component>` | The values of a component of a mod in `[mods]` of `rune.toml` |
 | `rune.<component>` | The values of [one that Rune has](#what-rune-has) |
 
@@ -132,7 +133,7 @@ So Rune has a few of its own, with schemas as those of mods, which the runtime m
 | `rune.sprite` | `image`, an asset. With `--minimal`, it is an error | `Sprite` |
 | `rune.camera` | None | `Camera2d` |
 
-- **Mods see Bevy's**, as before. Only the project writes Rune's.
+- **Mods see what they become**, as before. Only the project writes Rune's.
 - **Few, and only for what cannot be a mod.** Text is the next candidate. 3D needs meshes, which runtimes do not
   load yet.
 - **A project cannot write Bevy's components by their names.** That could be allowed later, but not taken back.
@@ -163,7 +164,8 @@ a project, made of those of its mods, with `mods.<alias>` for each. A scene name
   helps to correct one. It depends on the mods, so it cannot be at an address, as that of `rmod.toml` is.
 - **It holds the schemas themselves**, not paths to them, which are elsewhere on every machine. References in them are
   changed so that they lead to the same. Both Taplo and Tombi check by it.
-- **It says what `rune` checks**, but for what a schema cannot: that names are there once, and that assets are there.
+- **It says what `rune` checks**, but for what a schema cannot: that names are there once, and that scenes and assets
+  are there.
 
 A mod written in Rust can have its schemas made of its structs, [as for
 configs](mod-config.md#written-from-code): an example of the crate, `component_schemas`, prints a JSON object with all of
@@ -205,19 +207,34 @@ for a scene.
 
 ```toml
 [[entity]]
-rune.scene = { name = "camp" }
+scene = "camp"
 rune.transform = { position = [40, 0] }
 ```
 
 The runtime spawns what is in `scenes/camp.toml` as children of that entity. So they move with it, and go when it does.
-A mod goes to the next level in the same way, by spawning an entity with `rune:scene` and despawning the last one.
 Bevy's hierarchy does the rest, and mods get no new functions.
 
-- **A scene that contains itself**, through others too, is an error that is found before the start.
+`scene` is [in the format](../spec/rpak.md#scenes-in-scenes), not one of [what Rune has](#what-rune-has): it names a
+file that the format has, and any tool can check that it is there without knowing the runtime. What a place is stays up to
+each runtime.
+
+For mods it is the component `rune:scene`, with the scene as `name`. They spawn it, and find the one that the project
+placed.
+
+- **The entity has what its component says.** A mod goes to the next level by writing another name to it: what the last
+  scene placed is despawned, and what the next has is spawned, before that frame is drawn. Removing the component takes
+  all away. What else a mod made a child of the entity stays.
+- **The same name again changes nothing**, as writing a component also counts as a change where nothing is new. To start a
+  level over, a mod spawns a new entity.
+- **It is a type of the runtime**, registered under that name. So mods read and write it as they do Bevy's components,
+  and the runtime sees changes as it does of any other.
+- **A scene that contains itself**, through others too, is an error that is found before the start, as is one that is not
+  there. All scenes are checked, not only those in `main`, since a mod can show any.
+- **Names that mods write are not checked before**: one that is not there is an error in the log, and the entity has nothing.
 - **Changing what is in a camp for one of the ten** is not possible at first. It would take the names of the entities
   in it.
 - **A mod names a scene in its code, or takes the name in its config.** A keyword such as `x-rune-scene`, as there is
-  one for assets, would let that be checked.
+  one for assets, would let that be checked. It is not there yet.
 
 ## Connecting
 
@@ -244,8 +261,7 @@ With a mod of its own, in the native runtime without a window, spawning the enti
 | Despawning an entity takes its children along | Yes |
 | Taplo and Tombi check `[[entity]]` with such keys by a schema | Yes |
 
-`hello_web` has since shown the same in the browser. Not tried: many entities, and how the runtime notices the `rune:scene` that a
-mod spawns. For many, note that a mod gets each component as
+`hello_web` has since shown the same in the browser. Not tried: many entities. For many, note that a mod gets each component as
 JSON [in every run](web.md) of a system.
 
 ## Steps
@@ -258,7 +274,7 @@ Each is of use without the next.
    `rune.transform`, `rune.sprite` and `rune.camera`. `hello_web` places its texts in one, as a component of its mod.
 3. **For people** (done): the schema for editors, schemas from Rust structs [as for configs](mod-config.md#written-from-code),
    and a chapter in the book.
-4. **More scenes**: `rune.scene`, and `rune:scene` for mods.
+4. **More scenes** (done): `scene` of an entity, and `rune:scene` for mods.
 
 Then connecting, with a design of its own. As for configs, step 1 had to be there before a public registry opens: a
 `scribe` from before refuses a mod with components.

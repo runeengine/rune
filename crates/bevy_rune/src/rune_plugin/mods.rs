@@ -111,11 +111,11 @@ pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &S
     let configs = mods.iter().filter_map(|module| module.config.clone());
     app.insert_resource(ModEntries(entries))
         .insert_resource(ModConfigs(configs.collect()))
-        .insert_resource(scenes.clone())
         .add_systems(
             Startup,
             (spawn_configs, scene::spawn_main, load_mods).chain(),
         );
+    scene::add_scenes(app, scenes);
 }
 
 fn spawn_configs(

@@ -1,0 +1,5 @@
+#:schema ../.rune/scene.schema.json
+
+# What scenes/main.toml places as one thing.
+[[entity]]
+rune.sprite = { image = "mark.png" } # assets/mark.png

@@ -70,6 +70,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - A project can place entities in `scenes/main.toml`, with components of its mods and Rune's own `rune.transform`,
   `rune.sprite` and `rune.camera`. `rune run` and `rune pack` check them by their schemas, and rpaks hold them.
   Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
+- A scene can have others in it, with `scene = "camp"`. `rune run` and `rune pack` refuse one that is in
+  itself or not there.
 - A mod can say what it requires of the runtime, with `requires = ["render2d"]` in `[runtime.rune]` of `rmod.toml`.
   `rune run` does not start a project if the runtime, or `--minimal`, lacks any of it, and says which mods require
   what. `rune scribe publish` refuses names that Rune does not know, and other keys in the table, and warns

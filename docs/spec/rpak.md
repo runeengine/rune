@@ -206,6 +206,9 @@ rune.camera = {}
 name = "boss"                            # optional
 mods.enemies.enemy = { speed = 5 }       # the component `enemy` of the mod `enemies` in [mods]
 rune.transform = { position = [10, 0] }  # a component that the runtime `rune` has
+
+[[entity]]
+scene = "camp"                           # all that is in scenes/camp.toml
 ```
 
 The top level must have nothing but `[[entity]]`, and an entity nothing but these, all of which are optional:
@@ -213,6 +216,7 @@ The top level must have nothing but `[[entity]]`, and an entity nothing but thes
 | Key | |
 |---|---|
 | `name` | Text. No two entities in a scene may have the same |
+| `scene` | The name of another scene, [which is in the entity](#scenes-in-scenes) |
 | `mods.<alias>.<component>` | The values of a [component](rmod.md#componentsname) of a mod, by the alias it has in `[mods]` |
 | `<runtime>.<component>` | The values of a component that a [runtime](rmod.md#runtimes) has |
 
@@ -226,11 +230,19 @@ The top level must have nothing but `[[entity]]`, and an entity nothing but thes
   not know and that is not in `[compat]`, since most likely it is mistyped.
 - Nothing else may be in `scenes/`, but for the same files as in `config/`.
 
-The entities of the scene called `main`, if there is one, must be there before any mod runs. How a mod finds
-them, and what other scenes are for, is up to the runtime.
+The entities of the scene called `main`, if there is one, must be there before any mod runs. Those of others are there
+only where an entity has them. How a mod finds entities, and whether it can show scenes itself, is up to the runtime.
 
 Whatever makes an archive should check scenes by the schemas, and whatever runs a project must do so before. One
 that only reads an archive need not.
+
+### Scenes in scenes
+
+An entity with `scene` has all entities of that scene in it. They are there when it is, and go when it does.
+
+- There must be such a scene. None may be in itself, through others too, whether `main` has it or not.
+- It may be in any number of entities. Each has entities of its own, so a name can be in the project more than once.
+- How the components of the entity affect what is in it, such as its place, is up to the runtime.
 
 ## Assets
 

@@ -15,5 +15,5 @@ rune.transform = { position = [0, -100] }
 mods.spinner.text = { text = "The other way", speed = -0.01 }
 
 [[entity]]
+scene = "corner" # scenes/corner.toml
 rune.transform = { position = [280, 0], rotation = 45 }
-rune.sprite = { image = "mark.png" } # assets/mark.png
