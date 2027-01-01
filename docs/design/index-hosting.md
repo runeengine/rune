@@ -1,9 +1,9 @@
 # Serving the index through a Worker, and the book from this repository
 
-Status: the index is done, up to [step 2](#order-of-work); the book has not moved. What is said of
-Cloudflare and GitHub is from [their documentation](#sources), read in December 2026, and from [what
-was tried](#what-was-tried). Once the book has moved, what lasts of this goes to
-[releasing](releasing.md), and this file is deleted.
+Status: the index is done, since 1 January 2027, and so is the workflow of the book; its domain has
+not moved ([step 5](#order-of-work)). What is said of Cloudflare and GitHub is from [their
+documentation](#sources), read in December 2026, and from [what was tried](#what-was-tried). Once
+[cleaned up](#order-of-work), this file is deleted: what lasts is in [releasing](releasing.md).
 
 ## Goal
 
@@ -39,19 +39,9 @@ index](releasing.md#serving-the-index), and the Worker is in
 
 ## The book
 
-`book.yml` publishes with GitHub's own actions instead of a push:
-
-- **`build`** is as now, and on `main` uploads the site with `actions/upload-pages-artifact`.
-- **`publish`** is `actions/deploy-pages` alone, in the environment `github-pages`, with
-  `pages: write` and `id-token: write`. There is no key, and no branch with built files.
-- **The domain** is a setting of the repository's Pages: with this way of publishing, GitHub ignores
-  a `CNAME` file, so `cname` goes from `book.toml`.
-- **DNS** does not change: `docs` is already a `CNAME` record to `runeengine.github.io`, which finds
-  the repository by the domain.
-
-This repository's Pages have [no domain of their own](releasing.md#setting-up-the-repository) today,
-so that `runeengine.github.io/rune` does not redirect. With the index gone from there, that no
-longer matters.
+`book.yml` publishes to Pages of this repository with GitHub's own actions, without a key. This is now
+described in [The book](releasing.md#the-book). DNS does not change: `docs` is already a `CNAME`
+record to `runeengine.github.io`, which finds the repository by the domain.
 
 ## Order of work
 
@@ -68,9 +58,9 @@ The index moves before the book, since the book takes its place.
      deleting it;
    - check that both addresses of the index answer 200 with the files of the branch, that an archive
      and `install.sh` still redirect, and that a front with nothing cached installs a runtime.
-3. **Wait** until a release has gone through it, or a week without trouble. Until a release does,
-   turning the Redirect Rule back on and removing the routes undoes everything; after one,
-   `gh-pages` has to be brought up to date first.
+3. **Wait**, and look at the Worker's logs, until a release has gone through it, or a week without
+   trouble. The book was started earlier. Once it is in Pages, turning the Redirect Rule back on no
+   longer gives the index: [go around the Worker](releasing.md#serving-the-index) instead.
 4. **Pull request, the book**: `book.yml`, `book.toml`, the design notes. Before merging it, set the
    source of Pages to GitHub Actions, and the environment `github-pages` to deploy from `main`
    instead of `gh-pages`. Merging it replaces the index at `runeengine.github.io/rune` with the

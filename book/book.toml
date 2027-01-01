@@ -13,7 +13,5 @@ build-dir = "../target/book"
 create-missing = false
 
 [output.html]
-# Written to `CNAME`, where GitHub Pages reads the domain of the site.
-cname = "docs.runeengine.org"
 git-repository-url = "https://github.com/runeengine/rune"
 edit-url-template = "https://github.com/runeengine/rune/edit/main/book/{path}"
