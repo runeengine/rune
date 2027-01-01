@@ -75,7 +75,10 @@ toml = "1.2.3"
 toml_edit = "0.25.22"
 
 # Command line
+carapace_spec_clap = "1.2.3"
 clap = { version = "4.5.48", features = ["derive"] }
+clap_complete = "4.6.5"
+clap_usage = "5.0.0"
 self-replace = "1.5.0"
 
 # Clients

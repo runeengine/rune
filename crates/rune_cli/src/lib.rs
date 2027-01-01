@@ -1,4 +1,5 @@
 mod cli;
+mod completions;
 mod config;
 mod config_file;
 mod config_show;
@@ -308,6 +309,7 @@ pub fn main() -> ExitCode {
         Commands::Rpak(args) => rpak_cache::command(&args.command),
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
+        Commands::Completions(args) => completions::command(args.format),
         Commands::SelfCommand(args) => match args.command {
             SelfCommand::Uninstall {
                 yes,

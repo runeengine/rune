@@ -1,7 +1,7 @@
 //! Command-line interface shared by the standalone `scribe` binary and `rune scribe`.
 
 use crate::{CreatedMod, Error, ModOrigin, RuneHome};
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueHint};
 use rmod_api::{ErrorCode, Role, SearchQuery};
 use rmod_client::Client;
 use semver::Version;
@@ -25,6 +25,7 @@ pub enum ScribeCommand {
     /// Start a mod, written in Rust, in a new directory
     New {
         /// Directory to make
+        #[arg(value_hint = ValueHint::DirPath)]
         path: PathBuf,
         /// Name of the mod. Defaults to that of the directory
         #[arg(long)]
@@ -33,6 +34,7 @@ pub enum ScribeCommand {
     /// Start a mod, written in Rust, in a directory that is there, keeping its files
     Init {
         /// Directory of the mod. Defaults to the current directory
+        #[arg(value_hint = ValueHint::DirPath)]
         path: Option<PathBuf>,
         /// Name of the mod. Defaults to that of the directory
         #[arg(long)]
@@ -41,12 +43,13 @@ pub enum ScribeCommand {
     /// Build a mod written in Rust, with Cargo, into the entry its rmod.toml names
     Build {
         /// Mod directory containing rmod.toml and Cargo.toml. Defaults to the current directory
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: Option<PathBuf>,
     },
     /// Resolve the mods declared in rune.toml, downloading those missing from the store
     Install {
         /// Project directory containing rune.toml. Defaults to the current directory.
-        #[arg(long, value_name = "DIR")]
+        #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
         project: Option<PathBuf>,
         /// URL of the rmod registry to download missing mods from. Without one, mods must
         /// already be in the store.
@@ -76,6 +79,7 @@ pub enum ScribeCommand {
     Publish {
         /// Mod directory containing rmod.toml and its entry, already built. Defaults to the
         /// current directory.
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: Option<PathBuf>,
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
@@ -183,6 +187,7 @@ pub enum StoreCommand {
     /// Copy a mod directory (rmod.toml and its entry) into the store
     Add {
         /// Mod directory containing rmod.toml
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: PathBuf,
         /// Replace the version if it is already in the store
         #[arg(long)]
