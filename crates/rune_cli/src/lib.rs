@@ -10,6 +10,7 @@ mod pick;
 mod project;
 mod rpak;
 mod rpak_cache;
+mod scenes;
 mod template;
 mod toolchain;
 mod uninstall;

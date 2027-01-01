@@ -1,4 +1,4 @@
-use super::{DirReader, ModSource, RunMode, RunePlugin};
+use super::{DirReader, ModSource, RunMode, RunePlugin, Scenes};
 use bevy::asset::io::ErasedAssetReader;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ pub struct RunePluginBuilder {
     #[cfg(all(target_arch = "wasm32", feature = "render"))]
     canvas: Option<String>,
     mods: Vec<ModSource>,
+    scenes: Scenes,
     args: Vec<OsString>,
 }
 
@@ -58,6 +59,12 @@ impl RunePluginBuilder {
         self
     }
 
+    /// The scenes of the project. The entities of `main` are there before any mod is loaded.
+    pub fn scenes(&mut self, scenes: Scenes) -> &mut Self {
+        self.scenes = scenes;
+        self
+    }
+
     /// Arguments for the project itself, inserted as the [`ProjectArgs`](super::ProjectArgs)
     /// resource.
     pub fn args(&mut self, args: Vec<OsString>) -> &mut Self {
@@ -74,6 +81,7 @@ impl RunePluginBuilder {
             #[cfg(all(target_arch = "wasm32", feature = "render"))]
             canvas: self.canvas.clone(),
             mods: self.mods.clone(),
+            scenes: self.scenes.clone(),
             args: self.args.clone(),
         }
     }

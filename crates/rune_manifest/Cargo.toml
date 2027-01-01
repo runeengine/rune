@@ -17,6 +17,7 @@ name = "rune_manifest"
 rmod.workspace = true
 rpak_manifest.workspace = true
 semver.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

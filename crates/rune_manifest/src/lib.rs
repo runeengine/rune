@@ -5,10 +5,13 @@
 //! here, and in `rmod_manifest`. Neither they nor `rmod` and `rpak` know Rune, whose tools give
 //! them what is here.
 
+mod scene;
+
 pub use rpak_manifest::{
     DetailedModDependency, Error, LockError, LockedMod, Lockfile, Manifest, ModDependency, Project,
-    ProjectFiles, Source, check_top_level, invalid_name,
+    ProjectFiles, Scene, Source, check_top_level, invalid_name,
 };
+pub use scene::{COMPONENTS, component_name, scenes_to_json};
 
 use rmod::{AssetKeyword, Compat, Keywords, NotForRuntime};
 use semver::VersionReq;

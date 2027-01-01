@@ -6,6 +6,9 @@ world spinner {
     /// Runs once when the mod is loaded.
     export spawn: func(commands: commands, config: query);
 
+    /// Runs every frame, for texts that are not shown yet.
+    export show: func(commands: commands, texts: query);
+
     /// Runs every frame.
     export spin: func(query: query, config: query);
 

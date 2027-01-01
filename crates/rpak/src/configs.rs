@@ -1,14 +1,18 @@
-//! Finding the configs that a project gives its mods: `config/<alias>.toml`.
+//! Finding the configs that a project gives its mods, `config/<alias>.toml`, and its scenes,
+//! `scenes/<name>.toml`.
 
 use crate::Error;
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Directory of a project, and of an archive, that holds the configs of its mods.
 pub const CONFIG_DIR: &str = "config";
 
-/// Ending of the files in [`CONFIG_DIR`].
+/// Directory of a project, and of an archive, that holds its scenes.
+pub const SCENES_DIR: &str = "scenes";
+
+/// Ending of the files in both.
 const EXTENSION: &str = ".toml";
 
 /// Whether what is called `name` was left in a directory by a system or an editor.
@@ -26,38 +30,85 @@ pub fn read_configs(
     dir: impl AsRef<Path>,
     mods: &BTreeMap<&str, bool>,
 ) -> Result<BTreeMap<String, String>, Error> {
-    let dir = dir.as_ref().join(CONFIG_DIR);
-    let error = |path: &Path, source| Error::Io {
-        path: path.to_owned(),
-        source,
-    };
     let mut configs = BTreeMap::new();
-    let entries = match std::fs::read_dir(&dir) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(configs),
-        entries => entries.map_err(|e| error(&dir, e))?,
-    };
-    let mut paths = Vec::new();
-    for entry in entries {
-        paths.push(entry.map_err(|e| error(&dir, e))?.path());
-    }
-    // The same error each time, if there are several.
-    paths.sort();
-    for path in paths {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if is_left_behind(&name) {
-            continue;
-        }
+    for (name, path) in files(&dir.as_ref().join(CONFIG_DIR))? {
         let alias = alias(&name)?;
         check_alias(alias, mods.get(alias).copied())?;
-        let config = std::fs::read_to_string(&path).map_err(|e| error(&path, e))?;
-        configs.insert(alias.to_owned(), config);
+        configs.insert(alias.to_owned(), read(&path)?);
     }
     Ok(configs)
+}
+
+/// The scenes in the project directory `dir`, by their names: the contents of the files, which are not looked into.
+///
+/// Anything else in the directory is an error, as for [`read_configs`].
+pub fn read_scenes(dir: impl AsRef<Path>) -> Result<BTreeMap<String, String>, Error> {
+    let mut scenes = BTreeMap::new();
+    for (name, path) in files(&dir.as_ref().join(SCENES_DIR))? {
+        scenes.insert(scene_name(&name)?.to_owned(), read(&path)?);
+    }
+    Ok(scenes)
+}
+
+fn read(path: &Path) -> Result<String, Error> {
+    std::fs::read_to_string(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+/// The names and paths of what is in `dir`, sorted, but for what was left behind there. None if it is missing.
+fn files(dir: &Path) -> Result<Vec<(String, PathBuf)>, Error> {
+    let error = |source| Error::Io {
+        path: dir.to_owned(),
+        source,
+    };
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.map_err(error)?,
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(error)?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_left_behind(&name) {
+            files.push((name, entry.path()));
+        }
+    }
+    // The same error each time, if there are several.
+    files.sort();
+    Ok(files)
 }
 
 /// The path of the config for the mod `alias`, in a project directory or an archive.
 pub fn config_path(alias: &str) -> String {
     format!("{CONFIG_DIR}/{alias}{EXTENSION}")
+}
+
+/// The path of the scene `name`, in a project directory or an archive.
+pub fn scene_path(name: &str) -> String {
+    format!("{SCENES_DIR}/{name}{EXTENSION}")
+}
+
+/// The name of the scene that the file `name` in [`SCENES_DIR`] is.
+pub(crate) fn scene_name(name: &str) -> Result<&str, Error> {
+    let scene = name.strip_suffix(EXTENSION).unwrap_or_default();
+    check_scene_name(scene).map_err(|_| {
+        Error::Scene(format!(
+            "`{SCENES_DIR}/{}` is not named `<name>{EXTENSION}`, with lowercase letters, digits, `_` and `-`",
+            name.escape_debug()
+        ))
+    })?;
+    Ok(scene)
+}
+
+/// Checks that a scene can be called `name`.
+pub(crate) fn check_scene_name(name: &str) -> Result<(), Error> {
+    if rmod::is_valid_bare_name(name) {
+        Ok(())
+    } else {
+        Err(Error::Scene(format!("a scene cannot be called {name:?}")))
+    }
 }
 
 /// The alias of the mod that the file `name` in [`CONFIG_DIR`] is for.

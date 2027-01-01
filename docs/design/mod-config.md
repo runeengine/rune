@@ -739,7 +739,7 @@ Each is of use without the next.
    hash, checked by `scribe publish` and the registry.
 3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
-4. **Pass** (done): the list of mods, the entities, and `hello_web` with its text and speed in a config.
+4. **Pass** (done): the list of mods, the entities, and `hello_web` with its speed in a config.
 5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
 6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
 7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for

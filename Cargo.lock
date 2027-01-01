@@ -9129,6 +9129,7 @@ dependencies = [
  "runeengine_rmod",
  "runeengine_rpak_manifest",
  "semver",
+ "serde_json",
  "tempfile",
 ]
 
@@ -9279,6 +9280,7 @@ dependencies = [
  "runeengine_rmod",
  "semver",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
 ]

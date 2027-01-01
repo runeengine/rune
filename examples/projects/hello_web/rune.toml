@@ -1,7 +1,7 @@
 [project]
 name = "hello_web"
 version = "0.1.0"
-description = "Text that turns, moved by a mod: run in a browser by the web prototype"
+description = "Text that a scene places and a mod turns: run in a browser by the web prototype"
 
 [compat]
 rune = ">=0.0.1"

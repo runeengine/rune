@@ -6,9 +6,11 @@
 //! assets directory: they may be anywhere, such as the shared mod store.
 //!
 //! What the project configures of a mod is a component of an entity of its own, which the mod asks for
-//! as for any other (see [`ModConfig`]).
+//! as for any other (see [`ModConfig`]). Those and the entities of the project's scene are there before any mod is
+//! loaded.
 
 use super::reader::{self, DirReader};
+use super::scene::{self, Scenes};
 use bevy::app::{App, Startup};
 use bevy::asset::AssetApp;
 use bevy::asset::io::{AssetSource, AssetSourceBuilder, AssetSourceId};
@@ -103,16 +105,17 @@ pub(crate) fn register_mod_sources(
     }
 }
 
-/// Loads every mod at startup. Must run after the wasvy `ModLoaderPlugin` is added.
-pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource]) {
-    if mods.is_empty() {
-        return;
-    }
+/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after the wasvy `ModLoaderPlugin` is added.
+pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &Scenes) {
     let entries = mods.iter().map(ModSource::entry_asset_path).collect();
     let configs = mods.iter().filter_map(|module| module.config.clone());
     app.insert_resource(ModEntries(entries))
         .insert_resource(ModConfigs(configs.collect()))
-        .add_systems(Startup, (spawn_configs, load_mods).chain());
+        .insert_resource(scenes.clone())
+        .add_systems(
+            Startup,
+            (spawn_configs, scene::spawn_main, load_mods).chain(),
+        );
 }
 
 fn spawn_configs(

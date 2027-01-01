@@ -420,3 +420,37 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
     assert!(message.contains("config/ui.toml: "), "{message}");
     assert!(!message.contains('\u{1b}'), "{message:?}");
 }
+
+#[test]
+fn scenes_in_an_rpak_are_checked_and_given_to_the_runtime() {
+    let setup = Setup::new();
+    let run = |scene: &str| {
+        let project =
+            "[project]\nname = \"game\"\nversion = \"0.1.0\"\n[compat]\nrune = \"0.0.3\"\n";
+        let package = Package::new(project.to_owned(), None, [], BTreeMap::new())
+            .unwrap()
+            .with_scenes([("main".to_owned(), scene.to_owned())].into())
+            .unwrap();
+        let path = setup.path("game.rpak");
+        fs::write(&path, package.to_archive()).unwrap();
+        setup.run(&path, &[])
+    };
+    let output = run("[[entity]]\nname = 'a'\nrune.transform = { rotation = 90 }\n");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let scenes = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("scenes = \"")?.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("no scenes in {stdout}"));
+    let json = fs::read_to_string(scenes).unwrap();
+    let expected = r#"{"main":[{"name":"a","rune":{"transform":{"rotation":90}}}]}"#;
+    assert_eq!(json, expected);
+
+    // Whoever made the rpak does not get to command the terminal.
+    let output =
+        run("[[entity]]\nname = \"\\u001b[2J\"\nrune.transform = { rotation = '\\u001b' }\n");
+    assert!(!output.status.success());
+    let message = stderr(&output);
+    assert!(message.contains("`rune.transform.rotation`"), "{message}");
+    assert!(!message.contains('\u{1b}'), "{message}");
+}

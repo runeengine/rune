@@ -10,6 +10,8 @@ export interface Prepared {
   mods: [name: string, file: File][];
   /** Of the mods that take one: what the project calls the mod, the mod's own name, and JSON. */
   configs: [name: string, mod: string, json: string][];
+  /** All scenes, in JSON, if the project has any. */
+  scenes?: string;
   /** What was there from an earlier run: the files of the rpak, and how many compiled mods. */
   cached: { files: boolean; mods: number };
 }

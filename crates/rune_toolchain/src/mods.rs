@@ -2,6 +2,9 @@
 //! the command line (`--mods <file>`), part of the front to runtime contract.
 //!
 //! ```toml
+//! # Only for a project with scenes:
+//! scenes = "/home/me/.rune/cache/runs/.../scenes.json"   # absolute
+//!
 //! [[mod]]
 //! id = "physics"
 //! version = "1.2.0"
@@ -13,8 +16,26 @@
 //! config = "/home/me/.rune/cache/runs/.../config/physics.json"   # absolute
 //! ```
 //!
-//! Older runtimes, which do not know the last two, refuse a list with them. So other mods are listed
-//! without, and projects with none that takes a config still run there. The runtime gives the JSON in the file to the mod as it is, and does not check it.
+//! Older runtimes, which do not know `scenes`, `name` and `config`, refuse a list with them. So they are only
+//! written where they are needed, and other projects still run there. The runtime gives the JSON in the file of a
+//! config to the mod as it is, and does not check it.
+//!
+//! The file of the scenes has all of them, by name, as JSON:
+//!
+//! ```json
+//! {
+//!   "main": [
+//!     {
+//!       "name": "boss",
+//!       "rune": { "transform": { "position": [10, 0] } },
+//!       "components": { "rune:component/@alice/enemies/enemy": { "speed": 5 } }
+//!     }
+//!   ]
+//! }
+//! ```
+//!
+//! Every field of an entity is optional. `rune` has components of Rune's own, and `components` those of mods, which
+//! are given to them as they are. The runtime spawns what is in `main` before it loads any mod.
 //!
 //! Mods are loaded in the order listed. The runtime reads nothing else to find them: not
 //! `rune.toml`, `rune.lock`, registries or the mod store.
@@ -45,10 +66,13 @@ pub struct LaunchMod {
     pub config: Option<PathBuf>,
 }
 
-/// The mods of a project, in the order they are loaded.
+/// The mods of a project, in the order they are loaded, and its scenes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModList {
+    /// Absolute path of the project's scenes, in JSON. There if it has any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenes: Option<PathBuf>,
     #[serde(default, rename = "mod")]
     pub mods: Vec<LaunchMod>,
 }
@@ -104,8 +128,14 @@ impl ModList {
     }
 
     /// Checks what the runtime relies on: valid, distinct ids, absolute directories, entries
-    /// inside them, and absolute configs, each with the name of a mod of its own.
+    /// inside them, absolute configs, each with the name of a mod of its own, and absolute scenes.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(scenes) = self.scenes.as_ref().filter(|path| !path.is_absolute()) {
+            return Err(format!(
+                "the path of the scenes, {}, is not absolute",
+                scenes.display()
+            ));
+        }
         for (i, module) in self.mods.iter().enumerate() {
             if !is_valid_mod_id(&module.id) {
                 return Err(format!("`{}` cannot name a mod", module.id));

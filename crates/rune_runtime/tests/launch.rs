@@ -84,6 +84,7 @@ fn fails_on_a_mod_whose_entry_is_missing() {
     std::fs::create_dir_all(&mod_dir).unwrap();
     let mods = temp.path().join("mods.toml");
     ModList {
+        scenes: None,
         mods: vec![LaunchMod {
             id: "a".into(),
             name: None,

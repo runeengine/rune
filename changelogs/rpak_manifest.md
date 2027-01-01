@@ -8,3 +8,4 @@
 ### Added
 
 - First version, with what `runeengine_manifest` had of the formats, for any runtime.
+- `Scene`, which reads the entities that a project places, with `Entity` and `Components`.

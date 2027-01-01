@@ -3,8 +3,8 @@
 Status: draft. Until the Rune runtime is 1.0.0, it can change without notice, and old forms
 are not supported.
 
-An rpak is a packaged project, such as a game: its manifest, every mod it uses, their configs and its
-assets. This says what an rpak has to be, for whoever writes a project or a tool that makes or reads
+An rpak is a packaged project, such as a game: its manifest, every mod it uses, their configs, its
+scenes and its assets. This says what an rpak has to be, for whoever writes a project or a tool that makes or reads
 them. It is for any runtime. Why it is so is in the [design documents](../design).
 
 The mods in it are as in [the rmod format](rmod.md), which also defines [names](rmod.md#names),
@@ -15,6 +15,7 @@ are meant as there.
 - [The manifest](#the-manifest)
 - [The lockfile](#the-lockfile)
 - [Configs](#configs)
+- [Scenes](#scenes)
 - [Assets](#assets)
 - [Archives](#archives)
 - [Running one](#running-one)
@@ -29,6 +30,7 @@ A project is a directory with
 | The [manifest](#the-manifest) | Named by the runtime | `rpak.toml` |
 | The [lockfile](#the-lockfile), optional | Named by the runtime | `rpak.lock` |
 | [Configs](#configs) of mods, optional | `config/<alias>.toml` | The same |
+| [Scenes](#scenes), optional | `scenes/<name>.toml` | The same |
 | [Assets](#assets), optional | `assets/` | The same |
 | The mods in `[mods]` | Anywhere | `mods/<alias>/` |
 | The mods that only [others depend on](#what-mods-depend-on) | Anywhere | `deps/<name>/` |
@@ -188,6 +190,45 @@ Whatever installs mods should refuse those that cannot be used together. Since e
 several times, readers must limit how large and how deep configs get. Rune's tools take 32 MiB for all together, and
 100 levels.
 
+## Scenes
+
+A scene is a list of entities that a project places, each with components and their values. It is in
+`scenes/<name>.toml`, TOML in UTF-8, where `<name>` is a [bare name](rmod.md#names):
+
+```toml
+[[entity]]
+rune.camera = {}
+
+[[entity]]
+name = "boss"                            # optional
+mods.enemies.enemy = { speed = 5 }       # the component `enemy` of the mod `enemies` in [mods]
+rune.transform = { position = [10, 0] }  # a component that the runtime `rune` has
+```
+
+The top level must have nothing but `[[entity]]`, and an entity nothing but these, all of which are optional:
+
+| Key | |
+|---|---|
+| `name` | Text. No two entities in a scene may have the same |
+| `mods.<alias>.<component>` | The values of a [component](rmod.md#componentsname) of a mod, by the alias it has in `[mods]` |
+| `<runtime>.<component>` | The values of a component that a [runtime](rmod.md#runtimes) has |
+
+- The values of a component are a table. Without any, it is there with `{}`: an entity has only the components that
+  are written.
+- They must fit the [schema](rmod.md#schemas-of-components) of the component, once they are made [JSON](#configs) as
+  a config. Values that are missing must not be filled in from it, and assets must be there, as for configs.
+- There must be such a mod, and it must have such a component. One that only others depend on has no alias, so its
+  components cannot be placed.
+- Which components a runtime has is up to it. It ignores those of others. Tools should refuse a runtime that they do
+  not know and that is not in `[compat]`, since most likely it is mistyped.
+- Nothing else may be in `scenes/`, but for the same files as in `config/`.
+
+The entities of the scene called `main`, if there is one, must be there before any mod runs. How a mod finds
+them, and what other scenes are for, is up to the runtime.
+
+Whatever makes an archive should check scenes by the schemas, and whatever runs a project must do so before. One
+that only reads an archive need not.
+
 ## Assets
 
 The files in `assets/`, at any depth. What they may be is up to the runtime.
@@ -223,15 +264,16 @@ rpak.toml                      the manifest
 rpak.lock                      the lockfile, if there is one
 mods/<alias>/rmod.toml         the files of each mod
 mods/<alias>/<entry>
-mods/<alias>/<schema>          if the mod takes a config
+mods/<alias>/<schema>          those of its config and components
 deps/<name>/...                the same, for mods that only others depend on
 config/<alias>.toml            configs
+scenes/<name>.toml             scenes
 assets/...                     assets
 ```
 
 and nothing else. A reader must refuse any other file.
 
-- The manifest, lockfile and configs must be as their author wrote them, comments too.
+- The manifest, lockfile, configs and scenes must be as their author wrote them, comments too.
 - Every mod in `[mods]` must be in `mods/`, and every other one that these [depend on](#what-mods-depend-on) in
   `deps/`. No other mod may be there. So running an rpak needs no registry.
 - The directory in `deps/` is the mod's own [name](rmod.md#names), as in `deps/@bob/pathfinding/`.

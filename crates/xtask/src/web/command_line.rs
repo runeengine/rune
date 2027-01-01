@@ -1,7 +1,7 @@
 //! `rune run --web`.
 
 use super::browser::Browser;
-use super::test::{Cached, open_message, runs, runs_with};
+use super::test::{Cached, DEMO_TEXT, open_message, runs, runs_with};
 use super::{Result, demo, output, repository, same, www};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -66,10 +66,9 @@ pub async fn works(browser: &Browser, version: &str) -> Result<()> {
     page.close().await?;
 
     fs::write(project.join("assets/note.txt"), "changed")?;
-    fs::write(
-        project.join("config/spinner.toml"),
-        "text = 'Changed'\nimage = 'mark.png'",
-    )?;
+    let scene = project.join("scenes/main.toml");
+    let toml = fs::read_to_string(&scene)?;
+    fs::write(scene, toml.replace(DEMO_TEXT, "Changed"))?;
     let (page, second) = runs_with(browser, &rune.address, "changed", "Changed").await?;
     let downloaded: Vec<(u64, bool)> = page.evaluate(DOWNLOADED).await?;
     same(

@@ -24,6 +24,8 @@ and UI dependencies.
   given to both (`ProjectFiles`).
 - **`read_configs`** finds the [configs](https://github.com/runeengine/rune/blob/main/docs/spec/rpak.md#configs) a project gives its mods. Whether they fit the
   schemas is not checked here, but by `rune pack` and `rune run`.
+- **`read_scenes`** finds the [scenes](https://github.com/runeengine/rune/blob/main/docs/spec/rpak.md#scenes), and `Scene` reads one. The same
+  holds for the schemas.
 - Archives are built deterministically, as
   [rmod](https://github.com/runeengine/rune/tree/main/crates/rmod)'s are.
 

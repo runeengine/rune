@@ -332,6 +332,9 @@ store.
   exact format is part of the contract (`rune_toolchain::ModList`), TOML:
 
   ```toml
+  # Only for a project with scenes:
+  scenes = "/home/me/.rune/cache/runs/.../scenes.json"   # absolute
+
   [[mod]]
   id = "physics"
   version = "1.2.0"
@@ -344,8 +347,9 @@ store.
   ```
 
   The front reads, checks and converts the [configs](mod-config.md#passing-them-to-the-mod), and
-  the runtime gives each mod its JSON as it is. The last two fields came after the first runtimes,
-  which refuse a list with them.
+  the runtime gives each mod its JSON as it is. It does the same with the [scenes](placing.md#passing-them-to-the-runtime),
+  of which the runtime spawns `main`. `scenes`, `name` and `config` came after the first runtimes, which refuse a
+  list with them.
 
   Mods are loaded in the order listed. The front writes it to a fixed path per project,
   `~/.rune/cache/runs/<hash of the project's absolute path>/mods.toml`, overwritten on every

@@ -630,3 +630,110 @@ fn a_config_can_be_started_from_a_file() {
 
     assert_fails(&new("ui"), "already exists");
 }
+
+/// A project whose mod has the component `enemy`.
+fn with_component() -> Project {
+    let project = Project::new("game", "0.3");
+    project.write(
+        "ui/rmod.toml",
+        "[mod]\nname = \"@alice/ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+         [components.enemy]\nschema = \"enemy.schema.json\"\n",
+    );
+    project.write(
+        "ui/enemy.schema.json",
+        r#"{
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["speed"],
+            "properties": {
+                "speed": { "type": "number" },
+                "image": { "type": "string", "x-rune-asset": "image" }
+            }
+        }"#,
+    );
+    project
+}
+
+#[test]
+fn scenes_are_checked_and_packed() {
+    let project = with_component();
+    let pack = |scene: &str| {
+        project.write("game/scenes/main.toml", scene);
+        project.pack(&["game"])
+    };
+    let output = pack(
+        "[[entity]]\n[[entity]]\nname = 'boss'\nmods.ui.enemy = { speed = 'fast', image = 'a.png' }\n\
+         rune.transform = { position = [1] }\n[[entity]]\nmods.ui.enemy = {}\n",
+    );
+    let boss = "scenes/main.toml: entity 2 (\"boss\"): ";
+    for expected in [
+        &format!(
+            "{boss}`mods.ui.enemy.speed`: \"fast\" is not of type \"number\", for `@alice/ui`"
+        ),
+        &format!("{boss}`mods.ui.enemy.image`: there is no file `assets/a.png`"),
+        &format!("{boss}`rune.transform.position`: "),
+        "entity 3: `mods.ui.enemy`: \"speed\" is a required property",
+    ] {
+        assert_fails(&output, expected);
+    }
+    for (entity, expected) in [
+        (
+            "mods.iu.enemy = {}",
+            "no such mod in [mods] of rune.toml, which has `ui`",
+        ),
+        (
+            "mods.ui.foe = {}",
+            "there is no `mods.ui.foe`: `@alice/ui` has `enemy`",
+        ),
+        (
+            "rune.trans = {}",
+            "Rune has `camera`, `sprite`, `transform`",
+        ),
+        (
+            "rune.sprite = {}",
+            "`rune.sprite`: \"image\" is a required property",
+        ),
+        (
+            "rune.sprite.image = 'b.png'",
+            "there is no file `assets/b.png`",
+        ),
+        ("rune.camera.zoom = 2", "`rune.camera`: "),
+        ("rnue.camera = {}", "there is no `rnue`"),
+        ("mods = 1", "`mods` must be a table"),
+    ] {
+        let output = pack(&format!("[[entity]]\n{entity}\n"));
+        assert_fails(&output, "scenes/main.toml: entity 1: ");
+        assert_fails(&output, expected);
+    }
+    // What is in all scenes is checked, not only in the first.
+    project.write("game/scenes/camp.toml", "[[entity]]\nrune.a = {}\n");
+    assert_fails(&pack("[[entity]]\n"), "scenes/camp.toml: entity 1: ");
+    fs::remove_file(project.path("game/scenes/camp.toml")).unwrap();
+    project.write("game/scenes/Camp.toml", "");
+    assert_fails(&pack(""), "`scenes/Camp.toml` is not named");
+    fs::remove_file(project.path("game/scenes/Camp.toml")).unwrap();
+    assert!(!project.path("game-0.1.0.rpak").exists());
+
+    project.write("game/assets/a.png", "png");
+    let scene = "# Kept\n[[entity]]\nmods.ui.enemy = { speed = 1, image = 'a.png' }\nrune.camera = {}\n\
+                 rune.transform = { position = [1, 2.5], rotation = 90, scale = [1, 2, 3] }\n";
+    let output = pack(scene);
+    assert!(output.status.success(), "{output:?}");
+    let path = project.path("game-0.1.0.rpak");
+    assert_eq!(read(&path).scenes()["main"], scene);
+    assert!(lines(&inspect(&path, &[])).contains(&"scenes:  main"));
+}
+
+#[test]
+fn other_runtimes_that_the_project_names_can_have_components() {
+    let project = with_component();
+    project.write("game/scenes/main.toml", "[[entity]]\nother.light = {}\n");
+    assert_fails(&project.pack(&["game"]), "there is no `other`");
+    let manifest = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    let named = manifest.replace("[compat]\n", "[compat]\nother = \"1\"\n");
+    assert_ne!(named, manifest);
+    project.write("game/rune.toml", &named);
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+}

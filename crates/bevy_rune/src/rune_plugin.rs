@@ -2,12 +2,15 @@ mod builder;
 mod codec;
 mod mods;
 mod reader;
+mod scene;
 
 pub use builder::RunePluginBuilder;
+pub use codec::RefusedImage;
 pub use mods::{ModConfig, ModSource};
 pub use reader::DirReader;
+pub use scene::Scenes;
 
-use bevy::app::{App, Plugin, PluginGroup, ScheduleRunnerPlugin};
+use bevy::app::{App, Last, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::resource::Resource;
@@ -33,6 +36,7 @@ pub struct RunePlugin {
     #[cfg(all(target_arch = "wasm32", feature = "render"))]
     canvas: Option<String>,
     mods: Vec<ModSource>,
+    scenes: Scenes,
     args: Vec<OsString>,
 }
 
@@ -116,13 +120,21 @@ impl Plugin for RunePlugin {
         }
 
         app.insert_resource(ProjectArgs(self.args.clone()));
-        let codec = codec::AssetCodec(app.world().resource::<AssetServer>().clone());
+        let refused_image = matches!(self.run_mode, RunMode::Minimal).then(RefusedImage::default);
+        if let Some(refused_image) = &refused_image {
+            app.insert_resource(refused_image.clone())
+                .add_systems(Last, codec::exit_if_refused);
+        }
+        let codec = codec::AssetCodec {
+            server: app.world().resource::<AssetServer>().clone(),
+            refused_image,
+        };
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(wasvy::prelude::ModLoaderPlugin::default().with_codec(codec));
         // There is no wasmtime to run mods: the app adds the plugin that loads them.
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default().with_codec(codec));
-        mods::load_mods_at_startup(app, &self.mods);
+        mods::load_mods_at_startup(app, &self.mods, &self.scenes);
     }
 }
 

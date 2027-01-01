@@ -1,7 +1,7 @@
 # Placing what mods define
 
-Status: draft design. Implemented is the first of [the steps](#steps): a mod can name its components, but a project
-cannot place them yet. It follows
+Status: draft design. Implemented are the first two of [the steps](#steps): a project places entities in one scene,
+as `main` is, with components of its mods and of Rune. It follows
 [what a mod exposes](mod-config.md), which gives a mod one config for the whole project. This is about single
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
 the door", is [left for later](#connecting), but what is here has to carry it.
@@ -102,8 +102,11 @@ are](mod-config.md#toml-only). Each `[[entity]]` may have
 | `mods.<alias>.<component>` | The values of a component of a mod in `[mods]` of `rune.toml` |
 | `rune.<component>` | The values of [one that Rune has](#what-rune-has) |
 
+What exactly holds is in the [specification](../spec/rpak.md#scenes).
+
 - **`mods` and `rune` are apart**, so that an alias can be anything. `rune` is the name of the runtime, as in `[compat]`
   and in `x-rune-`. The format itself knows no runtime: others would have their own, and ignore this one.
+  One that is neither Rune nor in `[compat]` is refused, since most likely it is mistyped.
 - **By alias**, as config files are. A mod that only others depend on has none. To place what it has, the project names
   it in `[mods]`, as [for its config](mod-config.md#which-mods-a-project-configures).
 - **A list, not a table by name.** Most entities need no name, and an editor would have to make some up.
@@ -125,8 +128,8 @@ So Rune has a few of its own, with schemas as those of mods, which the runtime m
 
 | | Values | Becomes |
 |---|---|---|
-| `rune.transform` | `position` of two or three numbers, `rotation` in degrees, `scale` as one number or as many as `position` | `Transform` |
-| `rune.sprite` | `image`, an asset | `Sprite` |
+| `rune.transform` | `position` of two or three numbers, `rotation` in degrees, `scale` as one number, or as two or three | `Transform` |
+| `rune.sprite` | `image`, an asset. With `--minimal`, it is an error | `Sprite` |
 | `rune.camera` | None | `Camera2d` |
 
 - **Mods see Bevy's**, as before. Only the project writes Rune's.
@@ -229,7 +232,7 @@ With a mod of its own, in the native runtime without a window, spawning the enti
 | Despawning an entity takes its children along | Yes |
 | Taplo and Tombi check `[[entity]]` with such keys by a schema | Yes |
 
-Not tried: the browser, many entities, a runtime with a window, and how the runtime notices the `rune:scene` that a
+`hello_web` has since shown the same in the browser. Not tried: many entities, and how the runtime notices the `rune:scene` that a
 mod spawns. For many, note that a mod gets each component as
 JSON [in every run](web.md) of a system.
 
@@ -239,8 +242,8 @@ Each is of use without the next.
 
 1. **Components in mods** (done): `[components.<name>]` in `rmod.toml`, their schemas in archives and the content hash,
    checked by `scribe publish` and the registry, and shown on its pages.
-2. **One scene**: `scenes/main.toml`, checked by `rune run` and `rune pack`, in rpaks, and spawned, with
-   `rune.transform`, `rune.sprite` and `rune.camera`. `hello_web` places its text in one, as a component of its mod.
+2. **One scene** (done): `scenes/main.toml`, checked by `rune run` and `rune pack`, in rpaks, and spawned, with
+   `rune.transform`, `rune.sprite` and `rune.camera`. `hello_web` places its texts in one, as a component of its mod.
 3. **For people**: the schema for editors, schemas from Rust structs [as for configs](mod-config.md#written-from-code),
    and a chapter in the book.
 4. **More scenes**: `rune.scene`, and `rune:scene` for mods.

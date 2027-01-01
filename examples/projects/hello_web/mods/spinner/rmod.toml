@@ -3,11 +3,14 @@
 [mod]
 name = "spinner"
 version = "0.1.0"
-description = "Spawns text and turns it every frame"
+description = "Shows text and turns it every frame"
 entry = "spinner.wasm"
 
 [config]
 schema = "config.schema.json"
+
+[components.text]
+schema = "text.schema.json"
 
 [compat]
 rune = ">=0.0.1"

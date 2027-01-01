@@ -66,8 +66,10 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   mods can pass it on, but not decide it. `rune scribe publish`, `rune scribe install`, `rune run` and `rune pack`
   check that. Earlier versions of `rune` ignore it.
 - `rmod.toml` can name components that others can give entities, with `[components.<name>]` and a JSON Schema of their
-  values. `rune scribe publish` checks them. Projects cannot place them yet. Earlier versions of `rune` cannot read such
-  mods.
+  values. `rune scribe publish` checks them. Earlier versions of `rune` cannot read such mods.
+- A project can place entities in `scenes/main.toml`, with components of its mods and Rune's own `rune.transform`,
+  `rune.sprite` and `rune.camera`. `rune run` and `rune pack` check them by their schemas, and rpaks hold them.
+  Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
 
 ### Changed
 

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Where an entity is",
+  "properties": {
+    "position": {
+      "$ref": "#/$defs/numbers",
+      "description": "To the right, up and, if there is a third, to the front",
+      "default": [0, 0, 0]
+    },
+    "rotation": {
+      "type": "number",
+      "description": "Degrees, counterclockwise",
+      "default": 0
+    },
+    "scale": {
+      "description": "How many times as large it is: one number, or one for each direction",
+      "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/numbers" }],
+      "default": 1
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "numbers": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 3
+    }
+  }
+}

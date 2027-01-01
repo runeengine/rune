@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Text that turns",
+  "properties": {
+    "text": {
+      "type": "string",
+      "title": "Text",
+      "description": "What to show",
+      "default": "Hello from a mod"
+    },
+    "speed": {
+      "type": "number",
+      "title": "Speed",
+      "description": "Radians that it turns every frame. Below 0, it turns clockwise. Without it, it is as in the config",
+      "minimum": -3,
+      "maximum": 3
+    }
+  },
+  "additionalProperties": false
+}
