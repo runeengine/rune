@@ -4,7 +4,7 @@ Status: draft design. Implemented are all of [the steps](#steps): a project plac
 of its mods and of Rune, and scenes in scenes. It follows
 [what a mod exposes](mod-config.md), which gives a mod one config for the whole project. This is about single
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
-the door", is [left for later](#connecting), but what is here has to carry it.
+the door", has [a design of its own](connecting.md), which builds on this.
 
 What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and what is
 [marked so](#what-was-tried) has been run.
@@ -236,17 +236,6 @@ placed.
 - **A mod names a scene in its code, or takes the name in its config.** A keyword such as `x-rune-scene`, as there is
   one for assets, would let that be checked. It is not there yet.
 
-## Connecting
-
-Not designed, but it needs to say which button opens which door. **`name` is for that**: `gate` in a scene is one
-entity. What is known so far:
-
-- A mod cannot get at another entity by what is written in a component: in wasvy's interface an entity is a handle,
-  which cannot be in JSON. By `Name` it can find one with a query.
-- With a scene that is there ten times, a name is in the project ten times too. It has to be looked for in the same
-  scene first.
-- wasvy has no events for mods. A component that one mod spawns and the other asks for may do in their place.
-
 ## What was tried
 
 With a mod of its own, in the native runtime without a window, spawning the entities by hand as the runtime would:
@@ -276,8 +265,8 @@ Each is of use without the next.
    and a chapter in the book.
 4. **More scenes** (done): `scene` of an entity, and `rune:scene` for mods.
 
-Then connecting, with a design of its own. As for configs, step 1 had to be there before a public registry opens: a
-`scribe` from before refuses a mod with components.
+Then [connecting](connecting.md), with a design of its own. As for configs, step 1 had to be there before a public
+registry opens: a `scribe` from before refuses a mod with components.
 
 ## Not taken
 
