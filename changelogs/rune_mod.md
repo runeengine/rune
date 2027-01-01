@@ -7,5 +7,6 @@
 
 ### Added
 
-- Systems of plain functions, with `Commands`, `Query` and `Config`, for version 0.1.0 of the interface `rmod:api`.
-- `Transform`, which every runtime has.
+- Systems of plain functions, with `Commands`, `Query`, `Res`, `ResMut` and `Config`, for version 0.1.0 of the
+  interface `rmod:api`.
+- `Transform` and `Time`, which every runtime has.

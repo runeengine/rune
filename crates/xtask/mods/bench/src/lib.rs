@@ -33,6 +33,40 @@ impl Component for BevyTransform {
     const NAME: &'static str = "rune:bevy/bevy_transform::components::transform::Transform";
 }
 
+/// A resource only mods know.
+#[derive(Serialize, Deserialize)]
+struct Count(u32);
+
+impl Resource for Count {
+    const NAME: &'static str = "rmod:resource/bench/count";
+}
+
+/// Is only made once [`Count`] is gone.
+#[derive(Serialize, Deserialize)]
+struct Done;
+
+impl Resource for Done {
+    const NAME: &'static str = "rmod:resource/bench/done";
+}
+
+/// That of Bevy, which is the same as `rmod:time`.
+#[derive(Deserialize)]
+struct BevyTime {
+    delta_secs: f32,
+}
+
+impl Resource for BevyTime {
+    const NAME: &'static str = "rune:bevy/bevy_time::time::Time<()>";
+}
+
+/// That of Bevy by which the time can be made to run faster. Whatever is in it, all of it has to be written back.
+#[derive(Serialize, Deserialize)]
+struct VirtualTime(serde_json::Value);
+
+impl Resource for VirtualTime {
+    const NAME: &'static str = "rune:bevy/bevy_time::time::Time<bevy_time::virt::Virtual>";
+}
+
 const ENTITIES: usize = 200;
 const STEPS: u32 = 1_000_000;
 
@@ -77,9 +111,14 @@ fn setup_interface(app: &mut App) {
     // Each finds what the one before it did, so it also says whether they run in order.
     app.add_systems(Schedule::Startup, prepare);
     app.add_systems(Schedule::Update, (change, check).chain());
+    app.add_systems(Schedule::Update, (count, finish).chain());
+    app.add_systems(Schedule::Update, never);
 }
 
-fn prepare(commands: Commands) {
+fn prepare(commands: Commands, count: Option<Res<Count>>) {
+    assert!(count.is_none());
+    commands.insert_resource(Count(10));
+    commands.insert_resource(Count(0));
     let kept = commands.spawn_empty();
     kept.insert(State(1));
     let position = [1.0, 2.0, 3.0];
@@ -109,6 +148,39 @@ fn check(
         println!("interface: found {}", state.0);
         commands.entity(&entity).despawn();
     }
+}
+
+fn count(
+    mut count: ResMut<Count>,
+    mut speed: ResMut<VirtualTime>,
+    time: Res<Time>,
+    bevy: Res<BevyTime>,
+    commands: Commands,
+) {
+    assert!((time.delta - bevy.delta_secs).abs() < 1e-6);
+    count.0 += 1;
+    match count.0 {
+        1 => speed.0["context"]["relative_speed"] = 2.0.into(),
+        // Bevy has used it since.
+        2 => assert_eq!(speed.0["context"]["effective_speed"], 2.0),
+        _ => {
+            assert!(time.elapsed > 0.0);
+            println!("interface: counted {}", count.0);
+            commands.remove_resource::<Count>();
+        }
+    }
+}
+
+fn finish(count: Option<Res<Count>>, done: Option<Res<Done>>, commands: Commands) {
+    if count.is_none() && done.is_none() {
+        println!("interface: removed");
+        commands.insert_resource(Done);
+    }
+}
+
+/// There are never both, so it is not run.
+fn never(_: Res<Count>, _: Res<Done>) {
+    println!("interface: wrong");
 }
 
 /// Uses what the standard library needs WASI for, and says what it got.

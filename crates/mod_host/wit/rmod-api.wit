@@ -19,17 +19,18 @@ interface types {
 	/// A value as JSON, in UTF-8.
 	type json = list<u8>;
 
-	/// What a component is called:
+	/// What a component or a resource is called:
 	///
-	/// - `rmod:transform` is one that every runtime has.
-	/// - `rmod:component/<mod>/<name>` is one that the mod describes in its `rmod.toml`.
+	/// - `rmod:transform`, a component, and `rmod:time`, a resource, are there in every runtime.
+	/// - `rmod:component/<mod>/<name>` is a component that the mod describes in its `rmod.toml`.
+	/// - `rmod:resource/<mod>/<name>` is a resource of the mod.
 	/// - `rune:bevy/<type path>` is a type of Bevy, which only Rune has.
 	/// - Any other without `rmod:` or `rune:` before it is one that mods have among themselves.
 	type name = string;
 }
 
 interface app {
-	use ecs.{commands, query, query-for};
+	use ecs.{commands, query, query-for, res, resource-for};
 
 	/// Takes the systems of the mod. Only there during `setup`.
 	resource app {
@@ -48,11 +49,13 @@ interface app {
 		// What it is called with, in this order.
 		add-commands: func();
 		add-query: func(query: list<query-for>);
+		add-resource: func(access: resource-for);
 	}
 
 	variant param {
 		commands(commands),
 		query(query),
+		%resource(res),
 	}
 
 	enum schedule {
@@ -77,6 +80,9 @@ interface ecs {
 		spawn-empty: func() -> entity-commands;
 		spawn: func(components: components) -> entity-commands;
 		entity: func(entity: borrow<entity>) -> entity-commands;
+		/// Replaces the one that is there already. Traps for those that are not of mods.
+		insert-resource: func(name: name, value: json);
+		remove-resource: func(name: name);
 	}
 
 	resource entity-commands {
@@ -107,6 +113,19 @@ interface ecs {
 		get: func() -> json;
 		/// At once. Traps if it was not asked for with `mut`.
 		set: func(value: json);
+	}
+
+	/// The one value that a resource has in the world.
+	resource res {
+		/// `none` if there is none now.
+		get: func() -> option<json>;
+		/// At once. Traps if there is none, or if it was not asked for with `mut`.
+		set: func(value: json);
+	}
+
+	variant resource-for {
+		ref(name),
+		mut(name),
 	}
 
 	type components = list<tuple<name, json>>;

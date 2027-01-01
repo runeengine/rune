@@ -215,11 +215,16 @@ async fn compressed_files_match(browser: &Browser, site: &Site) -> Result<()> {
 async fn interface_works(browser: &Browser, site: &Site, rpak: &Path) -> Result<()> {
     let page = browser.open(&site.url).await?;
     page.choose("input", rpak).await?;
-    page.wait_for_log("interface: found").await?;
+    page.wait_for_log("interface: removed").await?;
     // It would find more in the next frames if something was not removed.
     sleep(Duration::from_millis(500)).await;
     let said = page.logged(&Regex::new(r"interface: \w+( \d+)?")?);
-    let expected = ["interface: changed", "interface: found 2"];
+    let expected = [
+        "interface: changed",
+        "interface: found 2",
+        "interface: counted 3",
+        "interface: removed",
+    ];
     same("it said", &said, &expected.map(String::from).to_vec())?;
     page.has_no_errors()?;
     page.close().await

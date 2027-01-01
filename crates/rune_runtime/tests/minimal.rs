@@ -74,9 +74,14 @@ fn mods_use_the_interface() {
         project_dir,
         vec![bench("interface")],
         None,
-        "interface: found 2",
+        "interface: removed",
     );
-    assert_eq!(said, ["interface: changed"]);
+    let expected = [
+        "interface: changed",
+        "interface: found 2",
+        "interface: counted 3",
+    ];
+    assert_eq!(said, expected);
 }
 
 /// As `std_works` in `crates/xtask/src/web/test.rs`, in a browser.

@@ -2,7 +2,9 @@
 
 mod params;
 mod query;
+mod resource;
 mod system;
+mod time;
 mod transform;
 
 /// The interface between mods and the runtime, as it is, for what the rest of this crate does not cover.
@@ -22,14 +24,16 @@ pub use api::rmod::api::app::Schedule;
 pub use api::rmod::api::ecs::Entity;
 pub use params::{Bundle, Commands, Config, EntityCommands, Params, SystemParam, config};
 pub use query::{Mut, Query, QueryFilter, QueryItem, Ref, With, Without};
+pub use resource::{Res, ResMut, Resource};
 pub use system::{App, Chain, IntoSystem, IntoSystems};
+pub use time::Time;
 pub use transform::Transform;
 
 /// What most mods use.
 pub mod prelude {
     pub use crate::{
-        App, Commands, Component, Config, Entity, IntoSystems, Mut, Query, Ref, Schedule,
-        Transform, With, Without, config,
+        App, Commands, Component, Config, Entity, IntoSystems, Mut, Query, Ref, Res, ResMut,
+        Resource, Schedule, Time, Transform, With, Without, config,
     };
 }
 

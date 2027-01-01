@@ -33,6 +33,7 @@ pub trait IntoSystem<Marker>: Copy + 'static {
     /// Asks for what it takes.
     fn declare(system: &app::System);
 
+    /// Does nothing if something that it needs is not there.
     fn call(self, params: Params);
 
     fn into_system(self) -> app::System {
@@ -119,7 +120,7 @@ macro_rules! tuples {
 
             #[allow(non_snake_case, unused_mut, unused_variables)]
             fn call(self, mut params: Params) {
-                $(let $T = $T::take(&mut params);)*
+                $(let Some($T) = $T::take(&mut params) else { return };)*
                 self($($T),*);
             }
         }

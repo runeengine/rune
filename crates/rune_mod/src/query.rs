@@ -21,9 +21,9 @@ impl<D: QueryItem, F: QueryFilter> SystemParam for Query<D, F> {
         system.add_query(&items);
     }
 
-    fn take(params: &mut Params) -> Self {
+    fn take(params: &mut Params) -> Option<Self> {
         match params.next() {
-            Some(Param::Query(query)) => Self(query, PhantomData),
+            Some(Param::Query(query)) => Some(Self(query, PhantomData)),
             _ => unreachable!("the runtime gives what was asked for"),
         }
     }

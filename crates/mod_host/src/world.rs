@@ -1,10 +1,12 @@
 //! What mods can do to the world while one of their systems runs. The engines call this for the
 //! functions that mods import.
 
-use crate::names::{Named, transform_from_json, transform_to_json};
+use crate::names::{Named, NamedResource, time_to_json, transform_from_json, transform_to_json};
 use crate::query::{BoxedBuilder, Component, Fetched, Queries};
+use crate::resource::{self, Json};
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::system::{ParamBuilder, ParamSetBuilder, SystemParam, SystemParamBuilder};
+use bevy::ecs::world::{FilteredEntityMut, FilteredEntityRef};
 use bevy::prelude::*;
 use std::cell::Cell;
 use std::ptr::NonNull;
@@ -19,6 +21,8 @@ use wasvy_runtime::serialize::CodecResource;
 #[system_param(builder)]
 pub struct Params<'w, 's> {
     pub commands: RuntimeCommands<'w, 's>,
+    /// For resources, which stay when the mod is gone.
+    pub resources: Commands<'w, 's>,
     pub type_registry: Res<'w, AppTypeRegistry>,
     pub codec: Res<'w, CodecResource>,
     pub wasm_registry: Res<'w, WasmComponentRegistry>,
@@ -29,6 +33,7 @@ pub struct Params<'w, 's> {
 pub fn params(queries: Vec<BoxedBuilder>) -> impl SystemParamBuilder<Params<'static, 'static>> {
     ParamsBuilder {
         commands: ParamBuilder,
+        resources: ParamBuilder,
         type_registry: ParamBuilder,
         codec: ParamBuilder,
         wasm_registry: ParamBuilder,
@@ -82,6 +87,24 @@ impl Running<'_, '_, '_> {
         self.queries[query]
             .get(index)
             .ok_or_else(|| anyhow!("the query has no component {index}"))
+    }
+
+    /// The same, if the system may change it.
+    fn changeable(&self, query: usize, index: usize) -> Result<Component> {
+        let fetched = self.fetched(query, index)?;
+        if !fetched.mutable {
+            bail!("the system did not ask to change this");
+        }
+        Ok(fetched.component.clone())
+    }
+
+    /// `name`, if mods can make and remove the resource.
+    fn resource_of_mods(&self, name: String) -> Result<String> {
+        match NamedResource::parse(name, &self.params.type_registry)? {
+            NamedResource::OfMods(name) => Ok(name),
+            // Bevy's own systems fail without some of them.
+            _ => bail!("mods can only insert and remove resources of their own"),
+        }
     }
 }
 
@@ -152,40 +175,119 @@ pub fn get(query: usize, entity: Entity, index: usize) -> Result<Vec<u8>> {
         let component = r.fetched(query, index)?.component.clone();
         let query = r.params.queries.get_mut(query);
         let entity = query.get(entity)?;
-        match component {
-            Component::Transform => transform_to_json(entity.get().expect("the query asks for it")),
-            Component::Other(component) => get_component(
-                &entity,
-                &component,
-                &r.params.type_registry,
-                &r.params.codec,
-            ),
-        }
+        read(
+            &entity,
+            &component,
+            &r.params.type_registry,
+            &r.params.codec,
+        )
     })
 }
 
 pub fn set(query: usize, entity: Entity, index: usize, value: Vec<u8>) -> Result<()> {
     access(|r| {
-        let fetched = r.fetched(query, index)?;
-        if !fetched.mutable {
-            bail!("the system did not ask to change this component");
-        }
-        let component = fetched.component.clone();
+        let component = r.changeable(query, index)?;
         let mut query = r.params.queries.get_mut(query);
         let mut entity = query.get_mut(entity)?;
-        match component {
-            Component::Transform => {
-                let transform = transform_from_json(&value)?;
-                *entity.get_mut().expect("the query asks for it") = transform;
-                Ok(())
-            }
-            Component::Other(component) => set_component(
-                &mut entity,
-                &component,
-                value,
-                &r.params.type_registry,
-                &r.params.codec,
-            ),
-        }
+        write(
+            &mut entity,
+            &component,
+            value,
+            &r.params.type_registry,
+            &r.params.codec,
+        )
     })
+}
+
+/// The value of the resource that `query` is for, if there is one.
+pub fn get_resource(query: usize) -> Result<Option<Vec<u8>>> {
+    access(|r| {
+        let component = r.fetched(query, 0)?.component.clone();
+        let query = r.params.queries.get_mut(query);
+        let entity = query.iter().next();
+        let (types, codec) = (&r.params.type_registry, &r.params.codec);
+        entity
+            .map(|entity| read(&entity, &component, types, codec))
+            .transpose()
+    })
+}
+
+pub fn set_resource(query: usize, value: Vec<u8>) -> Result<()> {
+    access(|r| {
+        let component = r.changeable(query, 0)?;
+        let mut query = r.params.queries.get_mut(query);
+        let Some(mut entity) = query.iter_mut().next() else {
+            bail!("there is no such resource now");
+        };
+        write(
+            &mut entity,
+            &component,
+            value,
+            &r.params.type_registry,
+            &r.params.codec,
+        )
+    })
+}
+
+/// Makes the resource `name` once the system has run.
+pub fn insert_resource(name: String, value: Vec<u8>) -> Result<()> {
+    access(|r| {
+        let name = r.resource_of_mods(name)?;
+        let insert = move |world: &mut World| resource::insert(world, &name, value);
+        r.params.resources.queue(insert);
+        Ok(())
+    })
+}
+
+/// Removes the resource `name` once the system has run.
+pub fn remove_resource(name: String) -> Result<()> {
+    access(|r| {
+        let name = r.resource_of_mods(name)?;
+        let remove = move |world: &mut World| resource::remove(world, &name);
+        r.params.resources.queue(remove);
+        Ok(())
+    })
+}
+
+fn read(
+    entity: &FilteredEntityRef,
+    component: &Component,
+    types: &AppTypeRegistry,
+    codec: &CodecResource,
+) -> Result<Vec<u8>> {
+    const ASKED: &str = "the query asks for it";
+    match component {
+        Component::Transform => transform_to_json(entity.get().expect(ASKED)),
+        Component::Time => time_to_json(entity.get().expect(ASKED)),
+        Component::OfMods(id) => {
+            let value = entity.get_by_id(*id).expect(ASKED);
+            // SAFETY: the values of such a component are `Json`.
+            Ok(unsafe { value.deref::<Json>() }.0.clone())
+        }
+        Component::Other(component) => get_component(entity, component, types, codec),
+    }
+}
+
+fn write(
+    entity: &mut FilteredEntityMut,
+    component: &Component,
+    value: Vec<u8>,
+    types: &AppTypeRegistry,
+    codec: &CodecResource,
+) -> Result<()> {
+    const ASKED: &str = "the query asks for it";
+    match component {
+        Component::Transform => {
+            let transform = transform_from_json(&value)?;
+            *entity.get_mut().expect(ASKED) = transform;
+        }
+        Component::Time => bail!("mods cannot change the time"),
+        Component::OfMods(id) => {
+            let mut old = entity.get_mut_by_id(*id).expect(ASKED);
+            // SAFETY: the values of such a component are `Json`.
+            unsafe { old.as_mut().deref_mut::<Json>() }.0 = value;
+        }
+        Component::Other(component) => set_component(entity, component, value, types, codec)?,
+    }
+    Ok(())
 }

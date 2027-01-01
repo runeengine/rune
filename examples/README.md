@@ -13,7 +13,7 @@ Examples of the Rust API of a crate are in `examples` of that crate instead.
 
 - [`hello_world`](projects/hello_world): the smallest project with a mod, `minimal_mod` of the mods
   here. Tests use it too.
-- [`hello_web`](projects/hello_web): texts that a mod of its own, `spinner`, turns every frame, and
+- [`hello_web`](projects/hello_web): texts that a mod of its own, `spinner`, turns, and
   images. `scenes/main.toml` places the texts and one image, and `config/spinner.toml` says how fast texts turn, and
   which image the mod shows. The [web prototype](../docs/design/web.md) runs it in a browser.
 

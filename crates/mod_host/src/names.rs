@@ -1,13 +1,16 @@
-//! What the names that mods use stand for, and the components that the interface itself describes.
+//! What the names that mods use stand for, and the values that the interface itself describes.
 
 use anyhow::{Result, anyhow, bail};
 use bevy::math::{Quat, Vec3};
-use bevy::prelude::{AppTypeRegistry, Transform};
+use bevy::prelude::{AppTypeRegistry, Time, Transform};
 use serde::{Deserialize, Serialize};
 
 const TRANSFORM: &str = "rmod:transform";
+const TIME: &str = "rmod:time";
 /// Before the name of a mod and its component.
-const OF_MODS: &str = "rmod:component/";
+const COMPONENT: &str = "rmod:component/";
+/// Before the name of a mod and its resource.
+const RESOURCE: &str = "rmod:resource/";
 /// Before the path of a type.
 const OF_BEVY: &str = "rune:bevy/";
 
@@ -22,25 +25,61 @@ pub enum Named {
 
 impl Named {
     pub fn parse(name: String, types: &AppTypeRegistry) -> Result<Self> {
-        let is_type = |path: &str| types.read().get_with_type_path(path).is_some();
         if name == TRANSFORM {
             return Ok(Self::Transform);
         }
-        if let Some(path) = name.strip_prefix(OF_BEVY) {
-            if !is_type(path) {
-                bail!("there is no `{path}` of Bevy in this runtime");
-            }
+        if let Some(path) = of_bevy(&name, types)? {
             return Ok(Self::Path(path.to_owned()));
         }
-        // Others are kept free, so that there can be more.
-        if !name.starts_with(OF_MODS) && (name.starts_with("rmod:") || name.starts_with("rune:")) {
+        if !name.starts_with(COMPONENT) && is_kept_free(&name) {
             bail!("this runtime has no component `{name}`");
-        }
-        if is_type(&name) {
-            bail!("`{name}` is a type of Bevy, which mods call `{OF_BEVY}{name}`");
         }
         Ok(Self::Path(name))
     }
+}
+
+/// A resource, as a mod names it.
+#[derive(Debug, PartialEq)]
+pub enum NamedResource {
+    /// `rmod:time`, for which JSON is a [`TimeValue`].
+    Time,
+    /// One that only mods know, by its name.
+    OfMods(String),
+    /// A type of Bevy, by its path.
+    OfBevy(String),
+}
+
+impl NamedResource {
+    pub fn parse(name: String, types: &AppTypeRegistry) -> Result<Self> {
+        if name == TIME {
+            return Ok(Self::Time);
+        }
+        if let Some(path) = of_bevy(&name, types)? {
+            return Ok(Self::OfBevy(path.to_owned()));
+        }
+        if !name.starts_with(RESOURCE) && is_kept_free(&name) {
+            bail!("this runtime has no resource `{name}`");
+        }
+        Ok(Self::OfMods(name))
+    }
+}
+
+/// The path of the type of Bevy that `name` is, if it is one.
+fn of_bevy<'a>(name: &'a str, types: &AppTypeRegistry) -> Result<Option<&'a str>> {
+    let is_type = |path: &str| types.read().get_with_type_path(path).is_some();
+    match name.strip_prefix(OF_BEVY) {
+        Some(path) if is_type(path) => Ok(Some(path)),
+        Some(path) => bail!("there is no `{path}` of Bevy in this runtime"),
+        None if is_type(name) => {
+            bail!("`{name}` is a type of Bevy, which mods call `{OF_BEVY}{name}`")
+        }
+        None => Ok(None),
+    }
+}
+
+/// Whether mods cannot give this name to something, so that there can be more like `rmod:transform`.
+fn is_kept_free(name: &str) -> bool {
+    name.starts_with("rmod:") || name.starts_with("rune:")
 }
 
 /// What mods read and write of a [`Transform`]. All of it has to be there.
@@ -68,6 +107,20 @@ pub fn transform_from_json(json: &[u8]) -> Result<Transform> {
         rotation: Quat::from_array(value.rotation),
         scale: Vec3::from_array(value.scale),
     })
+}
+
+/// What mods read of a [`Time`]: seconds.
+#[derive(Serialize)]
+struct TimeValue {
+    delta: f64,
+    elapsed: f64,
+}
+
+pub fn time_to_json(time: &Time) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&TimeValue {
+        delta: time.delta_secs_f64(),
+        elapsed: time.elapsed_secs_f64(),
+    })?)
 }
 
 #[cfg(test)]
@@ -104,6 +157,31 @@ mod tests {
         }
         let error = parse(Transform::type_path()).unwrap_err().to_string();
         assert!(error.contains("rune:bevy/bevy_transform::"), "{error}");
+    }
+
+    #[test]
+    fn resources_have_names_of_their_own() {
+        let parse = |name: &str| NamedResource::parse(name.to_owned(), &AppTypeRegistry::default());
+        let of_mods = |name: &str| NamedResource::OfMods(name.to_owned());
+        assert_eq!(parse("rmod:time").unwrap(), NamedResource::Time);
+        for name in ["rmod:resource/@alice/a/score", "score"] {
+            assert_eq!(parse(name).unwrap(), of_mods(name));
+        }
+        for name in ["rmod:transform", "rmod:component/a/b", "rmod:tiem"] {
+            assert!(parse(name).is_err(), "{name}");
+        }
+        assert!(super::tests::parse("rmod:resource/a/b").is_err());
+    }
+
+    #[test]
+    fn time_is_in_seconds() {
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(1500));
+        time.advance_by(std::time::Duration::from_millis(250));
+        assert_eq!(
+            time_to_json(&time).unwrap(),
+            br#"{"delta":0.25,"elapsed":1.75}"#
+        );
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Finds the systems a mod declares, and builds them for a world.
 
 use crate::engine::Module;
-use crate::query::{Fetched, QueryFor, resolve};
+use crate::query::{self, Fetched, QueryFor};
+use crate::resource::{self, ResourceFor};
 use crate::world::{self, Params, running};
 use anyhow::{Result, anyhow};
 use bevy::ecs::system::{BoxedSystem, LocalBuilder, SystemParamBuilder};
@@ -20,20 +21,28 @@ pub struct Declaration {
     pub id: u32,
     /// For logs. Others may have the same.
     pub name: String,
-    /// The items of a query, or `None` for commands.
-    pub params: Vec<Option<Vec<QueryFor>>>,
+    pub params: Vec<ParamFor>,
     pub schedules: Vec<Schedule>,
     /// Indices of other systems.
     pub before: Vec<usize>,
     pub after: Vec<usize>,
 }
 
-/// What a system is called with.
+/// What a system asks for.
+#[derive(Clone, Deserialize)]
+#[serde(tag = "tag", content = "val", rename_all = "kebab-case")]
+pub enum ParamFor {
+    Commands,
+    Query(Vec<QueryFor>),
+    Resource(ResourceFor),
+}
+
+/// What a system is called with. Queries and resources are by their index among the queries of the system.
 #[derive(Clone, Copy)]
 pub enum Param {
     Commands,
-    /// By its index among the queries of the system.
     Query(usize),
+    Resource(usize),
 }
 
 /// The `schedule` of the interface.
@@ -108,7 +117,7 @@ struct Factory {
     module: Arc<Module>,
     id: u32,
     name: String,
-    params: Vec<Option<Vec<QueryFor>>>,
+    params: Vec<ParamFor>,
 }
 
 /// What a system keeps between its runs.
@@ -137,12 +146,23 @@ impl ModSystemBuild for Factory {
         let mut queries = Vec::new();
         let mut builders = Vec::new();
         for param in &self.params {
-            let Some(items) = param else {
-                params.push(Param::Commands);
-                continue;
+            let index = queries.len();
+            let access = access.clone();
+            let (fetched, builder) = match param {
+                ParamFor::Commands => {
+                    params.push(Param::Commands);
+                    continue;
+                }
+                ParamFor::Query(items) => {
+                    params.push(Param::Query(index));
+                    query::resolve(items, world, access)?
+                }
+                ParamFor::Resource(resource) => {
+                    params.push(Param::Resource(index));
+                    let (fetched, builder) = resource::resolve(resource, world, access)?;
+                    (vec![fetched], builder)
+                }
             };
-            let (fetched, builder) = resolve(items, world, access.clone())?;
-            params.push(Param::Query(queries.len()));
             queries.push(fetched);
             builders.push(builder);
         }

@@ -5,10 +5,10 @@
     "speed": {
       "type": "number",
       "title": "Speed",
-      "description": "Radians that a text turns every frame if it says nothing else. Below 0, it turns clockwise",
-      "default": 0.02,
-      "minimum": -3,
-      "maximum": 3
+      "description": "Radians that a text turns every second if it says nothing else. Below 0, it turns clockwise",
+      "default": 1,
+      "minimum": -20,
+      "maximum": 20
     },
     "image": {
       "type": "string",

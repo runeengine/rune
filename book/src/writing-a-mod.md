@@ -64,7 +64,7 @@ version = { from = "Cargo.toml" }
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
 `[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.
 
-## Systems and components
+## Systems, components and resources
 
 A mod is made of systems: functions that run when the mod is loaded, or in every frame. `setup` says which there are
 and when they run. What a function takes says what it needs:
@@ -75,6 +75,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 struct Enemy {
+    /// A second.
     speed: f32,
 }
 
@@ -90,12 +91,12 @@ fn setup(app: &mut App) {
 }
 
 fn spawn(commands: Commands) {
-    commands.spawn((Enemy { speed: 2.0 }, Transform::default()));
+    commands.spawn((Enemy { speed: 60.0 }, Transform::default()));
 }
 
-fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
+fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>, time: Res<Time>) {
     for (mut transform, enemy) in enemies {
-        transform.position[0] += enemy.speed;
+        transform.position[0] += enemy.speed * time.delta;
     }
 }
 ```
@@ -103,12 +104,45 @@ fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
 - **`Commands`** spawn and change entities, once the system has run.
 - **`Query`** goes through the entities that have some components: `Ref` to read one, `Mut` to change it too, and
   `Entity` for the entity itself. A second type narrows it down, such as `Query<Ref<Enemy>, Without<Transform>>`.
-- **Nothing in memory stays** from one run to the next, not even a `static`. Keep it in components.
+- **`Res<Time>`** is the time in seconds. What moves by its `delta` is as fast at any frame rate.
+- **Nothing in memory stays** from one run to the next, not even a `static`. Keep it in components, or in a
+  [resource](#keeping-something).
 - **Systems run in any order** in a frame, unless they are chained: `(walk, attack).chain()`.
 
 The name of a component says whose it is. `Transform` comes with the library, and every runtime has it. Your own are
 called `rmod:component/<name of the mod>/<component>`. Those of Bevy are `rune:bevy/` and the path of the type. A mod
 with such a one runs only with Rune, and may have to change with Bevy.
+
+### Keeping something
+
+What there is one of, such as a score, goes in a resource:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Score(u32);
+
+impl Resource for Score {
+    const NAME: &'static str = "rmod:resource/my_mod/score";
+}
+
+fn start(commands: Commands, score: Option<Res<Score>>) {
+    if score.is_none() {
+        commands.insert_resource(Score(0));
+    }
+}
+
+fn count(mut score: ResMut<Score>) {
+    score.0 += 1;
+}
+```
+
+- **`Res`** reads it, and `ResMut` changes it too. Without the resource, the system is not run, unless it takes an
+  `Option` of it as `start` does.
+- **`commands.insert_resource`** makes it, or replaces it, once the system has run.
+  `commands.remove_resource::<Score>()` takes it away.
+- **It stays when the mod is loaded again**, as after a new build while the game runs. So `start` only makes it if it
+  is not there.
+- **Other mods can use it** too, by its name.
 
 ## Using other mods
 
@@ -137,7 +171,7 @@ schema = "config.schema.json"
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
-    "speed": { "type": "number", "description": "Radians every frame", "default": 0.02 }
+    "speed": { "type": "number", "description": "Radians every second", "default": 1 }
   },
   "additionalProperties": false
 }
@@ -155,13 +189,13 @@ struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { speed: 0.02 }
+        Self { speed: 1.0 }
     }
 }
 
-fn spin(settings: Config<Settings>, transforms: Query<Mut<Transform>>) {
+fn spin(settings: Config<Settings>, time: Res<Time>, transforms: Query<Mut<Transform>>) {
     for mut transform in transforms {
-        transform.rotate_z(settings.speed);
+        transform.rotate_z(settings.speed * time.delta);
     }
 }
 ```
@@ -170,7 +204,7 @@ fn spin(settings: Config<Settings>, transforms: Query<Mut<Transform>>) {
   only for people to read, so the mod has to have the same.
 - In `setup`, `config::<Settings>()` gives the same. So a mod can leave out a system that is turned off.
 - A system that takes a large config in every frame reads all of it each time. Read such a one once, in
-  `Schedule::Startup`, and keep what you need in components.
+  `Schedule::Startup`, and keep what you need in a resource.
 
 ### What only the project may decide
 
@@ -196,8 +230,8 @@ dependencies:
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// Radians every frame
-    #[schemars(range(min = -3, max = 3))]
+    /// Radians every second
+    #[schemars(range(min = -20, max = 20))]
     pub speed: f64,
 }
 ```

@@ -5,6 +5,7 @@
 mod engine;
 mod names;
 mod query;
+mod resource;
 mod system;
 mod world;
 

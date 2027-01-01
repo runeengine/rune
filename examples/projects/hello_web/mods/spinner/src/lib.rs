@@ -1,5 +1,5 @@
 //! Mod of `hello_web`: shows the texts that the project places in `scenes/main.toml` and turns them
-//! every frame, as they and `config/spinner.toml` say.
+//! as time passes, as they and `config/spinner.toml` say.
 
 use rune_mod::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Deserialize)]
 #[serde(default)]
 struct Settings {
-    /// Radians a text turns every frame if it says nothing else.
+    /// Radians a text turns every second if it says nothing else.
     speed: f32,
     /// Path of an asset.
     image: Option<String>,
@@ -17,7 +17,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            speed: 0.02,
+            speed: 1.0,
             image: None,
         }
     }
@@ -88,8 +88,9 @@ fn show(commands: Commands, texts: Query<(Entity, Ref<Text>), Without<Text2d>>) 
     }
 }
 
-fn spin(texts: Query<(Mut<Transform>, Ref<Text>)>, settings: Config<Settings>) {
+fn spin(texts: Query<(Mut<Transform>, Ref<Text>)>, settings: Config<Settings>, time: Res<Time>) {
     for (mut transform, text) in texts {
-        transform.rotate_z(text.speed.unwrap_or(settings.speed));
+        let speed = text.speed.unwrap_or(settings.speed);
+        transform.rotate_z(speed * time.delta);
     }
 }

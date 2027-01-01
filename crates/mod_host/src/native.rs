@@ -1,7 +1,8 @@
 //! Runs mods with wasmtime.
 
 use crate::query::QueryFor;
-use crate::system::{Declaration, Param, Schedule};
+use crate::resource::ResourceFor;
+use crate::system::{Declaration, Param, ParamFor, Schedule};
 use crate::world;
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::entity::Entity;
@@ -26,6 +27,7 @@ mod bindings {
             "rmod:api/ecs.entity-commands": super::EntityCommands,
             "rmod:api/ecs.query": super::Query,
             "rmod:api/ecs.query-result": super::QueryResult,
+            "rmod:api/ecs.res": super::Res,
         },
     });
 }
@@ -111,6 +113,7 @@ impl Module {
                 Ok(match param {
                     Param::Commands => app::Param::Commands(table.push(Commands)?),
                     Param::Query(index) => app::Param::Query(table.push(Query::new(*index))?),
+                    Param::Resource(index) => app::Param::Resource(table.push(Res(*index))?),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -177,6 +180,9 @@ pub struct EntityCommands(Entity);
 pub struct EntityId(Entity);
 /// By its index among those declared.
 pub struct System(usize);
+
+/// By its index among the queries.
+pub struct Res(usize);
 
 pub struct Query {
     index: usize,
@@ -248,7 +254,7 @@ impl app::HostSystem for Host {
     }
 
     fn add_commands(&mut self, system: Resource<System>) -> wasmtime::Result<()> {
-        self.declaration(&system)?.params.push(None);
+        self.declaration(&system)?.params.push(ParamFor::Commands);
         Ok(())
     }
 
@@ -258,7 +264,23 @@ impl app::HostSystem for Host {
         query: Vec<ecs::QueryFor>,
     ) -> wasmtime::Result<()> {
         let items = query.into_iter().map(QueryFor::from).collect();
-        self.declaration(&system)?.params.push(Some(items));
+        self.declaration(&system)?
+            .params
+            .push(ParamFor::Query(items));
+        Ok(())
+    }
+
+    fn add_resource(
+        &mut self,
+        system: Resource<System>,
+        access: ecs::ResourceFor,
+    ) -> wasmtime::Result<()> {
+        let access = match access {
+            ecs::ResourceFor::Ref(name) => ResourceFor::Ref(name),
+            ecs::ResourceFor::Mut(name) => ResourceFor::Mut(name),
+        };
+        let params = &mut self.declaration(&system)?.params;
+        params.push(ParamFor::Resource(access));
         Ok(())
     }
 
@@ -307,6 +329,23 @@ impl ecs::HostCommands for Host {
     ) -> wasmtime::Result<Resource<EntityCommands>> {
         let EntityId(entity) = *self.table.get(&entity)?;
         Ok(self.table.push(EntityCommands(entity))?)
+    }
+
+    fn insert_resource(
+        &mut self,
+        _: Resource<Commands>,
+        name: types::Name,
+        value: types::Json,
+    ) -> wasmtime::Result<()> {
+        trap(world::insert_resource(name, value))
+    }
+
+    fn remove_resource(
+        &mut self,
+        _: Resource<Commands>,
+        name: types::Name,
+    ) -> wasmtime::Result<()> {
+        trap(world::remove_resource(name))
     }
 
     fn drop(&mut self, commands: Resource<Commands>) -> wasmtime::Result<()> {
@@ -388,6 +427,23 @@ impl ecs::HostQuery for Host {
 
     fn drop(&mut self, query: Resource<Query>) -> wasmtime::Result<()> {
         self.table.delete(query)?;
+        Ok(())
+    }
+}
+
+impl ecs::HostRes for Host {
+    fn get(&mut self, resource: Resource<Res>) -> wasmtime::Result<Option<types::Json>> {
+        let Res(query) = *self.table.get(&resource)?;
+        trap(world::get_resource(query))
+    }
+
+    fn set(&mut self, resource: Resource<Res>, value: types::Json) -> wasmtime::Result<()> {
+        let Res(query) = *self.table.get(&resource)?;
+        trap(world::set_resource(query, value))
+    }
+
+    fn drop(&mut self, resource: Resource<Res>) -> wasmtime::Result<()> {
+        self.table.delete(resource)?;
         Ok(())
     }
 }

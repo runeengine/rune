@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 struct Enemy {
+    /// A second.
     speed: f32,
 }
 
@@ -24,12 +25,12 @@ fn setup(app: &mut App) {
 }
 
 fn spawn(commands: Commands) {
-    commands.spawn((Enemy { speed: 2.0 }, Transform::default()));
+    commands.spawn((Enemy { speed: 60.0 }, Transform::default()));
 }
 
-fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
+fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>, time: Res<Time>) {
     for (mut transform, enemy) in enemies {
-        transform.position[0] += enemy.speed;
+        transform.position[0] += enemy.speed * time.delta;
     }
 }
 ```
@@ -37,10 +38,12 @@ fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
 `rune scribe new` starts a mod with it, and [Writing a mod](https://docs.runeengine.org/writing-a-mod.html) says
 how to go on.
 
-- **Values are copies.** What is behind `Ref` and `Mut` was JSON, and is the mod's own. A `Mut` that was changed is
-  written back when it goes out of scope.
+- **Values are copies.** What is behind `Ref`, `Mut`, `Res` and `ResMut` was JSON, and is the mod's own. A `Mut` or
+  `ResMut` that was changed is written back when it goes out of scope.
 - **Nothing in memory stays** from one run of a system to the next: each has a new instance of the mod. Keep it in
-  components.
+  components, or in a `Resource`, which there is one of.
+- **A system that takes a `Res` or `ResMut` is not run** while there is no such resource. With `Option` around it, it
+  is.
 - **Systems cannot capture anything.** The compiler refuses closures that do.
 
 It is made for the interface `rmod:api`, in `wit`, which `rune_mod::api` has as it is. A new version of that is a

@@ -23,7 +23,7 @@ extern "C" {
     fn setup(id: u32) -> String;
 
     #[wasm_bindgen(catch)]
-    fn run(id: u32, system: u32, params: &[i32]) -> Result<(), JsValue>;
+    fn run(id: u32, system: u32, params: &[u32]) -> Result<(), JsValue>;
 }
 
 pub struct Engine;
@@ -69,11 +69,13 @@ impl Module {
 
     /// Runs the system that the mod calls `system`, in a new instance of the mod.
     pub fn run(&self, system: u32, params: &[Param]) -> Result<()> {
-        let params: Vec<i32> = params
+        // For each what it is, and its index.
+        let params: Vec<u32> = params
             .iter()
-            .map(|param| match param {
-                Param::Commands => -1,
-                Param::Query(index) => *index as i32,
+            .flat_map(|param| match param {
+                Param::Commands => [0, 0],
+                Param::Query(index) => [1, *index as u32],
+                Param::Resource(index) => [2, *index as u32],
             })
             .collect();
         run(self.0, system, &params).map_err(error)
@@ -136,5 +138,21 @@ impl Host {
         value: Vec<u8>,
     ) -> Result<(), JsError> {
         js(world::set(query, Entity::from_bits(entity), index, value))
+    }
+
+    pub fn get_resource(&self, query: usize) -> Result<Option<Vec<u8>>, JsError> {
+        js(world::get_resource(query))
+    }
+
+    pub fn set_resource(&self, query: usize, value: Vec<u8>) -> Result<(), JsError> {
+        js(world::set_resource(query, value))
+    }
+
+    pub fn insert_resource(&self, name: String, value: Vec<u8>) -> Result<(), JsError> {
+        js(world::insert_resource(name, value))
+    }
+
+    pub fn remove_resource(&self, name: String) -> Result<(), JsError> {
+        js(world::remove_resource(name))
     }
 }

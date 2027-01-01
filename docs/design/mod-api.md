@@ -1,9 +1,9 @@
 # The interface of mods
 
-Status: draft. The [first step](#steps) is implemented: `rmod:api` with entities, queries, commands and configs, in
-[`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library [`rune_mod`](../../crates/rune_mod). It took the
-place of wasvy's interface, `wasvy:ecs@0.0.11`. Resources, events and assets are designed here, and not there yet.
-Most of it is not bound to Rune or Bevy.
+Status: draft. The first two [steps](#steps) are implemented: `rmod:api` with entities, queries, commands, configs and
+resources, in [`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library
+[`rune_mod`](../../crates/rune_mod). It took the place of wasvy's interface, `wasvy:ecs@0.0.11`. Events and assets are
+designed here, and not there yet. Most of it is not bound to Rune or Bevy.
 
 What is said of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code. [What was tried](#what-was-tried) has been
 run.
@@ -227,7 +227,8 @@ meant, does not ask other runtimes to do the same, and can stay when Bevy change
 
 **This is where a mod keeps state**: a score, or whose turn it is. Until now that took an entity that only it knew.
 
-Mods can also query such a component as before. That is not prevented, but not the way to do it.
+Mods can also query one of Bevy as before. That is not prevented, but not the way to do it. Those of mods are only
+reached as resources: the same name in a query is another thing, or is refused if it starts with `rmod:resource/`.
 
 ## Events
 
@@ -450,7 +451,8 @@ What a function takes says what the system asks for:
 ### Types it has
 
 The library has a type for each common name: `Transform` and `Time` above. They are its own and not those of Bevy,
-which would make mods larger and bind them to its version.
+which would make mods larger and bind them to its version. `Time` has `delta` as an `f32`, as positions are, and
+`elapsed` as an `f64`, which stays exact when a game runs for long.
 
 For a type of Bevy, a mod writes its own, with the name `rune:bevy/...`. If the mod changes it, it has to have all
 fields: what is left out when a component is set is [as by default](mod-config.md#using-it), not as it was.
@@ -486,7 +488,8 @@ that is not the place of such a function traps.
 - **Which mod is running**: each is loaded from an asset source of its own, `rmod-<id>`. `bevy_rune` gives `mod_host`
   the config for each, and the loader finds it by the source of the file.
 - **Resources** are queries with one component, so that Bevy sees what a system uses as it does now. Those of mods are
-  registered under their name, as their components are, and marked as resources for Bevy.
+  registered under their name, apart from components, and marked as resources for Bevy. Bevy knows nothing else of
+  them: there is no type for reflection.
 - **Events** are one Rust type, `Messages` of it under a name for each event, each a resource. Two systems that write
   different events can run at the same time. A system of `mod_host` drops old ones when Bevy drops its own. How far a
   system has read is kept next to its queries.
@@ -504,7 +507,7 @@ that is not the place of such a function traps.
 | | |
 |---|---|
 | A mod reads `Time<()>` by a query, in today's runtime without a window | Yes, with `delta_secs`. There is one result |
-| It changes `Time<Virtual>`, by setting what it got | Setting works. Whether the time then runs differently was not looked at |
+| It changes `Time<Virtual>`, by setting what it got with another `relative_speed` | Yes, and Bevy uses it from the next frame on |
 | A query for `ButtonInput<KeyCode>` there | No results, as it is not there without a window. With one: not tried |
 | A resource without a Rust type in Bevy: made, replaced, changed by a query, removed and made again | Yes, there is never more than one |
 | Two events of one Rust type under two names | Yes, they do not mix, and a reader gets each once |
@@ -517,19 +520,20 @@ that is not the place of such a function traps.
 | A mod that does not use `assets` | Does not import it |
 | `assets` in a second package, `rune:api`, used by the same library | Only a mod that calls it imports `rune:api` |
 
-Not tried: this package in Rune's runtime, and by jco in a browser. The small program has no common names either: it
+Entities, configs and resources run in Rune's runtime since, natively and by jco in a browser. The rest was only tried
+as above. The small program has no common names either: it
 has values of its own under them, and nothing was changed to types of Bevy. It has no assets.
 
 ## Steps
 
-Each is of use without the next. Each comes with a mod that is run both natively and in a browser. The first is
-done.
+Each is of use without the next. Each comes with a mod that is run both natively and in a browser. The first two
+are done.
 
 1. **The base, with config and `rmod:transform`, and the library**: `rmod:api` in place of `wasvy:ecs`, for the
    template of `scribe new`, the examples and the book too. This changes the code of every mod. The later steps add
    kinds of params, for which mods only have to be built again with a new version of the library.
-2. **Resources**, in the library too as all that follows, and `rmod:time` in the examples, which turn things by frame
-   today.
+2. **Resources**, in the library too as all that follows, and `rmod:time` in the examples, which turned things by
+   frame before.
 3. **Events**.
 4. **Assets**, with `x-rmod-asset`. The keyword needs nothing of the other steps, and can come before them.
 

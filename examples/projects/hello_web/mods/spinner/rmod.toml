@@ -3,7 +3,7 @@
 [mod]
 name = "spinner"
 version = "0.1.0"
-description = "Shows text and turns it every frame"
+description = "Shows text and turns it"
 entry = "spinner.wasm"
 
 [config]

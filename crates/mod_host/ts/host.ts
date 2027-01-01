@@ -23,7 +23,10 @@ interface Exports {
   run(system: number, params: Param[]): void;
 }
 
-type Param = { tag: "commands"; val: Commands } | { tag: "query"; val: Query };
+type Param =
+  | { tag: "commands"; val: Commands }
+  | { tag: "query"; val: Query }
+  | { tag: "resource"; val: Res };
 
 interface Mod {
   instantiate: Instantiate;
@@ -34,6 +37,13 @@ interface Mod {
 
 /** The `query-for` of the interface. */
 type QueryFor = { tag: "ref" | "mut" | "with" | "without"; val: string };
+/** Its `resource-for`. */
+type ResourceFor = { tag: "ref" | "mut"; val: string };
+/** `ParamFor` in ../src/system.rs. */
+type ParamFor =
+  | { tag: "commands" }
+  | { tag: "query"; val: QueryFor[] }
+  | { tag: "resource"; val: ResourceFor };
 /** Its `components`, by name. */
 type Components = [name: string, value: Uint8Array][];
 
@@ -41,8 +51,7 @@ type Components = [name: string, value: Uint8Array][];
 interface Declaration {
   id: number;
   name: string;
-  /** The items of a query, or `null` for commands. */
-  params: (QueryFor[] | null)[];
+  params: ParamFor[];
   schedules: string[];
   before: number[];
   after: number[];
@@ -99,17 +108,30 @@ export function setup(id: number): string {
   return JSON.stringify({ systems, error });
 }
 
-/** Runs the system that the mod calls `system`, in a new instance. `params`: a query, or -1 for commands. */
-export function run(id: number, system: number, params: Int32Array): void {
-  const param = (query: number): Param =>
-    query < 0 ? { tag: "commands", val: new Commands() } : { tag: "query", val: new Query(query) };
+/** Runs the system that the mod calls `system`, in a new instance. `params`: for each its kind, and an index. */
+export function run(id: number, system: number, params: Uint32Array): void {
+  const given: Param[] = [];
+  for (let i = 0; i < params.length; i += 2) given.push(param(params[i], params[i + 1]));
   try {
-    instance(id).run(system, Array.from(params, param));
+    instance(id).run(system, given);
   } catch (e) {
     throw new Error(message(e));
   } finally {
     flush();
     running = undefined;
+  }
+}
+
+function param(kind: number, index: number): Param {
+  switch (kind) {
+    case 0:
+      return { tag: "commands", val: new Commands() };
+    case 1:
+      return { tag: "query", val: new Query(index) };
+    case 2:
+      return { tag: "resource", val: new Res(index) };
+    default:
+      throw new Error(`there is no param of the kind ${kind}`);
   }
 }
 
@@ -158,10 +180,13 @@ class System {
     systems.push(this.declaration);
   }
   addCommands(): void {
-    this.declaration.params.push(null);
+    this.declaration.params.push({ tag: "commands" });
   }
   addQuery(items: QueryFor[]): void {
-    this.declaration.params.push(items);
+    this.declaration.params.push({ tag: "query", val: items });
+  }
+  addResource(access: ResourceFor): void {
+    this.declaration.params.push({ tag: "resource", val: access });
   }
   before(other: System): void {
     this.declaration.before.push(other.index);
@@ -190,6 +215,12 @@ class Commands {
   }
   entity({ entity }: Entity): EntityCommands {
     return new EntityCommands(entity);
+  }
+  insertResource(name: string, value: Uint8Array): void {
+    host.insert_resource(name, value);
+  }
+  removeResource(name: string): void {
+    host.remove_resource(name);
   }
 }
 
@@ -232,6 +263,20 @@ class Query {
   }
 }
 
+class Res {
+  private readonly query: number;
+
+  constructor(query: number) {
+    this.query = query;
+  }
+  get(): Uint8Array | undefined {
+    return host.get_resource(this.query);
+  }
+  set(value: Uint8Array): void {
+    host.set_resource(this.query, value);
+  }
+}
+
 class QueryResult {
   private readonly query: number;
   private readonly id: bigint;
@@ -270,7 +315,7 @@ const interfaces: Record<string, object> = {
   ...wasi,
   "rmod:api/app": { App, System },
   "rmod:api/config": { get: () => running!.config },
-  "rmod:api/ecs": { Commands, Component, Entity, EntityCommands, Query, QueryResult },
+  "rmod:api/ecs": { Commands, Component, Entity, EntityCommands, Query, QueryResult, Res },
 };
 
 /** What mods import. One that needs anything else cannot run, as natively. */

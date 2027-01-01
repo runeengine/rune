@@ -1,8 +1,8 @@
-//! What systems can take, but for queries.
+//! What systems can take, but for queries and resources.
 
 use crate::api::rmod::api::app::{self, Param};
 use crate::api::rmod::api::{config as api_config, ecs};
-use crate::{Component, Entity, from_json, to_json};
+use crate::{Component, Entity, Resource, from_json, to_json};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::ops::Deref;
@@ -15,11 +15,11 @@ pub trait SystemParam: Sized {
     /// Asks for it, in `setup`.
     fn declare(system: &app::System);
 
-    /// Takes what [`declare`](Self::declare) asked for.
-    fn take(params: &mut Params) -> Self;
+    /// Takes what [`declare`](Self::declare) asked for. Without it, the system is not run this time.
+    fn take(params: &mut Params) -> Option<Self>;
 }
 
-/// Spawns and changes entities. That happens once the system has run.
+/// Spawns and changes entities, and makes resources. That happens once the system has run.
 pub struct Commands(ecs::Commands);
 
 impl SystemParam for Commands {
@@ -27,9 +27,9 @@ impl SystemParam for Commands {
         system.add_commands();
     }
 
-    fn take(params: &mut Params) -> Self {
+    fn take(params: &mut Params) -> Option<Self> {
         match params.next() {
-            Some(Param::Commands(commands)) => Self(commands),
+            Some(Param::Commands(commands)) => Some(Self(commands)),
             _ => unreachable!("the runtime gives what was asked for"),
         }
     }
@@ -46,6 +46,17 @@ impl Commands {
 
     pub fn entity(&self, entity: &Entity) -> EntityCommands {
         EntityCommands(self.0.entity(entity))
+    }
+
+    /// Replaces the one that is there already. Only for resources of mods.
+    pub fn insert_resource<R: Resource + Serialize>(&self, resource: R) {
+        self.0
+            .insert_resource(R::NAME, &to_json(R::NAME, &resource));
+    }
+
+    /// Does nothing if there is none. Only for resources of mods.
+    pub fn remove_resource<R: Resource>(&self) {
+        self.0.remove_resource(R::NAME);
     }
 }
 
@@ -116,8 +127,8 @@ impl<T> Config<T> {
 impl<T: DeserializeOwned> SystemParam for Config<T> {
     fn declare(_: &app::System) {}
 
-    fn take(_: &mut Params) -> Self {
-        Self(config())
+    fn take(_: &mut Params) -> Option<Self> {
+        Some(Self(config()))
     }
 }
 
