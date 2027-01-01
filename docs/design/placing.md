@@ -102,7 +102,7 @@ are](mod-config.md#toml-only). Each `[[entity]]` may have
 | `mods.<alias>.<component>` | The values of a component of a mod in `[mods]` of `rune.toml` |
 | `rune.<component>` | The values of [one that Rune has](#what-rune-has) |
 
-What exactly holds is in the [specification](../../spec/rpak.md#scenes).
+What exactly holds is in the [specification](../spec/rpak.md#scenes).
 
 - **`mods` and `rune` are apart**, so that an alias can be anything. `rune` is the name of the runtime, as in `[compat]`
   and in `x-rune-`. The format itself knows no runtime: others would have their own, and ignore this one.
