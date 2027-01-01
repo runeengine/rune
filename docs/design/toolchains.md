@@ -189,9 +189,11 @@ rune toolchain install --from rune-runtime-0.3.2-x86_64-pc-windows-msvc.tar.gz  
 rune toolchain remove 0.3.2
 rune toolchain gc                    # remove versions no known project or rpak uses
 rune toolchain link dev ./target/debug   # a local build, for engine development
-rune +0.4 run                        # use another version once
+rune +0.4 run                        # use another version once; also for `rune check`
 rune run -- --level 2                # arguments for the project
 rune run --offline                   # do not look for a newer release this time
+rune check                           # find what is wrong with a project, without starting it
+rune toolchain list --format json    # for programs; `toon` for coding agents (see agents.md)
 rune completions powershell          # what a shell, carapace, inshellisense or usage completes it by
 rune self uninstall                  # remove the front, if its installer installed it
 ```

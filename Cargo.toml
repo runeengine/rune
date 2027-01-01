@@ -79,6 +79,8 @@ carapace_spec_clap = "1.2.3"
 clap = { version = "4.5.48", features = ["derive"] }
 clap_complete = "4.6.5"
 clap_usage = "5.0.0"
+# Without its command, which is most of it.
+toon-format = { version = "0.7.0", default-features = false }
 self-replace = "1.5.0"
 
 # Clients

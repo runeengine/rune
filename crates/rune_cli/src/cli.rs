@@ -1,6 +1,7 @@
 mod styles;
 
 use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
+use scribe::output::Output;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -42,6 +43,8 @@ pub enum Commands {
     Init(InitArgs),
     /// Run a Rune project
     Run(RunArgs),
+    /// Find what is wrong with a Rune project, without starting it
+    Check(CheckArgs),
     /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
     Pack(PackArgs),
     /// Write and show the configs of a project's mods
@@ -124,6 +127,24 @@ pub struct RunArgs {
 }
 
 #[derive(Args)]
+pub struct CheckArgs {
+    /// Path of the project directory. Defaults to the current directory.
+    #[arg(value_hint = ValueHint::DirPath)]
+    pub path: Option<PathBuf>,
+
+    /// Do not download missing mods (also RUNE_OFFLINE=1)
+    #[arg(long)]
+    pub offline: bool,
+
+    /// Do not build the project's own mods written in Rust: use their components as they are
+    #[arg(long)]
+    pub no_build: bool,
+
+    #[command(flatten)]
+    pub output: Output,
+}
+
+#[derive(Args)]
 pub struct PackArgs {
     /// Path of the project directory to pack. Defaults to the current directory.
     #[arg(value_hint = ValueHint::DirPath)]
@@ -167,6 +188,8 @@ pub enum ConfigCommand {
         module: Option<String>,
         #[command(flatten)]
         project: ConfigProject,
+        #[command(flatten)]
+        output: Output,
     },
 }
 
@@ -196,9 +219,14 @@ pub enum RpakCommand {
         /// List every file in it, with the size of each
         #[arg(long)]
         files: bool,
+        #[command(flatten)]
+        output: Output,
     },
     /// List the rpaks that are unpacked, with the hash and size of each
-    List,
+    List {
+        #[command(flatten)]
+        output: Output,
+    },
     /// Remove unpacked rpaks; the .rpak files they came from are kept
     Remove {
         /// Which: NAME, NAME@VERSION, or the start of a hash, as `rune rpak list` shows
@@ -222,7 +250,10 @@ pub struct ToolchainArgs {
 #[derive(Subcommand)]
 pub enum ToolchainCommand {
     /// List installed and linked toolchains, and the one this project would use
-    List,
+    List {
+        #[command(flatten)]
+        output: Output,
+    },
     /// Download and install the newest runtime matching a version requirement, or install
     /// one from a local archive
     Install {

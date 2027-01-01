@@ -1,7 +1,7 @@
 # Rune for coding agents
 
-Status: a direction, decided; none of [the steps](#steps) is implemented. Each can be started on its own. What is said
-here of `rune` today is from reading its code, in January 2027.
+Status: decided. [All steps](#steps) are implemented but one, that `rune` gets skills and `AGENTS.md` by itself. What
+[Why](#why) says is how `rune` was before, in January 2027.
 
 How Rune can be made easy to use for coding agents, such as Claude Code and Codex: programs that make and change a
 project for someone, by editing its files and running commands.
@@ -33,7 +33,7 @@ have schemas. What is missing:
 A skill is a directory with a `SKILL.md`: instructions that an agent reads when a task needs them. Several agents read the
 same format.
 
-- **The first is for making a mod**: start it, name it in `rune.toml`, build it, run it, and read what went wrong.
+- **The first is for [making a mod](../../skills/make-a-rune-mod/SKILL.md)**: start it, name it in `rune.toml`, build it, run it, and read what went wrong.
 - **Short, with links**: it says in which order to do things and what agents get wrong. How things are is in
   [the book](../../book/src/writing-a-mod.md) and [the specifications](../spec/rmod.md), which it links to. A copy would be
   outdated soon.
@@ -88,37 +88,45 @@ than 0. As JSON:
 ```json
 {
   "error": {
-    "code": "no-toolchain",
-    "message": "no installed toolchain matches 0.3",
-    "hint": "rune toolchain install 0.3"
+    "code": "no-project",
+    "message": "failed to read /home/alice/game/rune.toml: No such file or directory (os error 2)",
+    "hint": null,
+    "file": "rune.toml"
   }
 }
 ```
 
 - `code` is for programs: it stays the same when the message is worded better.
 - `message` is what people are told.
-- `hint` is what to do about it, and is left out where nobody can say.
+- `hint` is what to do about it, and `file` the file of the project that is wrong, by its path in there. They are `null`
+  where nobody can say, and not left out: TOON writes a list as a table only if all in it have the same fields.
+
+`rune check` and `rune config show` look for what is wrong, so they have a list of these, `problems`, in what they print,
+and no `error`. They exit with 1 if it is not empty.
 
 Exit codes stay as they are: 0, 1 for any failure, and 2 for arguments that are wrong. `code` tells failures apart by
 name, where numbers would need a list to be understood, and could hardly be changed once scripts rely on them.
 
-Errors are strings in much of `rune_cli`, so they need types first. That makes it a step of its own.
+Only what these commands can come across has a code. Other errors of `rune_cli` are still strings.
 
 ### stdout for people
 
-`rune run` prints `Running: ...` on stdout, where what the project prints goes too. That line belongs on stderr, whoever
-reads it.
+`rune run` prints `Running: ...` on stderr, since what the project prints goes to stdout.
 
 ## Checking a project
 
 `rune check` does what `rune run` does up to starting the runtime, and stops there: it reads `rune.toml`, builds and resolves
 the mods, and checks configs, scenes and what mods require of the runtime.
 
-- **All it finds, not the first**: whoever corrects one mistake at a time has to run it for each. Configs and scenes
-  each tell all that is wrong in them already, but scenes are only read once the configs are right.
+- **All it finds, not the first**: whoever corrects one mistake at a time has to run it for each. Mods that do not fit,
+  configs and scenes are all told at once. Only where the mods themselves are not there, such as when one cannot be built,
+  nothing else can be checked.
 - **The same code as `rune run`**: what passes one must not fail the other. It is that code with an end, not a second
   check beside it.
 - **Where it is wrong**: the file, and the place in it, as far as they are known. With `--format`, as a list.
+- **Nothing is installed**: what mods require is checked against the installed runtime that the project would run with. If
+  there is none, a note says so, and that is not a problem of the project: in CI there may be no need for one.
+- **Downloads and builds as `rune run` does**, and writes `rune.lock`, so `--offline` and `--no-build` are there too.
 - **What it cannot find** is what only running shows, such as a mod that panics. An end for `rune run`, after some time or
   frames, would help there, and is not designed yet.
 
@@ -133,17 +141,17 @@ It is as useful in CI, and to people without an agent.
 
 ## Steps
 
-The second needs the first, and the fourth the third. Otherwise, any can come first.
-
-1. **A skill** for making a mod. It changes no code, and likely helps most, so it comes first. Until the next step, it is
-   copied from this repository by hand.
-2. **Releasing and writing them**: the archive in releases, and `AGENTS.md` and the skills by `rune new`.
-3. **`--format json`** and **`--format toon`** for commands that show something, and `Running: ...` on stderr.
-4. **Failures in that format** too, with types for errors.
-5. **`rune check`**, first for people, and with `--format` once that is there.
+1. **A skill** for making a mod: done. Until the next step, it is copied from this repository by hand.
+2. **Releasing and writing them**: the archive in releases, and `AGENTS.md` and the skills by `rune new`. Not done.
+3. **`--format json`** and **`--format toon`** for commands that show something, and `Running: ...` on stderr: done.
+4. **Failures in that format** too, with types for errors: done.
+5. **`rune check`**: done.
 
 ## Open questions
 
+- **What fails without a word**: trying the skill showed two things that an agent can hardly find out. A query for a component
+  with a misspelled type path finds nothing, and with `--minimal`, a system that asks for a `Transform` does not run at all,
+  as there is neither the component nor a log. The runtime should say so.
 - **Getting them later**: how a project gets new ones when it moves to another runtime, or gets them at all if it was made
   without, and what happens to an `AGENTS.md` that was edited since.
 - **Agents that read other files**: where each looks for skills, and for `AGENTS.md` under a name of its own.
