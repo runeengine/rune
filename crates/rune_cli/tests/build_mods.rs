@@ -198,3 +198,43 @@ fn a_config_schema_is_made_of_the_code() {
     project.write("config/ui.toml", "speed = 3");
     assert_succeeds(&project.rune(&["pack"]));
 }
+
+#[test]
+fn component_schemas_are_made_of_the_code() {
+    let project = Project::new();
+    let example = |schemas: &str| {
+        let code = format!("fn main() {{ print!(\"{{}}\", r##\"{schemas}\"##); }}");
+        project.write("mods/ui/examples/component_schemas.rs", &code);
+    };
+    let schema = |fields: &str| {
+        format!(
+            "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n{fields}\n}}\n"
+        )
+    };
+    let enemy =
+        schema("  \"type\": \"object\",\n  \"properties\": { \"speed\": { \"maximum\": 3 } }");
+    let inner = enemy.trim_end().replace('\n', "\n  ");
+    let both = format!("{{\n  \"enemy\": {inner},\n  \"wall\": {inner}\n}}\n");
+    example(&both);
+    assert_fails(&project.rune(&["pack"]), "a table [components.<name>]");
+
+    let manifest = "[mod]\nname = \"ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
+                    [components]\nenemy.schema = \"made/enemy.json\"\nwall.schema = \"made/wall.json\"\n";
+    project.write("mods/ui/rmod.toml", manifest);
+    example("[]");
+    assert_fails(&project.rune(&["pack"]), "prints no JSON object of schemas");
+    example(&format!("{{ \"enemy\": {inner}, \"wall\": {{}} }}"));
+    assert_fails(&project.rune(&["pack"]), "prints no schema of `wall`");
+    assert!(!project.path("mods/ui/made").exists());
+
+    // Scenes are checked by them at once.
+    example(&both);
+    project.write("scenes/main.toml", "[[entity]]\nmods.ui.enemy.speed = 4\n");
+    assert_fails(&project.rune(&["pack"]), "4 is greater than the maximum");
+    for name in ["enemy", "wall"] {
+        let path = project.path(&format!("mods/ui/made/{name}.json"));
+        assert_eq!(fs::read_to_string(path).unwrap(), enemy);
+    }
+    project.write("scenes/main.toml", "[[entity]]\nmods.ui.enemy.speed = 3\n");
+    assert_succeeds(&project.rune(&["pack"]));
+}

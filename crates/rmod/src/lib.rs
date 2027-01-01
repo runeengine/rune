@@ -32,6 +32,8 @@ mod checksum;
 mod config_schema;
 mod content_hash;
 #[cfg(feature = "config")]
+mod embed;
+#[cfg(feature = "config")]
 mod fit;
 mod keywords;
 #[cfg(feature = "config")]
@@ -43,8 +45,12 @@ mod project_only;
 
 pub use checksum::{Checksum, ParseChecksumError};
 #[cfg(feature = "config")]
-pub use config_schema::{About, ConfigError, ConfigSchema, check as check_config_schema};
+pub use config_schema::{
+    About, ConfigError, ConfigSchema, check as check_config_schema, check_component_schema,
+};
 pub use content_hash::ContentHash;
+#[cfg(feature = "config")]
+pub use embed::embed;
 #[cfg(feature = "config")]
 pub use fit::Fit;
 pub use keywords::{AssetKeyword, Keywords};

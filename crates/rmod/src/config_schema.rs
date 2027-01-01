@@ -23,7 +23,7 @@ const MAX_PATTERNS: usize = 256;
 const MAX_PATTERN_SIZE: usize = 1024 * 1024;
 
 /// Keywords whose value is a schema.
-const SCHEMA: [&str; 11] = [
+pub(crate) const SCHEMA: [&str; 11] = [
     "additionalProperties",
     "contains",
     "contentSchema",
@@ -37,9 +37,9 @@ const SCHEMA: [&str; 11] = [
     "unevaluatedProperties",
 ];
 /// Keywords whose value is a list of schemas.
-const SCHEMA_LIST: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
+pub(crate) const SCHEMA_LIST: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
 /// Keywords whose value has schemas by names of the author's.
-const SCHEMA_MAP: [&str; 4] = [
+pub(crate) const SCHEMA_MAP: [&str; 4] = [
     "$defs",
     "dependentSchemas",
     "patternProperties",
@@ -249,12 +249,19 @@ impl Default for ComponentLimits {
     }
 }
 
+/// Checks that `schema` is one of a component, by the `keywords` of a runtime, and returns it, or says why it is not.
+/// Those of all components of a mod have to fit the limits together, which only
+/// [`Package::check_schemas`](crate::Package::check_schemas) checks.
+pub fn check_component_schema(schema: &str, keywords: Keywords<'_>) -> Result<Value, String> {
+    check_component(schema, keywords, &mut ComponentLimits::default())
+}
+
 /// Checks that `schema` is one of a component, within what is `left` for it, which it takes from.
 pub(crate) fn check_component(
     schema: &str,
     keywords: Keywords<'_>,
     left: &mut ComponentLimits,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     left.size = left.size.checked_sub(schema.len()).ok_or_else(|| {
         let max = MAX_SIZE / 1024;
         format!("the schemas of all components together are larger than {max} KiB")
@@ -269,7 +276,8 @@ pub(crate) fn check_component(
     left.patterns = left.patterns.checked_sub(walk.patterns).ok_or_else(|| {
         format!("the schemas of all components together have more than {MAX_PATTERNS} patterns")
     })?;
-    check_all(&schema, &walk.definitions)
+    check_all(&schema, &walk.definitions)?;
+    Ok(schema)
 }
 
 /// Reads `schema` and checks what does not take building a validator of it.
@@ -358,7 +366,7 @@ fn at(pointer: &str) -> String {
 }
 
 /// `pointer` with everything escaped that a URI fragment cannot have.
-fn fragment(pointer: &str) -> String {
+pub(crate) fn fragment(pointer: &str) -> String {
     let mut fragment = String::new();
     for byte in pointer.bytes() {
         match byte {
@@ -475,7 +483,7 @@ impl Walk<'_> {
 }
 
 /// `name` as a part of a JSON pointer.
-fn escape(name: &str) -> String {
+pub(crate) fn escape(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 

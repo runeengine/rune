@@ -120,7 +120,7 @@ An example of the crate, `examples/config_schema.rs`, prints it, and `scribe bui
 the file. So scribe knows nothing of schemars or how a crate is laid out, and what is published is a
 plain file, which people can review and which other tools read without Rust. The example runs outside of the
 runtime, as the `build.rs` of a crate does. Other languages have such tools too, and the schema can always be
-written by hand.
+written by hand. The schemas of [components](placing.md#writing-one) are made in the same way, by another example.
 
 ### Defaults
 
