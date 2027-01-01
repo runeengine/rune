@@ -5,7 +5,7 @@ use registry_core::{
     issue_token,
 };
 use rmod::{Checksum, Package};
-use rmod_api::{ErrorCode, Role, SearchQuery};
+use rmod_api::{ErrorCode, Role, SearchQuery, TokenExchange, TokenRequest};
 use rmod_client::{Client, Error};
 use rmod_registry::{MemoryPackageStore, Registry, router};
 use semver::Version;
@@ -202,6 +202,33 @@ fn changes_need_a_token() {
     }
     let err = anonymous.scope("@alice").unwrap_err();
     assert!(matches!(err, Error::InvalidScope(_)), "{err}");
+}
+
+#[test]
+fn asks_for_a_token_in_the_browser() {
+    let (url, _) = start_registry();
+    let client = Client::new(&url);
+    let request = TokenRequest {
+        port: 4567,
+        state: "s-1".into(),
+        code_challenge: "c_2".into(),
+        name: "scribe on Alice & Bob's".into(),
+        permissions: "publish_new yank".into(),
+    };
+    assert_eq!(
+        client.token_request_url(&request),
+        format!(
+            "{url}/account/tokens/request?port=4567&state=s%2D1&code_challenge=c%5F2\
+             &name=scribe%20on%20Alice%20%26%20Bob%27s&permissions=publish%5Fnew%20yank"
+        )
+    );
+    let exchange = TokenExchange {
+        code: "unknown".into(),
+        code_verifier: "verifier".into(),
+    };
+    let err = client.exchange_token(&exchange).unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::BadRequest), "{err}");
+    assert!(err.to_string().contains("works once"), "{err}");
 }
 
 /// Answers every request with `status` and `body`, for `requests` requests.

@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use jiff::{SignedDuration, Timestamp};
 use maud::html;
+use registry_core::signin::is_pkce_challenge;
 use registry_core::web::{
     SESSION_COOKIE, WebConfig, WebError, WebResult, cookie, current_user, page, require_user,
     set_cookie, sign_out_url, signed_in_login,
@@ -93,13 +94,6 @@ async fn home<A, S: SiteStore>(
     Ok(page(&server.web, login.as_deref(), "", content).into_response())
 }
 
-/// Whether `s` can be a PKCE challenge made with `S256`: 32 bytes in base64url without padding.
-fn is_challenge(s: &str) -> bool {
-    s.len() == 43
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
 async fn authorize<A: AccountStore + 'static, S: SiteStore + 'static>(
     State(server): Shared<A, S>,
     headers: HeaderMap,
@@ -108,7 +102,7 @@ async fn authorize<A: AccountStore + 'static, S: SiteStore + 'static>(
     let Some(site) = server.sites.named(&query.site) else {
         return Err(WebError::not_found("No such site uses these accounts."));
     };
-    if !is_challenge(&query.code_challenge) || query.state.is_empty() {
+    if !is_pkce_challenge(&query.code_challenge) || query.state.is_empty() {
         return Err(WebError::bad_request(
             "The site did not ask to sign in the right way.",
         ));

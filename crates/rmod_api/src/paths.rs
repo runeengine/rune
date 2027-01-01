@@ -25,6 +25,9 @@ pub const SCOPE_ROUTE: &str = "/api/v1/scopes/{scope}";
 pub const SCOPE_MEMBERS_ROUTE: &str = "/api/v1/scopes/{scope}/members";
 pub const INFO_ROUTE: &str = "/api/v1/info";
 pub const ME_ROUTE: &str = "/api/v1/me";
+pub const TOKENS_ROUTE: &str = "/api/v1/tokens";
+/// A page for browsers, not part of the API proper.
+pub const TOKEN_REQUEST_ROUTE: &str = "/account/tokens/request";
 
 // Mod names are restricted to `[a-z0-9_-]`, with an `@` before the scope and a `/` after it (see
 // `rmod::is_valid_name`), and versions to semver, so neither needs percent-encoding.
@@ -76,6 +79,16 @@ pub fn info() -> String {
 /// The [`User`](crate::User) the request's token belongs to.
 pub fn me() -> String {
     ME_ROUTE.to_owned()
+}
+
+/// Exchanging a code for a token: [`TokenExchange`](crate::TokenExchange).
+pub fn tokens() -> String {
+    TOKENS_ROUTE.to_owned()
+}
+
+/// The page to open in a browser with a [`TokenRequest`](crate::TokenRequest) as its query.
+pub fn token_request() -> String {
+    TOKEN_REQUEST_ROUTE.to_owned()
 }
 
 #[cfg(test)]

@@ -32,7 +32,7 @@ Then, from the command line:
 
 ```sh
 export RUNE_REGISTRY=http://127.0.0.1:8080
-scribe login                   # save the token
+scribe login --paste           # save the token, pasted here
 scribe scope create @alice     # once: mods are named in a scope
 scribe publish <mod directory> # publish a built mod, such as `@alice/physics`
 ```
@@ -91,7 +91,8 @@ The server speaks plain HTTP. Put a reverse proxy that serves HTTPS in front of 
 
 ### Signing in
 
-People sign in at `/login` and create tokens at `/account` (see
+`scribe login` signs people in from the browser. They can also sign in at `/login` and create tokens at
+`/account` (see
 [`registry_core`](https://github.com/runeengine/rune/tree/main/crates/registry_core) for the pages and how identities are shared between
 registries). Each provider is optional; with none, accounts are made with `token create`.
 Pass secrets through the environment rather than as options.
@@ -179,7 +180,7 @@ cargo test -p runeengine_rmod_registry --features embedded
 ## Status
 
 - Implemented: publish, download, index, mod details, search, yank and unyank, managing
-  scopes, `GET /api/v1/me`, `GET /api/v1/info`;
+  scopes, `GET /api/v1/me`, `GET /api/v1/info`, `POST /api/v1/tokens`;
   signing in with WorkOS, GitHub or OpenID Connect and managing tokens and scopes in the browser;
   tokens for local accounts from the command line; pages for searching and browsing mods.
 - Not yet: searching in descriptions.
