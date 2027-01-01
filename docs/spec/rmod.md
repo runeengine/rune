@@ -55,6 +55,8 @@ schema = "config.schema.json"
 
 [components.enemy]                            # optional
 schema = "enemy.schema.json"
+signals.died = {}                             # optional
+actions.hit = { description = "Hurts it" }    # optional
 
 [dependencies]                                # optional
 pathfinding = "@bob/pathfinding@1.2"
@@ -97,9 +99,15 @@ entities and is for no one else need not be named.
 
 - `<name>` must be a [bare name](#names). A mod may name at most 64.
 - `schema`, which is required, is the [path](#paths) of the [JSON Schema](#schemas-of-components) of its values.
+- `signals`, which is optional, has what an entity with the component says has happened, such as `pressed` for a button.
+- `actions`, which is optional, has what an entity with it can be told to do, such as `open` for a door.
+
+Each key of `signals` and `actions` must be a [bare name](#names), and there may be at most 64 in each. The value is a
+table, which may have a `description` for people, and nothing else. They are for projects to join: when this button is
+pressed, open that door.
 
 A component is known by its name and that of the mod. How a mod finds it on entities, and gives it to them, is up
-to the runtime.
+to the runtime. So is how it gives a signal, and learns of an action.
 
 ### `[dependencies]`
 

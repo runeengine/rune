@@ -77,6 +77,14 @@
           "schema": {
             "description": "Path of the JSON Schema of its values, relative to this file",
             "$ref": "#/$defs/path"
+          },
+          "signals": {
+            "description": "What an entity with it says has happened, by names such as `pressed`. Projects join them to actions",
+            "$ref": "#/$defs/signals"
+          },
+          "actions": {
+            "description": "What an entity with it can be told to do, by names such as `open`",
+            "$ref": "#/$defs/signals"
           }
         }
       }
@@ -89,6 +97,21 @@
     }
   },
   "$defs": {
+    "signals": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^[a-z0-9_-]+$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "When it is given, or what it does, for people",
+            "type": "string"
+          }
+        }
+      }
+    },
     "name": {
       "type": "string",
       "pattern": "^(@[a-z0-9]+(-[a-z0-9]+)*/)?[a-z0-9_-]+$"

@@ -61,9 +61,9 @@ pub use outline::{Inside, Outline, OutlineItem, outline};
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};
 pub use passing::{Configs, Origin, PassError, Writer};
 pub use rmod_manifest::{
-    Compat, ComponentInfo, ConfigInfo, Dependency, Error as ManifestError, Item,
+    ActionInfo, Compat, ComponentInfo, ConfigInfo, Dependency, Error as ManifestError, Item,
     MANIFEST_FILE_NAME, Manifest, ModInfo, NotForRuntime, RuntimeTables, SchemaOf,
-    ScopedRequirement, check_path, config_to_json, inherit_version, invalid_alias,
+    ScopedRequirement, SignalInfo, check_path, config_to_json, inherit_version, invalid_alias,
     is_valid_bare_name, is_valid_name, is_valid_runtime_name, is_valid_scope, item_key,
     split_scope,
 };

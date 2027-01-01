@@ -20,6 +20,8 @@
   the content hash. Mods without one keep their hash. Earlier versions cannot read such rmods.
 - The format of rmods: `[components.<name>]` in `rmod.toml` names a component that others can give entities, with a
   JSON Schema as that of a config. Earlier versions cannot read such rmods.
+- The format of rmods: a component can have `signals` and `actions`, which projects are to join. Earlier versions cannot
+  read such rmods. `SignalInfo` and `ActionInfo` are from `runeengine_rmod_manifest`.
 - `Package::component_schemas`, and `ComponentInfo` and `SchemaOf` from `runeengine_rmod_manifest`.
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
