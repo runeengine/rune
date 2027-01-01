@@ -277,8 +277,8 @@ is in it. A registry should say so where games are published.
 Later, since [the launcher](../../crates/rpak_launcher) and [the registry](../../crates/rpak_registry) do not run
 or serve anything yet. They keep to the same contract.
 
-**The launcher** is to show the page in a window of its own, with a separate store for the saves of each
-game: see [Web exports in the launcher](launcher-web-exports.md).
+**The launcher** is to show the page inside its own window, and `rune run` in a native one, both with an engine that
+Rune downloads in place of the user's browser: see [An engine of our own for web exports](html-engine.md).
 
 **A site** needs an origin for each game too:
 
@@ -325,7 +325,8 @@ differ. It has no dependencies that a Worker cannot have.
 2. Done: `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
 3. Done: [a page in the book](../../book/src/games-of-other-engines.md) for authors: export to `assets`,
    write `rune.toml`, pack.
-4. [The launcher](launcher-web-exports.md), which is designed, and the registry, which is not.
+4. [An engine of our own](html-engine.md), for `rune run` and the launcher, which is designed.
+5. The registry, with a design of its own.
 
 Nothing should be published with `html = "1"` before [the rest is tried](#to-be-tried): until then the
 contract can still change.
@@ -363,7 +364,7 @@ Known already: projects in C# cannot be exported for the web with Godot 4.
 ## Open questions
 
 - **Removing a game's saves**, and **knowing when a game is closed**: `rune run` cannot, as the browser is the
-  user's. [The launcher](launcher-web-exports.md) is to do both.
+  user's. With [an engine of our own](html-engine.md) it can do both.
 - **`network` by site**: a list of sites in place of `true` tells people more, but authors have to know
   what the engine and its extensions connect to.
 
