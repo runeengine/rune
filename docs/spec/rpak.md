@@ -1,6 +1,7 @@
 # The rpak format
 
-Status: draft. It can change without notice until Rune 0.1.0.
+Status: draft. Until the Rune runtime is 1.0.0, it can change without notice, and old forms
+are not supported.
 
 An rpak is a packaged project, such as a game: its manifest, every mod it uses, their configs and its
 assets. This says what an rpak has to be, for whoever writes a project or a tool that makes or reads

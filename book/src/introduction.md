@@ -14,7 +14,8 @@ WebAssembly components, so they can be shared, versioned and combined without re
 engine. The `rune` command downloads the mods a project needs, picks a runtime it works with,
 and starts it.
 
-> **Early development.** Rune is at 0.0.x: anything can change from one version to the next.
+> **Early development.** Until the Rune runtime is 1.0.0, backward compatibility is not supported:
+> breaking changes go on in all code, documentation and database schemas.
 > This book follows the `main` branch, which can be ahead of the latest release.
 
 Start by [installing Rune](installing.md), then [start a project](starting-a-project.md) or

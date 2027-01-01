@@ -693,8 +693,8 @@ component(SPRITE, json!({ "image": { "Path": config.background } }))
   registry from before this**, since `rmod.toml` does not accept tables it does not know, nor
   dependencies that are tables. This is good: they would run it without its config.
 - **rpaks with `config/` are refused by them too**, as any file they do not expect.
-- **Runtimes from before this refuse the new list of mods.** Until 1.0 the contract may change in this
-  way. The front writes the new fields only for mods with a schema, so that other projects
+- **Runtimes from before this refuse the new list of mods.** Until the runtime is 1.0.0 the contract may
+  change in this way. The front writes the new fields only for mods with a schema, so that other projects
   still run.
 - **It should be settled before a public registry opens.** Published versions are never replaced, and
   the schema is in the content hash, so one in an old form stays for good.

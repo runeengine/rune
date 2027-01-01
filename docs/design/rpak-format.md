@@ -101,8 +101,8 @@ Rune has nothing to put in `[runtime.rune]` yet. Only the name and these rules a
 ## Replacing `[project] rune`
 
 `[project] rune` is removed, not deprecated: nothing reads it or warns about it. Nobody relies on it
-yet, and [nothing has to stay compatible](toolchains.md#while-the-runtime-is-at-00x) while the
-runtime is at 0.0.x. The changelog says what to write instead.
+yet, and [nothing has to stay compatible](toolchains.md#until-the-runtime-is-100) until the
+runtime is 1.0.0. The changelog says what to write instead.
 
 A project that still has it is then taken to work with any version, as an unknown field is ignored.
 
@@ -142,5 +142,5 @@ more of this neutral can wait until there is such a runtime.
 
 - **Newer rpaks in older readers**: whether a reader refuses or ignores a top-level table it does not
   know, and whether the manifest needs a version of its format to tell. It has to be settled before
-  0.1.0, when formats begin to be kept.
+  the runtime is 1.0.0, when formats begin to be kept.
 - **The same name twice**: who makes sure that two runtimes do not take the same one.
