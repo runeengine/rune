@@ -1,9 +1,9 @@
 # The interface of mods
 
-Status: draft. The first two [steps](#steps) are implemented: `rmod:api` with entities, queries, commands, configs and
-resources, in [`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library
-[`rune_mod`](../../crates/rune_mod). It took the place of wasvy's interface, `wasvy:ecs@0.0.11`. Events and assets are
-designed here, and not there yet. Most of it is not bound to Rune or Bevy.
+Status: draft. The first three [steps](#steps) are implemented: `rmod:api` with entities, queries, commands, configs,
+resources and events, in [`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library
+[`rune_mod`](../../crates/rune_mod). It took the place of wasvy's interface, `wasvy:ecs@0.0.11`. Assets are designed
+here, and not there yet. Most of it is not bound to Rune or Bevy.
 
 What is said of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code. [What was tried](#what-was-tried) has been
 run.
@@ -258,7 +258,8 @@ They wait until a system reads them, as Bevy's `Messages` do:
   cannot order their systems against each other, so which it is between mods must not matter.
 - **Events that nobody reads are dropped** after about two frames, or after two fixed steps if those are further
   apart. So systems in `FixedUpdate` miss none either.
-- **A mod that is loaded later misses what was before.** What is still true then belongs in a resource or a component,
+- **A mod that is loaded later misses what was before.** It gets all that is written once its systems are there, which
+  they are before its own `Startup`. What is still true then belongs in a resource or a component,
   not in an event.
 - **If a system fails after reading, its events are gone.**
 - **`entity` is apart from the value**, since an entity is a handle, which JSON cannot hold.
@@ -435,7 +436,7 @@ What a function takes says what the system asks for:
 | `Commands` | Spawns entities, and makes resources |
 | `Query<D, F>` | `D` is `Ref<C>`, `Mut<C>`, `Entity`, or several as a tuple. `F` is `With<C>` or `Without<C>` |
 | `Res<R>`, `ResMut<R>` | The system is not run while there is no such resource. With `Option` around it, it is |
-| `EventReader<E>`, `EventWriter<E>` | |
+| `EventReader<E>`, `EventWriter<E>` | `read()` gives each event with its entity. `write(e)`, or `write_about(&entity, e)` |
 | `Config<T>` | The config. `config::<T>()` is the same in `setup` |
 
 - **`Mut` and `ResMut` are written back** when they go out of scope, and only if they were changed. So looking at a
@@ -520,14 +521,14 @@ that is not the place of such a function traps.
 | A mod that does not use `assets` | Does not import it |
 | `assets` in a second package, `rune:api`, used by the same library | Only a mod that calls it imports `rune:api` |
 
-Entities, configs and resources run in Rune's runtime since, natively and by jco in a browser. The rest was only tried
+Entities, configs, resources and events run in Rune's runtime since, natively and by jco in a browser. The rest was only tried
 as above. The small program has no common names either: it
 has values of its own under them, and nothing was changed to types of Bevy. It has no assets.
 
 ## Steps
 
-Each is of use without the next. Each comes with a mod that is run both natively and in a browser. The first two
-are done.
+Each is of use without the next. Each comes with a mod that is run both natively and in a browser. The first
+three are done.
 
 1. **The base, with config and `rmod:transform`, and the library**: `rmod:api` in place of `wasvy:ecs`, for the
    template of `scribe new`, the examples and the book too. This changes the code of every mod. The later steps add

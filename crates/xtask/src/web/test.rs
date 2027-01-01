@@ -222,6 +222,9 @@ async fn interface_works(browser: &Browser, site: &Site, rpak: &Path) -> Result<
     let expected = [
         "interface: changed",
         "interface: found 2",
+        "interface: hit 1",
+        "interface: hit 2",
+        "interface: hurt 2",
         "interface: counted 3",
         "interface: removed",
     ];

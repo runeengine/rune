@@ -26,7 +26,9 @@ interface Exports {
 type Param =
   | { tag: "commands"; val: Commands }
   | { tag: "query"; val: Query }
-  | { tag: "resource"; val: Res };
+  | { tag: "resource"; val: Res }
+  | { tag: "event-reader"; val: EventReader }
+  | { tag: "event-writer"; val: EventWriter };
 
 interface Mod {
   instantiate: Instantiate;
@@ -43,7 +45,8 @@ type ResourceFor = { tag: "ref" | "mut"; val: string };
 type ParamFor =
   | { tag: "commands" }
   | { tag: "query"; val: QueryFor[] }
-  | { tag: "resource"; val: ResourceFor };
+  | { tag: "resource"; val: ResourceFor }
+  | { tag: "event-reader" | "event-writer"; val: string };
 /** Its `components`, by name. */
 type Components = [name: string, value: Uint8Array][];
 
@@ -130,6 +133,10 @@ function param(kind: number, index: number): Param {
       return { tag: "query", val: new Query(index) };
     case 2:
       return { tag: "resource", val: new Res(index) };
+    case 3:
+      return { tag: "event-reader", val: new EventReader(index) };
+    case 4:
+      return { tag: "event-writer", val: new EventWriter(index) };
     default:
       throw new Error(`there is no param of the kind ${kind}`);
   }
@@ -187,6 +194,12 @@ class System {
   }
   addResource(access: ResourceFor): void {
     this.declaration.params.push({ tag: "resource", val: access });
+  }
+  addEventReader(event: string): void {
+    this.declaration.params.push({ tag: "event-reader", val: event });
+  }
+  addEventWriter(event: string): void {
+    this.declaration.params.push({ tag: "event-writer", val: event });
   }
   before(other: System): void {
     this.declaration.before.push(other.index);
@@ -277,6 +290,38 @@ class Res {
   }
 }
 
+/** The `event` of the interface. */
+interface Event {
+  entity: Entity | undefined;
+  value: Uint8Array;
+}
+
+class EventReader {
+  private readonly query: number;
+
+  constructor(query: number) {
+    this.query = query;
+  }
+  read(): Event[] {
+    const events = host.read_events(this.query) as [entity: bigint | undefined, value: Uint8Array][];
+    return events.map(([entity, value]) => ({
+      entity: entity === undefined ? undefined : new Entity(entity),
+      value,
+    }));
+  }
+}
+
+class EventWriter {
+  private readonly query: number;
+
+  constructor(query: number) {
+    this.query = query;
+  }
+  write(entity: Entity | undefined, value: Uint8Array): void {
+    host.write_event(this.query, entity?.entity, value);
+  }
+}
+
 class QueryResult {
   private readonly query: number;
   private readonly id: bigint;
@@ -316,6 +361,7 @@ const interfaces: Record<string, object> = {
   "rmod:api/app": { App, System },
   "rmod:api/config": { get: () => running!.config },
   "rmod:api/ecs": { Commands, Component, Entity, EntityCommands, Query, QueryResult, Res },
+  "rmod:api/events": { EventReader, EventWriter },
 };
 
 /** What mods import. One that needs anything else cannot run, as natively. */

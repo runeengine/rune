@@ -1,14 +1,18 @@
 //! What mods can do to the world while one of their systems runs. The engines call this for the
 //! functions that mods import.
 
+use crate::event::{Cursor, Event};
 use crate::names::{Named, NamedResource, time_to_json, transform_from_json, transform_to_json};
 use crate::query::{BoxedBuilder, Component, Fetched, Queries};
 use crate::resource::{self, Json};
 use anyhow::{Result, anyhow, bail};
+use bevy::ecs::component::ComponentId;
+use bevy::ecs::message::Messages;
 use bevy::ecs::system::{ParamBuilder, ParamSetBuilder, SystemParam, SystemParamBuilder};
 use bevy::ecs::world::{FilteredEntityMut, FilteredEntityRef};
 use bevy::prelude::*;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::ptr::NonNull;
 use wasvy_runtime::commands::RuntimeCommands;
 use wasvy_runtime::component::{
@@ -44,6 +48,7 @@ pub fn params(queries: Vec<BoxedBuilder>) -> impl SystemParamBuilder<Params<'sta
 struct Running<'a, 'w, 's> {
     params: &'a mut Params<'w, 's>,
     queries: &'a [Vec<Fetched>],
+    cursors: &'a mut HashMap<usize, Cursor>,
 }
 
 thread_local! {
@@ -61,9 +66,18 @@ impl Drop for Restore {
     }
 }
 
-/// Calls `f`, during which the functions below work on `params` and `queries`.
-pub fn running<R>(params: &mut Params, queries: &[Vec<Fetched>], f: impl FnOnce() -> R) -> R {
-    let mut running = Running { params, queries };
+/// Calls `f`, during which the functions below work on `params`, `queries` and `cursors`.
+pub fn running<R>(
+    params: &mut Params,
+    queries: &[Vec<Fetched>],
+    cursors: &mut HashMap<usize, Cursor>,
+    f: impl FnOnce() -> R,
+) -> R {
+    let mut running = Running {
+        params,
+        queries,
+        cursors,
+    };
     let _restore = Restore(RUNNING.replace(Some(NonNull::from_mut(&mut running).cast())));
     f()
 }
@@ -96,6 +110,14 @@ impl Running<'_, '_, '_> {
             bail!("the system did not ask to change this");
         }
         Ok(fetched.component.clone())
+    }
+
+    /// The component of the events that `query` is for.
+    fn events(&self, query: usize) -> Result<ComponentId> {
+        match self.fetched(query, 0)?.component {
+            Component::Events(id) => Ok(id),
+            _ => bail!("the system did not ask for events with this"),
+        }
     }
 
     /// `name`, if mods can make and remove the resource.
@@ -249,6 +271,35 @@ pub fn remove_resource(name: String) -> Result<()> {
     })
 }
 
+/// The events of `query` that the system has not read yet.
+pub fn read_events(query: usize) -> Result<Vec<Event>> {
+    access(|r| {
+        let id = r.events(query)?;
+        let Some(cursor) = r.cursors.get_mut(&query) else {
+            bail!("the system did not ask to read this");
+        };
+        let query = r.params.queries.get_mut(query);
+        let entity = query.iter().next().expect("nobody removes it");
+        let messages = entity.get_by_id(id).expect("the query asks for it");
+        // SAFETY: the values of such a component are `Messages<Event>`.
+        let messages = unsafe { messages.deref::<Messages<Event>>() };
+        Ok(cursor.read(messages).cloned().collect())
+    })
+}
+
+pub fn write_event(query: usize, entity: Option<Entity>, value: Vec<u8>) -> Result<()> {
+    access(|r| {
+        r.changeable(query, 0)?;
+        let id = r.events(query)?;
+        let mut query = r.params.queries.get_mut(query);
+        let mut of = query.iter_mut().next().expect("nobody removes it");
+        let messages = of.get_mut_by_id(id).expect("the query asks for it");
+        // SAFETY: the values of such a component are `Messages<Event>`.
+        unsafe { messages.with_type::<Messages<Event>>() }.write(Event { entity, value });
+        Ok(())
+    })
+}
+
 fn read(
     entity: &FilteredEntityRef,
     component: &Component,
@@ -264,6 +315,7 @@ fn read(
             // SAFETY: the values of such a component are `Json`.
             Ok(unsafe { value.deref::<Json>() }.0.clone())
         }
+        Component::Events(_) => bail!("events are not read like this"),
         Component::Other(component) => get_component(entity, component, types, codec),
     }
 }
@@ -287,6 +339,7 @@ fn write(
             // SAFETY: the values of such a component are `Json`.
             unsafe { old.as_mut().deref_mut::<Json>() }.0 = value;
         }
+        Component::Events(_) => bail!("events are not written like this"),
         Component::Other(component) => set_component(entity, component, value, types, codec)?,
     }
     Ok(())

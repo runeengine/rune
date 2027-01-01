@@ -1,11 +1,12 @@
 //! Runs mods with the engine of the browser: `wasvy_jco_compiler` turns a mod into JavaScript and core
 //! wasm with jco, and `ts/host.ts` runs that and gives it the interface, for which it calls [`Host`].
 
+use crate::event::Event;
 use crate::system::{Declaration, Param};
 use crate::world;
 use anyhow::{Result, anyhow};
 use bevy::ecs::entity::Entity;
-use js_sys::Uint8Array;
+use js_sys::{Array, Uint8Array};
 use serde::Deserialize;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -76,6 +77,8 @@ impl Module {
                 Param::Commands => [0, 0],
                 Param::Query(index) => [1, *index as u32],
                 Param::Resource(index) => [2, *index as u32],
+                Param::EventReader(index) => [3, *index as u32],
+                Param::EventWriter(index) => [4, *index as u32],
             })
             .collect();
         run(self.0, system, &params).map_err(error)
@@ -154,5 +157,28 @@ impl Host {
 
     pub fn remove_resource(&self, name: String) -> Result<(), JsError> {
         js(world::remove_resource(name))
+    }
+
+    /// For each event its entity, or `undefined`, and its value.
+    pub fn read_events(&self, query: usize) -> Result<Vec<Array>, JsError> {
+        let events = js(world::read_events(query))?;
+        let pair = |event: Event| {
+            let entity = event.entity.map(Entity::to_bits);
+            Array::of2(&entity.into(), &Uint8Array::from(&event.value[..]))
+        };
+        Ok(events.into_iter().map(pair).collect())
+    }
+
+    pub fn write_event(
+        &self,
+        query: usize,
+        entity: Option<u64>,
+        value: Vec<u8>,
+    ) -> Result<(), JsError> {
+        js(world::write_event(
+            query,
+            entity.map(Entity::from_bits),
+            value,
+        ))
     }
 }

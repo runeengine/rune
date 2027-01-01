@@ -26,7 +26,7 @@ pub enum QueryFor {
     Without(String),
 }
 
-/// A component that a query gives, or a resource. Filters are not among them.
+/// A component that a query gives, a resource, or an event. Filters are not among them.
 pub struct Fetched {
     pub component: Component,
     pub mutable: bool,
@@ -38,6 +38,8 @@ pub enum Component {
     Time,
     /// A resource that only mods know, whose value is a [`Json`](crate::resource::Json).
     OfMods(ComponentId),
+    /// Events of mods, whose value is [`Messages`](bevy::ecs::message::Messages) of [`Event`](crate::event::Event).
+    Events(ComponentId),
     Other(ComponentRef),
 }
 

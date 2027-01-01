@@ -11,6 +11,8 @@ const TIME: &str = "rmod:time";
 const COMPONENT: &str = "rmod:component/";
 /// Before the name of a mod and its resource.
 const RESOURCE: &str = "rmod:resource/";
+/// Before the name of a mod and its event.
+const EVENT: &str = "rmod:event/";
 /// Before the path of a type.
 const OF_BEVY: &str = "rune:bevy/";
 
@@ -62,6 +64,17 @@ impl NamedResource {
         }
         Ok(Self::OfMods(name))
     }
+}
+
+/// `name`, if it can be that of an event.
+pub fn event_name<'a>(name: &'a str, types: &AppTypeRegistry) -> Result<&'a str> {
+    if of_bevy(name, types)?.is_some() {
+        bail!("mods cannot use events of Bevy, such as `{name}`");
+    }
+    if !name.starts_with(EVENT) && is_kept_free(name) {
+        bail!("this runtime has no event `{name}`");
+    }
+    Ok(name)
 }
 
 /// The path of the type of Bevy that `name` is, if it is one.
@@ -171,6 +184,19 @@ mod tests {
             assert!(parse(name).is_err(), "{name}");
         }
         assert!(super::tests::parse("rmod:resource/a/b").is_err());
+    }
+
+    #[test]
+    fn events_have_names_of_their_own() {
+        let types = AppTypeRegistry::default();
+        types.write().register::<Transform>();
+        for name in ["rmod:event/@alice/a/hit", "hit"] {
+            assert_eq!(event_name(name, &types).unwrap(), name);
+        }
+        let of_bevy = "rune:bevy/bevy_transform::components::transform::Transform";
+        for name in ["rmod:time", "rmod:resource/a/b", "rune:event", of_bevy] {
+            assert!(event_name(name, &types).is_err(), "{name}");
+        }
     }
 
     #[test]
