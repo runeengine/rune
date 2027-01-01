@@ -9416,6 +9416,8 @@ dependencies = [
  "runeengine_rmod",
  "runeengine_rmod_client",
  "runeengine_rpak",
+ "runeengine_rpak_html_server",
+ "runeengine_rpak_saves",
  "runeengine_rpak_site",
  "runeengine_scribe",
  "runeengine_toolchain",
@@ -9425,7 +9427,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "tiny_http",
  "toml",
  "toml_edit",
 ]
@@ -9616,6 +9617,15 @@ name = "runeengine_rpak_client"
 version = "0.0.1"
 
 [[package]]
+name = "runeengine_rpak_html_server"
+version = "0.1.0"
+dependencies = [
+ "runeengine_rpak_site",
+ "tempfile",
+ "tiny_http",
+]
+
+[[package]]
 name = "runeengine_rpak_launcher"
 version = "0.0.1"
 
@@ -9645,6 +9655,17 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "runeengine_rpak_saves"
+version = "0.1.0"
+dependencies = [
+ "runeengine_toolchain",
+ "serde",
+ "sha2 0.11.3",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

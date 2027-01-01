@@ -3,23 +3,16 @@
 
 use crate::html_saves;
 use rpak::ASSETS_DIR;
-use rpak_site::{RUNTIME_NAME, Range, Request, Settings, Site, VERSION};
+use rpak_html_server::{Address, Server};
+use rpak_saves::{Files, GameId};
+use rpak_site::{RUNTIME_NAME, Settings, Site, VERSION};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
-use sha2::{Digest, Sha256};
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
-use std::net::Ipv4Addr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, RwLock};
-use tiny_http::{Header, Response, Server};
 
 /// Environment variable that, set to `0`, leaves opening the page to the user, as with
 /// `rune run --web`.
 const OPEN_ENV: &str = "RUNE_WEB_OPEN";
-
-/// The ports that games are at: none that browsers refuse, nor that systems give out by themselves.
-const PORTS: std::ops::Range<u16> = 20_000..30_000;
 
 /// Whether the project in `dir` is run here: it is for `html`, and not for Rune. One that cannot be
 /// read is not, and fails as those of Rune do.
@@ -47,57 +40,42 @@ pub fn run(dir: &Path, source: &Source) -> Result<(), String> {
     let dir = dir
         .canonicalize()
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    let (site, address) = match source {
+    let (site, game) = match source {
         Source::Directory => {
             let project = load(&dir)?;
             if project.excluded > 0 {
                 let excluded = project.excluded;
                 println!("Left out of assets, as `rune pack` does: {excluded} file(s)");
             }
-            let address = Address::of("directory", dir.as_os_str().as_encoded_bytes());
-            (project.site, address)
+            (project.site, GameId::of_directory(&dir))
         }
         Source::File { sha256 } => {
             let (site, name) = load_unpacked(&dir)?;
             let home = scribe::RuneHome::from_env().map_err(|e| e.to_string())?;
-            let saves = html_saves::choose(&home.html_dir(), &name, sha256)?;
-            // No name has a zero byte.
-            let address = Address::of("file", format!("{name}\0{saves}").as_bytes());
-            (site, address)
+            let game = html_saves::choose(&Files::new(home.html_dir()), &name, sha256)?;
+            (site, game)
         }
     };
-    let server = Server::http((Ipv4Addr::LOCALHOST, address.port)).map_err(|e| {
-        format!(
-            "cannot serve the game at port {}: {e}\nIt is always at this port, since browsers keep \
-             saves by address. Is the game running already?",
-            address.port
-        )
-    })?;
-    let url = format!("http://{}{}", address.host(), site.entry());
+    let server = Server::bind(&Address::of(game.hash()), dir.join(ASSETS_DIR), site)
+        .map_err(|e| e.to_string())?
+        .on_error(|e| eprintln!("error: {e}"));
+    let url = server.url();
     println!("Open {url}");
-    let changes = matches!(source, Source::Directory);
-    if changes {
-        println!("Reload the page to see changes; press Ctrl+C to stop.");
-    } else {
-        println!("Press Ctrl+C to stop.");
-    }
+    let server = match source {
+        Source::Directory => {
+            println!("Reload the page to see changes; press Ctrl+C to stop.");
+            // The engine may have exported other files since.
+            server.reload_with(move || load(&dir).map(|project| project.site))
+        }
+        Source::File { .. } => {
+            println!("Press Ctrl+C to stop.");
+            server
+        }
+    };
     if std::env::var(OPEN_ENV).as_deref() != Ok("0") {
         open(&url);
     }
-
-    let host = Arc::new(Host {
-        assets: dir.join(ASSETS_DIR),
-        dir,
-        changes,
-        address: address.host(),
-        site: RwLock::new(site),
-    });
-    for request in server.incoming_requests() {
-        let host = Arc::clone(&host);
-        // Browsers stop reading audio and video that they have enough of, which must not keep other
-        // files waiting. A page that goes away before it has everything is no reason to stop.
-        std::thread::spawn(move || host.respond(request));
-    }
+    server.run();
     Ok(())
 }
 
@@ -195,134 +173,6 @@ fn check(manifest: &Manifest) -> Result<(), String> {
     Ok(())
 }
 
-/// Where a game is, which is where the browser keeps its saves: always the same for the same game, and
-/// never for another.
-struct Address {
-    id: String,
-    port: u16,
-}
-
-impl Address {
-    /// That of the game called `name` among those from the same `source`.
-    fn of(source: &str, name: &[u8]) -> Self {
-        let hash = Sha256::new()
-            .chain_update(source)
-            .chain_update([0])
-            .chain_update(name)
-            .finalize();
-        Self {
-            id: hash[..16].iter().map(|b| format!("{b:02x}")).collect(),
-            port: PORTS.start
-                + u16::from_be_bytes([hash[16], hash[17]]) % (PORTS.end - PORTS.start),
-        }
-    }
-
-    fn host(&self) -> String {
-        format!("{}.localhost:{}", self.id, self.port)
-    }
-}
-
-struct Host {
-    dir: PathBuf,
-    assets: PathBuf,
-    /// Whether what is in `dir` may change while it is served.
-    changes: bool,
-    address: String,
-    site: RwLock<Site>,
-}
-
-impl Host {
-    fn respond(&self, request: tiny_http::Request) -> io::Result<()> {
-        let value = |name: &'static str| {
-            let header = request.headers().iter().find(|h| h.field.equiv(name));
-            header.map(|header| header.value.as_str())
-        };
-        // A site can make its own name lead here, and would then read the game as if it were its.
-        if value("Host") != Some(self.address.as_str()) {
-            return request.respond(Response::empty(403));
-        }
-        // The engine may have exported other files since.
-        if self.changes && self.site().is_entry(request.url()) {
-            match load(&self.dir) {
-                Ok(project) => {
-                    *self.site.write().unwrap_or_else(|e| e.into_inner()) = project.site;
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return request.respond(Response::from_string(e).with_status_code(500));
-                }
-            }
-        }
-
-        let site = self.site();
-        let method = request.method().to_string();
-        let answer = site.answer(&Request {
-            method: &method,
-            target: request.url(),
-            service_worker: value("Service-Worker").is_some(),
-        });
-        let mut headers: Vec<_> = answer
-            .headers
-            .iter()
-            .map(|(name, value)| header(name, value))
-            .collect();
-        headers.push(header("Cache-Control", "no-store"));
-        // Other pages that are open have no use for the files.
-        headers.push(header("Cross-Origin-Resource-Policy", "same-origin"));
-        let file = answer.file.map(|file| self.assets.join(file));
-        let wanted = value("Range")
-            .filter(|_| answer.ranges && method == "GET")
-            .map(str::to_owned);
-        let status = answer.status;
-        // Not kept while sending, which can take as long as the game runs.
-        drop(site);
-
-        let Some(path) = file else {
-            return request.respond(Response::new(
-                status.into(),
-                headers,
-                io::empty(),
-                Some(0),
-                None,
-            ));
-        };
-        let opened = File::open(&path).and_then(|file| Ok((file.metadata()?.len(), file)));
-        let (size, mut file) = match opened {
-            Ok(opened) => opened,
-            Err(e) => {
-                eprintln!("error: cannot read {}: {e}", path.display());
-                return request.respond(Response::empty(500));
-            }
-        };
-        let (status, length) = match rpak_site::range(wanted.as_deref(), size) {
-            Range::Whole => (status, size),
-            Range::Part { first, last } => {
-                file.seek(SeekFrom::Start(first))?;
-                let range = format!("bytes {first}-{last}/{size}");
-                headers.push(header("Content-Range", &range));
-                (206, last - first + 1)
-            }
-            Range::Unsatisfiable => {
-                headers.push(header("Content-Range", &format!("bytes */{size}")));
-                (416, 0)
-            }
-        };
-        let length_hint = usize::try_from(length).ok();
-        // Never in chunks, which do not say how much there is: games show how far they are with it.
-        let response = Response::new(status.into(), headers, file.take(length), length_hint, None)
-            .with_chunked_threshold(usize::MAX);
-        request.respond(response)
-    }
-
-    fn site(&self) -> std::sync::RwLockReadGuard<'_, Site> {
-        self.site.read().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name, value).expect("the headers here are ASCII")
-}
-
 /// Opens `url` in the user's browser, if there is a way to: it has been printed anyway.
 fn open(url: &str) {
     let mut command = if cfg!(target_os = "windows") {
@@ -340,27 +190,4 @@ fn open(url: &str) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_game_has_an_address_of_its_own() {
-        let address = |source, name: &str| Address::of(source, name.as_bytes()).host();
-        assert_eq!(
-            address("directory", "/games/a"),
-            address("directory", "/games/a")
-        );
-        assert_ne!(
-            address("directory", "/games/a"),
-            address("directory", "/games/b")
-        );
-        assert_ne!(address("directory", "a"), address("file", "a"));
-
-        let address = Address::of("directory", b"/games/a");
-        assert_eq!(address.id.len(), 32);
-        assert!(PORTS.contains(&address.port));
-    }
 }

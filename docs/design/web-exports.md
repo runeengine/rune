@@ -296,8 +296,9 @@ Rune downloads in place of the user's browser: see [An engine of our own for web
 | Where | What |
 |---|---|
 | [`rpak_site`](../../crates/rpak_site) | The contract, without a server: from a path and `[runtime.html]`, which it reads itself, to a file, a status and headers |
-| `rune_cli`, `html.rs` | Choosing the runtime, the server (`tiny_http`, as in `rune_web_server`), the checks when packing |
-| `rune_cli`, `html_saves.rs` | [Which saves](#saves-of-files) a file has |
+| [`rpak_html_server`](../../crates/rpak_html_server) | The server (`tiny_http`, as in `rune_web_server`), and [the address](#the-address) of a game |
+| [`rpak_saves`](../../crates/rpak_saves) | Which game an rpak is, and [which saves](#saves-of-files) a file has |
+| `rune_cli`, `html.rs` and `html_saves.rs` | Choosing the runtime, the checks when packing, opening the browser, asking about saves |
 
 The contract is a crate of its own so that `rune`, the launcher and a registry on Workers cannot come to
 differ. It has no dependencies that a Worker cannot have.

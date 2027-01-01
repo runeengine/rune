@@ -26,6 +26,8 @@ rune_manifest.workspace = true
 rmod = { workspace = true, features = ["config"] }
 rmod_client.workspace = true
 rpak.workspace = true
+rpak_html_server.workspace = true
+rpak_saves.workspace = true
 rpak_site.workspace = true
 rune_toolchain = { workspace = true, features = ["install"] }
 scribe = { workspace = true, features = ["cli"] }
@@ -34,7 +36,6 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tiny_http.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 

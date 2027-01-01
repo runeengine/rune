@@ -1,0 +1,26 @@
+[package]
+name = "runeengine_rpak_saves"
+description = "Which saves a game gets that keeps them by where it runs, as web exports of game engines do"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+name = "rpak_saves"
+
+[dependencies]
+rune_toolchain.workspace = true
+serde = { workspace = true, features = ["derive", "std"] }
+sha2.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
