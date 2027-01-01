@@ -2,6 +2,7 @@ mod cli;
 mod config;
 mod config_file;
 mod config_show;
+mod editor;
 mod html;
 mod html_saves;
 mod mods;

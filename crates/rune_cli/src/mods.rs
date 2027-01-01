@@ -66,16 +66,31 @@ pub fn resolve(
 }
 
 /// The mods of `manifest`, that of the project in `project_dir`, as [`resolve`] finds and builds them, but not
-/// yet checked. Their schemas are copied for editors.
+/// yet checked. The schemas for text editors are written.
 pub fn find(
     manifest: &Manifest,
     project_dir: &Path,
     offline: bool,
     build: Build,
 ) -> Result<Vec<ResolvedMod>, String> {
-    if manifest.mods.is_empty() {
-        return Ok(Vec::new());
+    let resolved = if manifest.mods.is_empty() {
+        Vec::new()
+    } else {
+        find_mods(manifest, project_dir, offline, build)?
+    };
+    if let Err(e) = crate::editor::write_schemas(project_dir, manifest, &resolved) {
+        eprintln!("warning: could not write the schemas for text editors: {e}");
     }
+    Ok(resolved)
+}
+
+/// [`find`], for a project that has any.
+fn find_mods(
+    manifest: &Manifest,
+    project_dir: &Path,
+    offline: bool,
+    build: Build,
+) -> Result<Vec<ResolvedMod>, String> {
     let store = scribe::RuneHome::from_env()
         .map_err(|e| e.to_string())?
         .mod_store();
@@ -123,12 +138,7 @@ pub fn find(
     if build != Build::Never {
         build_mods(manifest, project_dir, offline, build)?;
     }
-    let resolved =
-        scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)?;
-    if let Err(e) = crate::config_file::write_schemas(project_dir, &resolved) {
-        eprintln!("warning: could not copy the config schemas of mods for editors: {e}");
-    }
-    Ok(resolved)
+    scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those

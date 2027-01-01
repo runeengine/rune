@@ -9104,6 +9104,7 @@ name = "runeengine_cli"
 version = "0.1.3"
 dependencies = [
  "clap",
+ "jsonschema",
  "runeengine_manifest",
  "runeengine_rmod",
  "runeengine_rmod_client",
