@@ -45,6 +45,8 @@ pub struct Scenes(BTreeMap<String, Vec<SceneEntity>>);
 #[serde(deny_unknown_fields)]
 struct SceneEntity {
     name: Option<String>,
+    /// The name of the one that is in it.
+    scene: Option<String>,
     #[serde(default)]
     rune: RuneComponents,
     #[serde(default)]
@@ -58,14 +60,12 @@ struct RuneComponents {
     transform: Option<Placed>,
     sprite: Option<Shown>,
     camera: Option<Camera>,
-    scene: Option<InScene>,
 }
 
 /// Gives its entity what is in a scene, as children. Mods find, read, change and spawn it as `rune:scene`, like a
 /// component of Bevy.
-#[derive(Component, Reflect, Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Component, Reflect, Debug, Clone, Default, PartialEq)]
 #[reflect(Component, Default, type_path = false)]
-#[serde(deny_unknown_fields)]
 // Without these, children are not placed by their parent, nor hidden with it.
 #[require(Transform)]
 #[cfg_attr(feature = "render", require(bevy::camera::visibility::Visibility))]
@@ -172,7 +172,7 @@ impl Scenes {
                 if let Some(sprite) = &entity.rune.sprite {
                     return Some(&sprite.image);
                 }
-                next.extend(entity.rune.scene.as_ref().map(|scene| scene.name.as_str()));
+                next.extend(entity.scene.as_deref());
             }
         }
         None
@@ -271,8 +271,8 @@ impl Spawner<'_, '_> {
         entities
             .map(|entity| {
                 let id = self.spawn_entity(name, entity, parent);
-                if let Some(scene) = &entity.rune.scene {
-                    self.fill(scenes, id, &scene.name, around);
+                if let Some(scene) = &entity.scene {
+                    self.fill(scenes, id, scene, around);
                 }
                 id
             })
@@ -296,8 +296,8 @@ impl Spawner<'_, '_> {
         if let Some(placed) = &entity.rune.transform {
             spawned.insert(Transform::from(placed));
         }
-        if let Some(scene) = &entity.rune.scene {
-            spawned.insert(scene.clone());
+        if let Some(name) = entity.scene.clone() {
+            spawned.insert(InScene { name });
         }
         let id = spawned.id();
         let sprite = entity.rune.sprite.as_ref();
@@ -467,13 +467,12 @@ mod tests {
     #[test]
     fn scenes_can_be_in_scenes() {
         let camp = |name: &str, x: i32| {
-            json!({ "name": name, "rune": {
-                "scene": { "name": "camp" }, "transform": { "position": [x, 0] }
-            } })
+            let rune = json!({ "transform": { "position": [x, 0] } });
+            json!({ "name": name, "scene": "camp", "rune": rune })
         };
         let mut app = started(&json!({
             "main": [camp("a", 1), camp("b", 2), { "name": "c" }],
-            "camp": [{ "name": "tent", "rune": { "scene": { "name": "tent" } } }, { "name": "fire" }],
+            "camp": [{ "name": "tent", "scene": "tent" }, { "name": "fire" }],
             "tent": [{ "name": "bed" }],
             "other": [{ "name": "not there" }],
         }));
@@ -496,7 +495,7 @@ mod tests {
     #[test]
     fn mods_show_and_change_scenes() {
         let mut app = started(&json!({
-            "one": [{ "name": "1", "rune": { "scene": { "name": "deep" } } }],
+            "one": [{ "name": "1", "scene": "deep" }],
             "two": [{ "name": "2" }],
             "deep": [{ "name": "deep" }],
         }));
@@ -541,8 +540,8 @@ mod tests {
     #[test]
     fn a_scene_in_itself_ends() {
         let mut app = started(&json!({
-            "main": [{ "name": "a", "rune": { "scene": { "name": "b" } } }],
-            "b": [{ "name": "b", "rune": { "scene": { "name": "main" } } }],
+            "main": [{ "name": "a", "scene": "b" }],
+            "b": [{ "name": "b", "scene": "main" }],
         }));
         assert_eq!(names(&mut app), ["a", "a/b"]);
     }
@@ -551,12 +550,12 @@ mod tests {
     fn images_are_found_in_the_scenes_of_main() {
         let image = |main: Value| {
             let sprite = json!([{ "rune": { "sprite": { "image": "a.png" } } }]);
-            let back = json!([{ "rune": { "scene": { "name": "main" } } }]);
+            let back = json!([{ "scene": "main" }]);
             let scenes = json!({ "main": main, "sprite": sprite, "back": back }).to_string();
             let scenes = Scenes::from_json(&scenes).unwrap();
             scenes.image().map(str::to_owned)
         };
-        let scene = |name: &str| json!({ "rune": { "scene": { "name": name } } });
+        let scene = |name: &str| json!({ "scene": name });
         assert_eq!(image(json!([scene("back")])), None);
         assert_eq!(
             image(json!([scene("back"), scene("sprite")])).unwrap(),

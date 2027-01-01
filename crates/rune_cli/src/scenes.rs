@@ -69,18 +69,12 @@ pub fn read(
     .map(Some)
 }
 
-/// The scene that `entity` is to have in it, by `rune.scene`.
-fn scene_in(entity: &rpak::Entity) -> Option<&str> {
-    let of_rune = entity.runtimes.get(RUNTIME_NAME)?;
-    of_rune.get("scene")?.get("name")?.as_str()
-}
-
 /// What is wrong with the scenes that those in `scenes` name: one may not be in `files`, or have itself in it.
 fn check_named(files: &BTreeMap<String, String>, scenes: &BTreeMap<String, Scene>) -> Vec<String> {
     let mut errors = Vec::new();
     for (name, scene) in scenes {
         for (index, entity) in scene.entities.iter().enumerate() {
-            let Some(inner) = scene_in(entity) else {
+            let Some(inner) = &entity.scene else {
                 continue;
             };
             let error = if !files.contains_key(inner) {
@@ -95,9 +89,7 @@ fn check_named(files: &BTreeMap<String, String>, scenes: &BTreeMap<String, Scene
                 continue;
             };
             let (path, entity) = (rpak::scene_path(name), entity.describe(index));
-            errors.push(format!(
-                "{path}: {entity}: `{RUNTIME_NAME}.scene.name`: {error}"
-            ));
+            errors.push(format!("{path}: {entity}: `scene`: {error}"));
         }
     }
     errors
@@ -124,7 +116,7 @@ fn way_to<'a>(
             .get(name)
             .into_iter()
             .flat_map(|scene| &scene.entities);
-        for inner in entities.filter_map(scene_in) {
+        for inner in entities.filter_map(|entity| entity.scene.as_deref()) {
             if !found.contains_key(inner) {
                 found.insert(inner, Some(name));
                 next.push(inner);
@@ -180,7 +172,7 @@ impl Checker<'_> {
                 // Most likely it is mistyped.
                 if !self.others.contains(&runtime.as_str()) {
                     errors.push(format!(
-                        "there is no `{runtime}`: an entity has `name`, `mods` and `{RUNTIME_NAME}`, or another \
+                        "there is no `{runtime}`: an entity has `name`, `scene`, `mods` and `{RUNTIME_NAME}`, or another \
                          runtime that [compat] in {MANIFEST_FILE_NAME} names"
                     ));
                 }

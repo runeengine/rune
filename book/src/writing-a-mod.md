@@ -299,7 +299,7 @@ if let Some(found) = levels.iter() {
 }
 ```
 
-- The project can place that entity itself, with `rune.scene`. Your mod finds it in the same way.
+- The project can place that entity itself, with `scene = "level_1"`. Your mod finds it in the same way.
 - Writing the same name again changes nothing. To start a level over, despawn the entity and spawn a new one.
 - Despawning it, or removing the component, takes what the scene placed away.
 - A scene that the project does not have is an error in the log, and nothing is placed. Take the names in

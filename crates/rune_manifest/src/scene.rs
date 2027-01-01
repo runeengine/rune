@@ -6,9 +6,8 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// The components that Rune has, `rune.<name>` in a scene, by name, with JSON Schemas as those of mods.
-pub const COMPONENTS: [(&str, &str); 4] = [
+pub const COMPONENTS: [(&str, &str); 3] = [
     ("camera", include_str!("components/camera.json")),
-    ("scene", include_str!("components/scene.json")),
     ("sprite", include_str!("components/sprite.json")),
     ("transform", include_str!("components/transform.json")),
 ];
@@ -22,7 +21,13 @@ pub fn component_name(name: &str, component: &str) -> String {
 /// that the project has for it. Nothing else is checked.
 ///
 /// ```json
-/// { "main": [{ "name": "boss", "rune": { "camera": {} }, "components": { "rune:component/a/b": {} } }] }
+/// {
+///   "main": [
+///     { "name": "boss", "rune": { "camera": {} }, "components": { "rune:component/a/b": {} } },
+///     { "scene": "camp" }
+///   ],
+///   "camp": []
+/// }
 /// ```
 pub fn scenes_to_json<'a>(
     scenes: &BTreeMap<String, Scene>,
@@ -46,6 +51,9 @@ pub fn scenes_to_json<'a>(
             if let Some(name) = &entity.name {
                 fields.insert("name".to_owned(), json!(name));
             }
+            if let Some(scene) = &entity.scene {
+                fields.insert("scene".to_owned(), json!(scene));
+            }
             if let Some(own) = entity.runtimes.get(RUNTIME_NAME) {
                 fields.insert("rune".to_owned(), json!(own));
             }
@@ -67,7 +75,7 @@ mod tests {
     fn the_runtime_gets_scenes_without_aliases() {
         let scene = Scene::parse(
             "[[entity]]\nname = 'boss'\nmods.foes.enemy = { speed = 5 }\n\
-             rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\n",
+             rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\nscene = 'camp'\n",
         );
         let scenes = [("main".to_owned(), scene.unwrap())].into();
         let name = |alias: &str| (alias == "foes").then_some("@alice/enemies");
@@ -79,7 +87,7 @@ mod tests {
                     "rune": { "transform": { "position": [1, 2] } },
                     "components": { "rune:component/@alice/enemies/enemy": { "speed": 5 } }
                 },
-                {}
+                { "scene": "camp" }
             ] })
         );
         let error = scenes_to_json(&scenes, |_| None).unwrap_err();

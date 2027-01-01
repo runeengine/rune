@@ -32,8 +32,8 @@ an enemy with nothing changed.
   | `rune.camera` | What is seen, in 2D. Without a camera, nothing is |
   | `rune.transform` | `position`, to the right and up, `rotation` in degrees and `scale` |
   | `rune.sprite` | An `image`, by its path inside `assets` |
-  | `rune.scene` | The `name` of [another scene](#scenes-in-scenes), which is placed here |
 
+- `scene` is the name of [another scene](#scenes-in-scenes), which is placed here.
 - `name` is for mods to find the entity by. No two can have the same.
 
 `rune run` and `rune pack` check scenes before anything starts, and say what is wrong.
@@ -49,11 +49,11 @@ where an entity has them:
 
 ```toml
 [[entity]]
-rune.scene = { name = "camp" }
+scene = "camp"
 rune.transform = { position = [-200, 0] }
 
 [[entity]]
-rune.scene = { name = "camp" }
+scene = "camp"
 rune.transform = { position = [200, 0], scale = 0.5 }
 ```
 

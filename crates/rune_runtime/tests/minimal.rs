@@ -53,7 +53,7 @@ fn mods_find_what_a_scene_places() {
     let temp = tempfile::tempdir().unwrap();
     let scenes = temp.path().join("scenes.json");
     let json = r#"{ "main": [
-        { "rune": { "camera": {}, "scene": { "name": "inner" } } }
+        { "scene": "inner", "rune": { "camera": {} } }
     ], "inner": [
         { "components": { "rune:component/spinner/text": { "text": "Hello from a test" } } }
     ] }"#;
@@ -72,7 +72,7 @@ fn images_end_it_with_an_error() {
         path
     };
     let scene = r#"{
-        "main": [{ "rune": { "scene": { "name": "inner" } } }],
+        "main": [{ "scene": "inner" }],
         "inner": [{ "rune": { "sprite": { "image": "mark.png" } } }]
     }"#;
     let of_scene = ModList {
