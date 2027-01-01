@@ -91,8 +91,8 @@ This is apart from being buildless. A game in plain JavaScript is buildless, and
   changed with a build. This is why mods [say what they expose](mod-config.md).
 - **Mistakes have to be found without a compiler.** `rune` checks what a project fills in against the schemas of its
   mods, before anything runs.
-- **What a game writes stays declarative where it can.** This is for what is not designed yet too: connecting what is
-  placed should first be tried as something to declare, before it takes code.
+- **What a game writes stays declarative where it can.** So [connecting](connecting.md) what is
+  placed is something to declare too.
 - **A build that the author of a game has to run is a last resort.** Where a feature seems to need one, it should first be
   tried as a mod, or as a part of the runtime.
 
@@ -103,7 +103,7 @@ This is apart from being buildless. A game in plain JavaScript is buildless, and
 | Choose mods, from a registry or a directory | Yes |
 | [Configure them and give them assets](mod-config.md) | Yes |
 | [Place what they define](placing.md) in scenes | Yes |
-| [Connect](placing.md#connecting) what is placed | Not designed |
+| [Connect](connecting.md) what is placed | Designed, not there yet |
 | Have code that a mod asks for | Not designed |
 
 Until the last two are there, many games need a mod of their own, and so a build of that mod.
