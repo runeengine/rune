@@ -39,6 +39,13 @@ cargo xtask language
 cargo xtask check-versions
 ```
 
+The Workers of the registry and of the accounts server are empty except as WebAssembly, so after a change to
+them, or to what they use, lint them for it too. It takes the target `wasm32-unknown-unknown` and clang:
+
+```sh
+cargo clippy --locked --target wasm32-unknown-unknown -p runeengine_rmod_registry_worker -p runeengine_accounts_server_worker -p runeengine_worker_common -- -D warnings
+```
+
 ## Language
 
 Comments and documentation are in English. Text that has to be in another language, such as an
