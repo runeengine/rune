@@ -7,6 +7,9 @@ An rpak is a packaged project, such as a game: its manifest, every mod it uses, 
 scenes and its assets. This says what an rpak has to be, for whoever writes a project or a tool that makes or reads
 them. It is for any runtime. Why it is so is in the [design documents](../design).
 
+The "r" stands for *runtime*, as in [rmod](rmod.md): an rpak is a package that a runtime runs. Rune is one
+such runtime.
+
 The mods in it are as in [the rmod format](rmod.md), which also defines [names](rmod.md#names),
 [versions](rmod.md#versions) and [runtimes](rmod.md#runtimes). "Must", "must not", "should" and "may"
 are meant as there.

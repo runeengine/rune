@@ -132,7 +132,8 @@ The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in 
 (`rustup target add wasm32-wasip2`), and copies the component of the crate to the `mod.entry` of
 `rmod.toml`, whatever the crate is named. It fails if the crate and `rmod.toml` have different
 versions; a crate without a version is fine. If the crate has an example `examples/config_schema.rs`, `build` runs
-it on this machine and writes what it prints to the config schema that `rmod.toml` names. `rune run` and `rune pack` build the mods a project
+it on this machine and writes what it prints to the config schema that `rmod.toml` names. An example
+`examples/component_schemas.rs` prints those of the mod's components, in a JSON object by their names. `rune run` and `rune pack` build the mods a project
 gives by `path` in the same way. Mods in other languages are built with their own tools.
 
 `publish` and `yank` use the token saved by `login` for that registry. Changing scopes needs another

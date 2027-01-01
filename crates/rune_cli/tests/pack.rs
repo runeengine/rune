@@ -791,3 +791,65 @@ fn other_runtimes_that_the_project_names_can_have_components() {
     let output = project.pack(&["game"]);
     assert!(output.status.success(), "{output:?}");
 }
+
+#[test]
+fn editors_get_a_schema_of_scenes() {
+    let project = with_component();
+    let schema_path = project.path("game/.rune/scene.schema.json");
+    assert!(project.pack(&["game"]).status.success());
+    assert!(!schema_path.exists());
+
+    let manifest = fs::read_to_string(project.path("game/rune.toml")).unwrap();
+    let named = manifest.replace("[compat]\n", "[compat]\nother = \"1\"\n");
+    project.write("game/rune.toml", &named);
+    // Also for a scene that is not valid yet.
+    project.write("game/scenes/main.toml", "[[entity]]\nrune.a = {}\n");
+    assert!(!project.pack(&["game"]).status.success());
+    let schema = fs::read_to_string(schema_path).unwrap();
+    let schema = jsonschema::draft202012::new(&serde_json::from_str(&schema).unwrap()).unwrap();
+
+    // It says the same as `rune` does.
+    project.write("game/assets/a.png", "png");
+    for (entity, is_valid) in [
+        ("name = 'a'", true),
+        ("mods.ui.enemy = { speed = 1, image = 'a.png' }", true),
+        ("rune = { camera = {}, sprite.image = 'a.png' }", true),
+        (
+            "rune.transform = { position = [1, 2.5], scale = [1, 2, 3] }",
+            true,
+        ),
+        ("other.light = { any = 1 }", true),
+        ("name = 1", false),
+        ("mods.ui.enemy = {}", false),
+        ("mods.ui.foe = {}", false),
+        ("mods.iu.enemy = {}", false),
+        ("rune.transform.position = [1]", false),
+        ("rune.transform.scale = [1]", false),
+        ("rune.trans = {}", false),
+        ("other.light = 1", false),
+        ("rnue.camera = {}", false),
+    ] {
+        let scene = format!("[[entity]]\n{entity}\n");
+        assert_eq!(
+            schema.is_valid(&rpak::config_to_json(&scene).unwrap()),
+            is_valid,
+            "{entity}"
+        );
+        project.write("game/scenes/main.toml", &scene);
+        let output = project.pack(&["game"]);
+        assert_eq!(output.status.success(), is_valid, "{entity}: {output:?}");
+    }
+}
+
+#[test]
+fn a_project_without_mods_has_scenes_too() {
+    let project = Project::new("game", "0.3");
+    project.write(
+        "game/rune.toml",
+        "[project]\nname = \"game\"\nversion = \"0.1.0\"\n[compat]\nrune = \"0.3\"\n",
+    );
+    project.write("game/scenes/main.toml", "[[entity]]\nrune.camera = {}\n");
+    let output = project.pack(&["game"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(project.path("game/.rune/scene.schema.json").is_file());
+}

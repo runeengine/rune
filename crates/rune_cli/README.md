@@ -114,6 +114,8 @@ and the binary is `rune`.
   kept, which is an error. The first line, `#:schema`, is for text editors: it names a copy of the schema in
   `.rune/schemas`, which this, `rune run` and `rune pack` keep up to date. `.rune` can be deleted, and has a
   `.gitignore` for itself.
+  - Scenes have a schema too, one for all in the project: `#:schema ../.rune/scene.schema.json`. It is written if
+    there is a directory `scenes`.
 - `rune config show [MOD] [--project DIR] [--offline]`: prints what each mod gets as its config, or only `MOD`, by
   what `rune.toml` calls it or by its own name, such as `@bob/pathfinding`. Next to each value is where it is from:
   a file of the project, or a mod that depends on that one, and the mods that passed it on. Values that nobody

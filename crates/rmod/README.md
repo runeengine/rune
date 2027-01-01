@@ -31,7 +31,7 @@ crate. For Rune, that is in [`rune_manifest`](https://github.com/runeengine/rune
   whether a mod has [ones that can be published](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas), and `ConfigSchema` checks configs
   by one, and what a mod writes in the configs of those it depends on. Both are given what the keywords start with that a runtime has reserved. Reading a package does
   not check its schemas, so that runtimes need no JSON Schema. `outline` says what a config can have, for
-  people.
+  people, and `embed` puts a schema in a larger one.
 
 ```rust
 use rmod::{Checksum, Limits, Package};

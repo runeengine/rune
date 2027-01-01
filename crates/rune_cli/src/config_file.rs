@@ -1,47 +1,11 @@
-//! What helps to write the configs of a project: the schemas of its mods where text editors find them, and
-//! `rune config new`, which writes a file to start from.
+//! `rune config new`, which writes the config of a mod to start from.
 
 use rmod::{Inside, Outline, OutlineItem};
 use rune_manifest::{CONFIG_KEYWORDS, MANIFEST_FILE_NAME};
-use scribe::ResolvedMod;
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-
-/// Directory in a project of what `rune` makes for people and their editors. It can be deleted.
-const DIR: &str = ".rune";
-/// Directory in [`DIR`] of the schemas, called `<alias>.json`.
-const SCHEMAS_DIR: &str = "schemas";
-
-/// Copies the schemas of `mods` into the project in `project_dir`, for text editors, which find them by the
-/// first line of a [new file](new). Most mods are in a store, elsewhere on every machine.
-pub fn write_schemas(project_dir: &Path, mods: &[ResolvedMod]) -> Result<(), String> {
-    let with_schema = |module: &ResolvedMod| {
-        let schema = module.config_schema.clone()?;
-        Some((module.alias.clone()?, schema))
-    };
-    let schemas: Vec<_> = mods.iter().filter_map(with_schema).collect();
-    if schemas.is_empty() {
-        return Ok(());
-    }
-    let error = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-    let dir = project_dir.join(DIR);
-    let schemas_dir = dir.join(SCHEMAS_DIR);
-    fs::create_dir_all(&schemas_dir).map_err(|e| error(&schemas_dir, e))?;
-    let ignore = dir.join(".gitignore");
-    if !ignore.exists() {
-        fs::write(&ignore, "# Made by `rune`\n*\n").map_err(|e| error(&ignore, e))?;
-    }
-    for (alias, schema) in schemas {
-        let copy = schemas_dir.join(format!("{alias}.json"));
-        let schema = fs::read(&schema).map_err(|e| error(&schema, e))?;
-        if fs::read(&copy).ok().as_ref() != Some(&schema) {
-            rune_toolchain::write_atomic(&copy, &schema).map_err(|e| error(&copy, e))?;
-        }
-    }
-    Ok(())
-}
 
 /// Writes the config of the mod that the project in `project_dir` calls `alias`, with everything it can have
 /// as comments. Returns where it is. A file that is there is kept, which is an error.
@@ -89,10 +53,8 @@ pub fn new(project_dir: &Path, alias: &str, offline: bool) -> Result<PathBuf, St
 /// The config of the mod `name`, called `alias`, with `outline` as comments. Lines that can be used start with
 /// `#`, and those for people with `# `.
 fn render(alias: &str, name: &str, outline: &Outline<'_>) -> String {
-    let mut text = format!(
-        "#:schema ../{DIR}/{SCHEMAS_DIR}/{alias}.json\n\
-         # Config of the mod `{name}`. To write a value, remove the `#` before it.\n"
-    );
+    let mut text = crate::editor::config_line(alias);
+    text += &format!("# Config of the mod `{name}`. To write a value, remove the `#` before it.\n");
     write_items(&mut text, &outline.items, "");
     if outline.is_cut {
         text += "\n# There is more, which the schema of the mod describes.\n";

@@ -4,6 +4,8 @@ use crate::Error;
 use rmod::{ConfigSchema, MANIFEST_FILE_NAME, Manifest};
 use semver::Version;
 use serde::Deserialize;
+use serde_json::value::RawValue;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -15,6 +17,9 @@ const TARGET: &str = "wasm32-wasip2";
 /// The example of a crate that prints the schema of the mod's config, so that it can be made of the types
 /// that read the config.
 const SCHEMA_EXAMPLE: &str = "config_schema";
+
+/// As [`SCHEMA_EXAMPLE`], the one that prints the schemas of the mod's components, in an object by their names.
+const COMPONENTS_EXAMPLE: &str = "component_schemas";
 
 /// What is read of the messages of `cargo build --message-format json`.
 #[derive(Deserialize)]
@@ -42,7 +47,9 @@ struct CargoPackage {
 /// component it makes to the entry `rmod.toml` names. Returns where that is.
 ///
 /// If the crate has an example called `config_schema`, in `examples/config_schema.rs`, runs that on this
-/// machine and writes what it prints to the config schema that `rmod.toml` names.
+/// machine and writes what it prints to the config schema that `rmod.toml` names. One called `component_schemas` prints
+/// a JSON object with the schemas of the mod's components by their names, which are written in the same way. Others
+/// that `rmod.toml` names are left as they are.
 ///
 /// Fails before building if the crate has another version than the mod. A crate without a version
 /// can be of any mod. With `offline`, Cargo downloads nothing.
@@ -71,8 +78,11 @@ pub fn build_mod(dir: &Path, offline: bool) -> Result<PathBuf, Error> {
         )));
     }
 
-    if dir.join(format!("examples/{SCHEMA_EXAMPLE}.rs")).is_file() {
+    if dir.join(example_path(SCHEMA_EXAMPLE)).is_file() {
         write_schema(dir, &manifest, offline)?;
+    }
+    if dir.join(example_path(COMPONENTS_EXAMPLE)).is_file() {
+        write_component_schemas(dir, &manifest, offline)?;
     }
     let component = run_cargo(dir, &crate_manifest, offline)?;
     let entry = dir.join(&manifest.module.entry);
@@ -99,10 +109,10 @@ fn io_error(path: &Path, source: io::Error) -> Error {
     }
 }
 
-/// Runs [`SCHEMA_EXAMPLE`] of the crate in `dir`, and writes the schema it prints to where `manifest` says.
+/// Writes the schema that [`SCHEMA_EXAMPLE`] of the crate in `dir` prints to where `manifest` says.
 /// One that could not be published is refused.
 fn write_schema(dir: &Path, manifest: &Manifest, offline: bool) -> Result<(), Error> {
-    let example = format!("examples/{SCHEMA_EXAMPLE}.rs");
+    let example = example_path(SCHEMA_EXAMPLE);
     let Some(config) = &manifest.config else {
         let reason = format!(
             "{example} is for a config schema, but {MANIFEST_FILE_NAME} names none: add \
@@ -110,8 +120,62 @@ fn write_schema(dir: &Path, manifest: &Manifest, offline: bool) -> Result<(), Er
         );
         return Err(failed(dir, reason));
     };
+    let schema = run_example(dir, SCHEMA_EXAMPLE, offline)?;
+    ConfigSchema::parse(&schema, rune_manifest::CONFIG_KEYWORDS, |_, _| Ok(()))
+        .and_then(|schema| schema.check_bound(manifest))
+        .map_err(|e| failed(dir, format!("{example} prints no config schema: {e}")))?;
+    write_changed(&dir.join(&config.schema), schema.as_bytes())
+}
+
+/// Writes the schemas that [`COMPONENTS_EXAMPLE`] of the crate in `dir` prints to where `manifest` says. If one
+/// could not be published, none is written.
+fn write_component_schemas(dir: &Path, manifest: &Manifest, offline: bool) -> Result<(), Error> {
+    let example = example_path(COMPONENTS_EXAMPLE);
+    let printed = run_example(dir, COMPONENTS_EXAMPLE, offline)?;
+    let schemas: BTreeMap<String, &RawValue> = serde_json::from_str(&printed).map_err(|e| {
+        let reason = format!("{example} prints no JSON object of schemas by component: {e}");
+        failed(dir, reason)
+    })?;
+    let mut files = Vec::new();
+    for (name, schema) in &schemas {
+        let Some(component) = manifest.components.get(name) else {
+            let reason = format!(
+                "{example} prints a schema of {name:?}, but {MANIFEST_FILE_NAME} names no such component: \
+                 each has a table [components.<name>] with the path of its `schema`"
+            );
+            return Err(failed(dir, reason));
+        };
+        let schema = unindented(schema.get());
+        rmod::check_component_schema(&schema, rune_manifest::CONFIG_KEYWORDS)
+            .map_err(|e| failed(dir, format!("{example} prints no schema of `{name}`: {e}")))?;
+        files.push((dir.join(&component.schema), schema));
+    }
+    files
+        .iter()
+        .try_for_each(|(path, schema)| write_changed(path, schema.as_bytes()))
+}
+
+/// `json`, a value cut out of a larger one, as a file of its own: without the spaces that it was moved to the
+/// right by. Strings in JSON have no line breaks, so none is changed.
+fn unindented(json: &str) -> String {
+    let last = json.lines().last().unwrap_or_default();
+    let indent = &last[..last.len() - last.trim_start().len()];
+    let lines = json
+        .lines()
+        .map(|line| line.strip_prefix(indent).unwrap_or(line));
+    lines.flat_map(|line| [line, "\n"]).collect()
+}
+
+/// Where the example `name` of a crate is.
+fn example_path(name: &str) -> String {
+    format!("examples/{name}.rs")
+}
+
+/// Runs the example `name` of the crate in `dir` on this machine, and returns what it prints.
+fn run_example(dir: &Path, name: &str, offline: bool) -> Result<String, Error> {
+    let example = example_path(name);
     let mut cargo = Command::new("cargo");
-    cargo.args(["run", "--quiet", "--example", SCHEMA_EXAMPLE]);
+    cargo.args(["run", "--quiet", "--example", name]);
     // Also if the crate says that it is built for wasm.
     if let Some(host) = host(dir) {
         cargo.args(["--target", &host]);
@@ -127,12 +191,8 @@ fn write_schema(dir: &Path, manifest: &Manifest, offline: bool) -> Result<(), Er
         let reason = format!("{example} failed ({})", output.status);
         return Err(failed(dir, reason));
     }
-    let invalid = |e: String| failed(dir, format!("{example} prints no config schema: {e}"));
-    let schema = String::from_utf8(output.stdout).map_err(|e| invalid(e.to_string()))?;
-    ConfigSchema::parse(&schema, rune_manifest::CONFIG_KEYWORDS, |_, _| Ok(()))
-        .and_then(|schema| schema.check_bound(manifest))
-        .map_err(invalid)?;
-    write_changed(&dir.join(&config.schema), schema.as_bytes())
+    String::from_utf8(output.stdout)
+        .map_err(|e| failed(dir, format!("{example} does not print text: {e}")))
 }
 
 /// The target of this machine, if the Rust used in `dir` can tell.

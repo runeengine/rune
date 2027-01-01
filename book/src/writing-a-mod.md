@@ -200,6 +200,83 @@ commands.spawn(&[("bevy_sprite::sprite::Sprite".to_owned(), serde_json::to_vec(&
 The runtime has to have been built with what draws it, as those of the toolchains are. Fonts cannot be used
 like this yet.
 
+## Components to place
+
+A config is one for the whole project. What can differ from one entity to the next goes in a component, which projects
+[place in a scene](placing.md). Name each in `rmod.toml`, with a JSON Schema as that of a config:
+
+```toml
+[components.enemy]
+schema = "enemy.schema.json"
+```
+
+Entities have it as JSON, in a component that is named after `name` in `rmod.toml` and the name here. Systems find
+them by it, here `show` and `walk`, which `wit/world.wit` has to export:
+
+```rust
+const ENEMY: &str = "rune:component/my_mod/enemy";
+const SPRITE: &str = "bevy_sprite::sprite::Sprite";
+const TRANSFORM: &str = "bevy_transform::components::transform::Transform";
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Enemy {
+    /// To the right, every frame
+    speed: f64,
+}
+
+// In `setup`:
+let show = System::new("show");
+show.add_commands();
+show.add_query(&[QueryFor::Ref(ENEMY.to_owned()), QueryFor::Without(SPRITE.to_owned())]);
+let walk = System::new("walk");
+walk.add_query(&[QueryFor::Mut(TRANSFORM.to_owned()), QueryFor::Ref(ENEMY.to_owned())]);
+app.add_systems(&Schedule::Update, &[&show, &walk]);
+
+// The systems:
+fn show(commands: Commands, new: Query) {
+    while let Some(found) = new.iter() {
+        let sprite = serde_json::json!({ "custom_size": [20, 20] });
+        let sprite = (SPRITE.to_owned(), serde_json::to_vec(&sprite).unwrap());
+        commands.entity(&found.entity()).insert(&[sprite]);
+    }
+}
+
+fn walk(enemies: Query) {
+    while let Some(found) = enemies.iter() {
+        let enemy: Enemy = serde_json::from_slice(&found.component(1).get()).unwrap();
+        let transform = found.component(0);
+        let mut value: serde_json::Value = serde_json::from_slice(&transform.get()).unwrap();
+        let x = value["translation"][0].as_f64().unwrap();
+        value["translation"][0] = (x + enemy.speed).into();
+        transform.set(&serde_json::to_vec(&value).unwrap());
+    }
+}
+```
+
+- The project says where an enemy is and how fast. All else that it needs, such as a `Sprite`, your mod gives it.
+- Do that in `Update`, for those that are `Without` it, and not in `ModStartup`: entities can come later too.
+- As in a config, values that the project leaves out are missing, so `Enemy` needs the same defaults as the schema says.
+- Mods can spawn entities with the component too, also those of other mods. `rune` does not check what they write.
+- Taking a component away, or a value from it, is a breaking change. Name only those that are for others.
+
+To make the schemas of structs, [as for a config](#a-schema-from-your-code), put those in `src/components.rs`, and
+print all in `examples/component_schemas.rs`, by the names of the components. The files that `rmod.toml` names are written in the
+same way:
+
+```rust
+#[path = "../src/components.rs"]
+#[allow(dead_code)]
+mod components;
+
+fn main() {
+    let schemas = serde_json::json!({
+        "enemy": schemars::schema_for!(components::Enemy),
+    });
+    println!("{schemas:#}");
+}
+```
+
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
 with a config, an image and a component that the project places.
 

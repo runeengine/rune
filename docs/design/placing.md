@@ -1,7 +1,7 @@
 # Placing what mods define
 
-Status: draft design. Implemented are the first two of [the steps](#steps): a project places entities in one scene,
-as `main` is, with components of its mods and of Rune. It follows
+Status: draft design. Implemented are the first three of [the steps](#steps): a project places entities in one scene,
+`main`, with components of its mods and of Rune. It follows
 [what a mod exposes](mod-config.md), which gives a mod one config for the whole project. This is about single
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
 the door", is [left for later](#connecting), but what is here has to carry it.
@@ -151,12 +151,24 @@ that say what there is instead.
 
 ### Writing one
 
-As for configs, an editor completes and checks a scene by a schema in `.rune/schemas/`. There is one for all scenes of
+As for configs, an editor completes and checks a scene by a schema in `.rune`. There is one for all scenes of
 a project, made of those of its mods, with `mods.<alias>` for each. A scene names it in its first line:
 
 ```toml
-#:schema ../.rune/schemas/scene.json
+#:schema ../.rune/scene.schema.json
 ```
+
+- **Not in `.rune/schemas/`**, where those of configs are, by alias: a mod can be called `scene`.
+- **Written by `rune run` and `rune pack`** for projects with a `scenes/`, before scenes are checked, so that an editor
+  helps to correct one. It depends on the mods, so it cannot be at an address, as that of `rmod.toml` is.
+- **It holds the schemas themselves**, not paths to them, which are elsewhere on every machine. References in them are
+  changed so that they lead to the same. Both Taplo and Tombi check by it.
+- **It says what `rune` checks**, but for what a schema cannot: that names are there once, and that assets are there.
+
+A mod written in Rust can have its schemas made of its structs, [as for
+configs](mod-config.md#written-from-code): an example of the crate, `component_schemas`, prints a JSON object with all of
+them by name. It is one for all components, since each example takes time to build, and the names cannot clash with that
+of another example.
 
 An editor in which entities are dragged about is a matter of its own. It would write these files, for which
 `toml_edit` keeps comments.
@@ -244,7 +256,7 @@ Each is of use without the next.
    checked by `scribe publish` and the registry, and shown on its pages.
 2. **One scene** (done): `scenes/main.toml`, checked by `rune run` and `rune pack`, in rpaks, and spawned, with
    `rune.transform`, `rune.sprite` and `rune.camera`. `hello_web` places its texts in one, as a component of its mod.
-3. **For people**: the schema for editors, schemas from Rust structs [as for configs](mod-config.md#written-from-code),
+3. **For people** (done): the schema for editors, schemas from Rust structs [as for configs](mod-config.md#written-from-code),
    and a chapter in the book.
 4. **More scenes**: `rune.scene`, and `rune:scene` for mods.
 

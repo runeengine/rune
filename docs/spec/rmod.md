@@ -7,6 +7,8 @@ An rmod is a packaged mod: a WebAssembly component, with a manifest that says wh
 an rmod has to be, for whoever writes a mod or a tool that makes or reads them. It is for any runtime
 that runs mods. Why it is so is in the [design documents](../design).
 
+The "r" stands for *runtime*: an rmod is a mod that a runtime loads. Rune is one such runtime.
+
 "Must", "must not", "should" and "may" are meant as in
 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119). A reader must refuse what breaks a "must", unless
 it says otherwise here.

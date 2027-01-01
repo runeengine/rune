@@ -39,6 +39,7 @@
   Other keywords that start with `x-rmod-` are refused. Earlier versions ignore them all.
 - `Configs::check_project_only`, `PassError::ProjectOnly`, and with the feature `config`
   `ConfigSchema::project_only`.
+- With the feature `config`: `check_component_schema`, and `embed`, which puts a schema in a larger one.
 
 ### Changed
 
