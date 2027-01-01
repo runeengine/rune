@@ -3,10 +3,12 @@
 //! `rune.lock`, so its format can change with the front alone.
 
 use crate::config::{Config, Purpose};
+use crate::failures::Failures;
 use crate::requires::Requires;
 use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
+use scribe::output::Failure;
 use semver::VersionReq;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -23,7 +25,7 @@ pub struct ProjectMods {
     /// The scenes as the runtime gets them, if the project has any.
     scenes: Option<Value>,
     /// What the mods require of the runtime.
-    pub requires: Result<Requires, String>,
+    pub requires: Result<Requires, Failure>,
 }
 
 impl ProjectMods {
@@ -61,9 +63,9 @@ pub fn resolve(
     offline: bool,
     build: Build,
     purpose: Purpose,
-) -> Result<ProjectMods, String> {
-    let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
-    let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
+) -> Result<ProjectMods, Failures> {
+    let manifest = rune_manifest::read_manifest(project_dir)?;
+    let requirement = rune_manifest::project_versions(&manifest)?;
     let resolved = find(&manifest, project_dir, offline, build)?;
     list(project_dir, requirement, resolved, purpose)
 }
@@ -75,7 +77,7 @@ pub fn find(
     project_dir: &Path,
     offline: bool,
     build: Build,
-) -> Result<Vec<ResolvedMod>, String> {
+) -> Result<Vec<ResolvedMod>, Failures> {
     let resolved = if manifest.mods.is_empty() {
         Vec::new()
     } else {
@@ -93,24 +95,28 @@ fn find_mods(
     project_dir: &Path,
     offline: bool,
     build: Build,
-) -> Result<Vec<ResolvedMod>, String> {
-    let store = scribe::RuneHome::from_env()
-        .map_err(|e| e.to_string())?
-        .mod_store();
-    let lock = rune_manifest::read_lockfile(project_dir).map_err(|e| e.to_string())?;
+) -> Result<Vec<ResolvedMod>, Failures> {
+    let store = scribe::RuneHome::from_env()?.mod_store();
+    let lock = rune_manifest::read_lockfile(project_dir)?;
     let registry = std::env::var(scribe::cli::REGISTRY_ENV)
         .ok()
         .filter(|url| !url.trim().is_empty());
-    let unresolved_hint = |e: scribe::Error| match e {
-        scribe::Error::Unresolved(_) if offline => format!(
-            "{e}\nrun without --offline (and RUNE_OFFLINE) to download missing mods, or \
-             `rune scribe install`"
-        ),
-        scribe::Error::Unresolved(_) if registry.is_none() => format!(
-            "{e}\nset {} to the registry to download missing mods from",
-            scribe::cli::REGISTRY_ENV
-        ),
-        e => e.to_string(),
+    let unresolved_hint = |e: scribe::Error| {
+        let is_unresolved = matches!(e, scribe::Error::Unresolved(_));
+        let failure = Failure::from(e);
+        if is_unresolved && offline {
+            failure.hint(
+                "run without --offline (and RUNE_OFFLINE) to download missing mods, or \
+                 `rune scribe install`",
+            )
+        } else if is_unresolved && registry.is_none() {
+            failure.hint(format!(
+                "set {} to the registry to download missing mods from",
+                scribe::cli::REGISTRY_ENV
+            ))
+        } else {
+            failure
+        }
     };
 
     let lock = if offline {
@@ -141,7 +147,8 @@ fn find_mods(
     if build != Build::Never {
         build_mods(manifest, project_dir, offline, build)?;
     }
-    scribe::resolve(manifest, project_dir, &store, lock.as_ref()).map_err(unresolved_hint)
+    let resolved = scribe::resolve(manifest, project_dir, &store, lock.as_ref());
+    Ok(resolved.map_err(unresolved_hint)?)
 }
 
 /// Builds the mods that `manifest`, of the project in `project_dir`, names by `path`, but those
@@ -151,7 +158,8 @@ fn build_mods(
     project_dir: &Path,
     offline: bool,
     build: Build,
-) -> Result<(), String> {
+) -> Result<(), Failures> {
+    let mut failures = Failures(Vec::new());
     let paths = manifest.mods.values().filter_map(|module| module.path());
     for dir in paths.map(|path| project_dir.join(path)) {
         if !dir.join("Cargo.toml").is_file() {
@@ -167,37 +175,44 @@ fn build_mods(
                 eprintln!("warning: {e}; using the component that is there, which may be outdated");
             }
             scribe::Error::NoCargo { .. } | scribe::Error::Build { .. } if is_built => {
-                return Err(format!(
-                    "{e}\nto use the component that is there, which may be outdated, pass \
-                     --no-build"
+                failures.0.push(Failure::from(e).hint(
+                    "to use the component that is there, which may be outdated, pass --no-build",
                 ));
             }
-            e => return Err(e.to_string()),
+            e => failures.0.push(e.into()),
         }
     }
-    Ok(())
+    failures.or(())
 }
 
 /// The mods `resolved`, of the project in `project_dir` with `requirement`, if all of them fit it, and
-/// the project's configs and scenes fit them (see [`crate::config::read`] and [`crate::scenes::read`]).
+/// the project's configs and scenes fit them, or else all that does not (see [`crate::config::read`] and [`crate::scenes::read`]).
 pub fn list(
     project_dir: &Path,
     requirement: Option<&VersionReq>,
     resolved: Vec<ResolvedMod>,
     purpose: Purpose,
-) -> Result<ProjectMods, String> {
+) -> Result<ProjectMods, Failures> {
+    let mut failures = Failures(Vec::new());
     let incompatible = scribe::incompatible_mods(requirement, &resolved);
     if !incompatible.is_empty() {
-        return Err(scribe::Error::Incompatible {
+        let error = scribe::Error::Incompatible {
             requirement: requirement.cloned(),
             mods: incompatible,
-        }
-        .to_string());
+        };
+        failures.0.push(error.into());
     }
     let requires = Requires::of(&resolved);
     let resolved = with_ids(resolved);
-    let configs = crate::config::read(project_dir, &resolved, purpose)?;
-    let scenes = crate::scenes::read(project_dir, &resolved, purpose)?;
+    let configs = failures.take(crate::config::read(project_dir, &resolved, purpose));
+    let scenes = failures.take(crate::scenes::read(project_dir, &resolved, purpose));
+    let (Some(configs), Some(scenes), []) = (configs, scenes, &failures.0[..]) else {
+        // Packing does not look at it.
+        if let (Purpose::Run, Err(e)) = (purpose, requires) {
+            failures.0.push(e);
+        }
+        return Err(failures);
+    };
     let mods = resolved
         .into_iter()
         .map(|(id, module)| LaunchMod {
@@ -207,14 +222,14 @@ pub fn list(
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
             id,
-            name: None,
             version: module.version,
             dir: module.dir,
             config: None,
         })
         .collect();
     let list = ModList { scenes: None, mods };
-    list.validate()?;
+    list.validate()
+        .map_err(|e| Failure::new("invalid-mod", e))?;
     Ok(ProjectMods {
         list,
         configs,
@@ -268,7 +283,6 @@ fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
         let path = config_dir.join(format!("{}.json", module.id));
         rune_toolchain::write_atomic(&path, config.value.to_string().as_bytes())
             .map_err(|e| format!("{}: {e}", path.display()))?;
-        module.name = Some(config.name.clone());
         module.config = Some(path);
     }
     // As with configs, runtimes that know no scenes refuse a list with them.
@@ -312,7 +326,6 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let module = |id: &str| LaunchMod {
             id: id.to_owned(),
-            name: None,
             version: Version::new(1, 0, 0),
             dir: temp.path().join(id),
             entry: "mod.wasm".into(),
@@ -338,7 +351,6 @@ mod tests {
             let path = write_to(config(speed), &dir).unwrap();
             let list = ModList::read(&path).unwrap();
             assert_eq!(list.mods[0], module("plain"));
-            assert_eq!(list.mods[1].name.as_deref(), Some("@alice/ui"));
             let json = std::fs::read_to_string(list.mods[1].config.as_ref().unwrap()).unwrap();
             assert_eq!(json, format!("{{\"speed\":{speed}}}"));
             assert_eq!(list.scenes, None);

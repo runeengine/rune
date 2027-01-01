@@ -30,7 +30,7 @@ GitHub Releases, tag v<version>             immutable once published
 └── rune-runtime-<version>-<target>.tar.gz.minisig
 
 crates.io                                  a version can be yanked, never replaced
-└── bevy_rune, runeengine
+└── runeengine_mod_host, bevy_rune, runeengine
 
 dist-index branch, which https://dist.runeengine.org serves
 └── runtime/index.json, runtime/index.json.sig       the version added, signed again
@@ -169,7 +169,7 @@ check ──► build (matrix, 4 targets, no secrets) ──► release (environ
 ### check
 
 - Reads the version from `Cargo.toml`; fails if `v<version>` exists, the index on
-  `dist-index` lists it, or crates.io has it for `bevy_rune` or `runeengine`.
+  `dist-index` lists it, or crates.io has it for `runeengine_mod_host`, `bevy_rune` or `runeengine`.
 - Fails unless the branch is the one of the version's line (`release/v0.1` for 0.1.2,
   `release/v0.0.2` for 0.0.2) and the commit is its tip (a dispatch from another branch is a
   dry run, see [Dry runs](#dry-runs)).
@@ -254,7 +254,7 @@ dependencies, the test mod's lockfile included; CI tests them like any other. It
 release only once it has been out for a week, so that a compromised one is more likely to
 have been pulled first. Dependabot does not update the actionlint image (named by digest in
 `ci.yml`), the zizmor version given to its action, or cargo-deny: those are raised by hand.
-Nor does it raise wasmparser and oxc, which are kept at the versions jco uses, and raised with it.
+Nor does it raise oxc, which is kept at the version jco uses, and raised with it.
 
 ### Dependabot
 
@@ -398,7 +398,7 @@ Steps:
 
 ### crates
 
-Publishes `bevy_rune`, then `runeengine`, on crates.io: after the release, so that nothing
+Publishes `runeengine_mod_host`, `bevy_rune`, then `runeengine`, on crates.io: after the release, so that nothing
 reaches crates.io from a run that could not publish its executables.
 
 - **A job of its own**: `cargo publish` builds each crate, which runs the build scripts of
@@ -496,11 +496,11 @@ pushes the index signed again. The release itself is untouched.
 
 Once the runtime's crates are on crates.io, that version of each of them is yanked (or
 unyanked) there too, by hand right after the run: `cargo yank runeengine@<version>`, then
-`bevy_rune`, with a token of the `yank` scope that is revoked afterwards. crates.io takes a
+`bevy_rune` and `runeengine_mod_host`, with a token of the `yank` scope that is revoked afterwards. crates.io takes a
 token from trusted publishing to publish only, and one kept in GitHub for something done so
 rarely is not worth its risk. The run's summary gives the commands, so that a version is
-not left yanked in one place and offered in the other. To unyank, `bevy_rune` comes first, so
-that `runeengine` is never offered with a dependency that is yanked.
+not left yanked in one place and offered in the other. To unyank, the order is the
+reverse, so that none is ever offered with a dependency that is yanked.
 
 ## The first release
 
@@ -529,6 +529,14 @@ runtime's with 0.0.1. The steps, for a new crate:
    and of the release branch for one of the runtime's, whose release must be out: its workflow
    [passes over](#publishing-crates-and-running-it-again) a crate that does not exist yet. The front has the address of the index
    built in, so that address must be the final one, and served.
+
+   A new crate that one of the runtime's already on crates.io depends on, such as
+   `runeengine_mod_host`, has to be there before that release instead: the job
+   [`crates`](#crates) could not publish the one that depends on it. Since the workflow refuses a
+   version that is already published, publish a pre-release by hand (`0.0.3-alpha.1` for 0.0.3).
+
+   `runeengine_mod` has to be there before the next release of the front: the mods that `scribe new` starts depend on
+   it, and do not build without it. Nor do they run before the next release of the runtime, the first with `rmod:api`.
 2. **Token**: signed in to crates.io as the maintainer, create an API token with the
    `publish-new` scope alone, limited to the crate names `runeengine*` and `bevy_rune`, that
    expires the next day. It is never stored: not in GitHub, and not with `cargo login`, which
@@ -547,7 +555,7 @@ runtime's with 0.0.1. The steps, for a new crate:
    crates do not depend on one account (see [Before publishing](toolchains.md#before-publishing)).
    It needs a token with the `change-owners` scope, or crates.io's own pages.
 6. **Trusted publishing**, in each crate's settings: GitHub, owner `runeengine`, repository
-   `rune`, the workflow that publishes that crate (`release.yml` for `bevy_rune` and
+   `rune`, the workflow that publishes that crate (`release.yml` for `runeengine_mod_host`, `bevy_rune` and
    `runeengine`, `crates.yml` for the others), and environment `crates`. Then turn on the setting that refuses API tokens
    for new versions, so that a leaked one can publish nothing.
 

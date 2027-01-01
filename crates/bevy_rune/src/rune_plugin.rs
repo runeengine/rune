@@ -6,7 +6,7 @@ mod scene;
 
 pub use builder::RunePluginBuilder;
 pub use codec::RefusedImage;
-pub use mods::{ModConfig, ModSource};
+pub use mods::ModSource;
 pub use reader::DirReader;
 pub use scene::Scenes;
 
@@ -14,7 +14,8 @@ use bevy::app::{App, Last, Plugin, PluginGroup, ScheduleRunnerPlugin};
 use bevy::asset::io::AssetSourceId;
 use bevy::asset::{AssetApp, AssetPlugin, AssetServer};
 use bevy::ecs::resource::Resource;
-use bevy::log::{DEFAULT_FILTER, Level, LogPlugin};
+use bevy::log::{Level, LogPlugin};
+use mod_host::ModHostPlugin;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -97,7 +98,7 @@ impl Plugin for RunePlugin {
         match &self.run_mode {
             RunMode::Minimal => {
                 // No window: a loop runs the schedule, and assets are still needed, since
-                // wasvy loads mods through the asset server.
+                // mods are loaded through the asset server.
                 app.add_plugins((
                     bevy::MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(MINIMAL_FRAME_TIME)),
                     asset_plugin(self.asset_dir.as_deref()),
@@ -109,8 +110,6 @@ impl Plugin for RunePlugin {
                     // What Bevy says of itself is not for who runs a project. `RUST_LOG` shows it.
                     .set(LogPlugin {
                         level: Level::WARN,
-                        // It only warns of how it was built.
-                        filter: format!("{DEFAULT_FILTER}wasvy_runtime::plugin=error"),
                         ..Default::default()
                     });
                 #[cfg(all(target_arch = "wasm32", feature = "window"))]
@@ -142,13 +141,14 @@ impl Plugin for RunePlugin {
         }
         let codec = codec::AssetCodec {
             server: app.world().resource::<AssetServer>().clone(),
-            refused_image,
+            refused_image: refused_image.clone(),
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        app.add_plugins(wasvy::prelude::ModLoaderPlugin::default().with_codec(codec));
-        // There is no wasmtime to run mods: the app adds the plugin that loads them.
-        #[cfg(target_arch = "wasm32")]
-        app.add_plugins(wasvy_runtime::plugin::ModRuntimePlugin::default().with_codec(codec));
+        let host = ModHostPlugin {
+            configs: mods::configs(&self.mods),
+            image: codec::load_image(refused_image),
+            codec: Arc::new(codec),
+        };
+        app.add_plugins(host);
         mods::load_mods_at_startup(app, &self.mods, &self.scenes);
     }
 }
@@ -185,50 +185,6 @@ mod tests {
         assert!(transform.data::<ReflectComponent>().is_some());
         assert!(transform.data::<ReflectSerialize>().is_some());
         assert!(transform.data::<ReflectDeserialize>().is_some());
-    }
-
-    #[test]
-    fn configs_are_components_that_mods_find_by_name() {
-        use bevy::ecs::query::QueryBuilder;
-        use bevy::ecs::world::FilteredEntityRef;
-        use wasvy::runtime::component::{ComponentRef, get_component};
-        use wasvy::runtime::serialize::CodecResource;
-
-        let module = |name: &str, config| ModSource {
-            name: name.to_owned(),
-            dir: std::env::temp_dir().join(name),
-            entry: "mod.wasm".into(),
-            config,
-        };
-        let json = r#"{ "speed": 2 }"#;
-        let config = ModConfig {
-            name: "@alice/ui".to_owned(),
-            json: json.to_owned(),
-        };
-        let mods = vec![module("plain", None), module("ui", Some(config))];
-        let mut app = App::new();
-        app.add_plugins(RunePlugin::builder().minimal(true).mods(mods).build());
-        app.finish();
-        app.cleanup();
-        app.update();
-
-        // As wasvy finds and reads them for a mod.
-        let world = app.world_mut();
-        let mut found = |name: &str| -> Vec<String> {
-            let config = ComponentRef::new(&format!("rune:config/{name}"), world).unwrap();
-            let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
-                .ref_id(config.component_id())
-                .build();
-            let types = world.resource::<AppTypeRegistry>();
-            let codec = world.resource::<CodecResource>();
-            let get = |entity| get_component(&entity, &config, types, codec).unwrap();
-            query
-                .iter(world)
-                .map(|entity| String::from_utf8(get(entity)).unwrap())
-                .collect()
-        };
-        assert_eq!(found("@alice/ui"), [json]);
-        assert!(found("ui").is_empty() && found("plain").is_empty());
     }
 
     /// Reads `<dir>/<path>` as text that says both, and remembers what it was asked for.

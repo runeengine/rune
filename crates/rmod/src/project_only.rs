@@ -41,6 +41,8 @@ pub(crate) fn is_marked(schema: &Value) -> bool {
 pub(crate) fn items(schema: &Value) -> Vec<Item> {
     let mut items = Vec::new();
     add(schema, &mut Vec::new(), &mut items);
+    // Whether `properties` keeps its order depends on the features `serde_json` is built with.
+    items.sort_by_cached_key(Item::to_string);
     items
 }
 

@@ -1,10 +1,12 @@
 //! The scenes of a project, `scenes/<name>.toml`, read and checked by the schemas of what is in them (see
 //! `docs/spec/rpak.md`).
 
-use crate::config::{Assets, Purpose, joined};
+use crate::config::{Assets, Purpose};
+use crate::failures::Failures;
 use rmod::{ConfigSchema, item_key};
 use rune_manifest::{COMPONENTS, CONFIG_KEYWORDS, MANIFEST_FILE_NAME, RUNTIME_NAME, Scene};
 use scribe::ResolvedMod;
+use scribe::output::Failure;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,12 +20,14 @@ pub fn read(
     project_dir: &Path,
     mods: &[(String, ResolvedMod)],
     purpose: Purpose,
-) -> Result<Option<Value>, String> {
-    let files = rpak::read_scenes(project_dir).map_err(|e| e.to_string())?;
+) -> Result<Option<Value>, Failures> {
+    // What is not about one scene.
+    let invalid = |e: String| Failure::new("invalid-scene", e);
+    let files = rpak::read_scenes(project_dir).map_err(|e| invalid(e.to_string()))?;
     if files.is_empty() {
         return Ok(None);
     }
-    let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
+    let manifest = rune_manifest::read_manifest(project_dir)?;
     let mut errors = Vec::new();
     let mut scenes = BTreeMap::new();
     for (name, text) in &files {
@@ -33,7 +37,7 @@ pub fn read(
             }
             Err(more) => {
                 let path = rpak::scene_path(name);
-                errors.extend(more.iter().map(|e| format!("{path}: {e}")));
+                errors.extend(more.iter().map(|e| in_file(&path, e)));
             }
         }
     }
@@ -44,33 +48,46 @@ pub fn read(
         assets: Arc::new(Assets::new(project_dir, purpose)),
     };
     for (name, schema) in COMPONENTS {
-        checker.rune.insert(name.to_owned(), checker.parse(schema)?);
+        checker
+            .rune
+            .insert(name.to_owned(), checker.parse(schema).map_err(invalid)?);
     }
     for (_, module) in mods {
         if let Some(alias) = &module.alias {
-            checker.mods.insert(alias, Module::new(module)?);
+            checker
+                .mods
+                .insert(alias, Module::new(module).map_err(invalid)?);
         }
     }
     for (name, scene) in &scenes {
         let path = rpak::scene_path(name);
         for (index, entity) in scene.entities.iter().enumerate() {
             let entity_is = entity.describe(index);
-            let found = checker.check(entity)?;
-            errors.extend(found.iter().map(|e| format!("{path}: {entity_is}: {e}")));
+            let found = checker.check(entity).map_err(invalid)?;
+            errors.extend(
+                found
+                    .iter()
+                    .map(|e| in_file(&path, format!("{entity_is}: {e}"))),
+            );
         }
     }
     errors.extend(check_named(&files, &scenes));
     if !errors.is_empty() {
-        return Err(joined(&errors));
+        return Err(Failures(errors));
     }
-    rune_manifest::scenes_to_json(&scenes, |alias| {
+    let json = rune_manifest::scenes_to_json(&scenes, |alias| {
         checker.mods.get(alias).map(|module| module.name)
-    })
-    .map(Some)
+    });
+    Ok(Some(json.map_err(invalid)?))
+}
+
+/// `error`, which is in the scene at `path`.
+fn in_file(path: &str, error: impl std::fmt::Display) -> Failure {
+    Failure::new("invalid-scene", format!("{path}: {error}")).file(path)
 }
 
 /// What is wrong with the scenes that those in `scenes` name: one may not be in `files`, or have itself in it.
-fn check_named(files: &BTreeMap<String, String>, scenes: &BTreeMap<String, Scene>) -> Vec<String> {
+fn check_named(files: &BTreeMap<String, String>, scenes: &BTreeMap<String, Scene>) -> Vec<Failure> {
     let mut errors = Vec::new();
     for (name, scene) in scenes {
         for (index, entity) in scene.entities.iter().enumerate() {
@@ -89,7 +106,7 @@ fn check_named(files: &BTreeMap<String, String>, scenes: &BTreeMap<String, Scene
                 continue;
             };
             let (path, entity) = (rpak::scene_path(name), entity.describe(index));
-            errors.push(format!("{path}: {entity}: `scene`: {error}"));
+            errors.push(in_file(&path, format!("{entity}: `scene`: {error}")));
         }
     }
     errors

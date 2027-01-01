@@ -12,7 +12,7 @@ routes and pages are those of the server; what differs is where things are kept:
 
 To host a registry of your own, use the server: with the feature `embedded`, it needs nothing else running.
 
-Status: a prototype, deployed to <https://rmod.io> to try it.
+Status: a prototype, deployed to <https://rmod.io>.
 
 ## Running locally
 

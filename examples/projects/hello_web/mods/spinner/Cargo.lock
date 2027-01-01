@@ -123,6 +123,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "runeengine_mod"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -175,9 +184,8 @@ dependencies = [
 name = "spinner"
 version = "0.1.0"
 dependencies = [
+ "runeengine_mod",
  "serde",
- "serde_json",
- "wit-bindgen",
 ]
 
 [[package]]

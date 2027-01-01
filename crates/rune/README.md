@@ -31,17 +31,16 @@ that plugin and starts the app.
 ## In a browser
 
 It builds for `wasm32-unknown-unknown` too. There is no file system there, so `with_dir_reader`
-says what reads the assets directory and each mod's, and `with_canvas` what to draw in. Nothing
-loads mods by itself: `app()` gives the app before it runs, to add the plugin that does.
+says what reads the assets directory and each mod's, and `with_canvas` what to draw in. Mods have to be
+compiled for the browser first, and take JavaScript next to the app's: see
+[`mod_host`](https://github.com/runeengine/rune/tree/main/crates/mod_host).
 
 ```rust
 Rune::new()
     .with_options(options)
     .with_dir_reader(|dir| Box::new(reader_of(dir)))
     .with_canvas("#game")
-    .app()?
-    .add_plugins(ModLoader)
-    .run();
+    .run()?;
 ```
 
 The [web prototype](https://github.com/runeengine/rune/blob/main/docs/design/web.md) does this. With a

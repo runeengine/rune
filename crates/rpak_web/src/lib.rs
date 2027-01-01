@@ -22,18 +22,13 @@ export interface Project {
   /**
    * In the order they are loaded. `name` is what the runtime calls the mod: its alias, if the project
    * has one for it. `component` is still
-   * to be compiled, and not in `files`. `config` is there if the mod takes one.
+   * to be compiled, and not in `files`. `config` is JSON, and there if the mod takes one.
    */
-  mods: { name: string; hash: string; component: Uint8Array; config?: Config }[];
+  mods: { name: string; hash: string; component: Uint8Array; config?: string }[];
   /** All scenes, in JSON as the runtime takes it. There if the project has any. */
   scenes?: string;
 }
 
-/** What a mod is configured with: its own name, which it knows the config by, and JSON. */
-export interface Config {
-  mod: string;
-  json: string;
-}
 "#;
 
 /// Reads the rpak `archive` and checks that Rune `version` can run it, if one is given.
@@ -97,10 +92,8 @@ pub fn open(archive: &[u8], version: Option<String>) -> Result<Object, JsError> 
             ("hash", module.content_hash().to_string().into()),
             ("component", Uint8Array::from(module.entry()).into()),
         ];
-        let own_name = &module.manifest().module.name;
-        if let Some(json) = configs.get(own_name) {
-            let config = object(&[("mod", own_name.into()), ("json", json.to_string().into())]);
-            fields.push(("config", config.into()));
+        if let Some(json) = configs.get(&module.manifest().module.name) {
+            fields.push(("config", json.to_string().into()));
         }
         mods.push(&object(&fields));
     }

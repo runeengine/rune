@@ -12,6 +12,8 @@ on:
     paths: &paths
       # What it is built from, or tested with.
       - "crates/bevy_rune/**"
+      - "crates/mod_host/**"
+      - "crates/rune_mod/**"
       - "crates/rmod/**"
       - "crates/rmod_manifest/**"
       - "crates/rpak/**"
@@ -25,8 +27,7 @@ on:
       - "crates/rune_web_server/**"
       - "crates/scribe/**"
       - "crates/scribe_resolver/**"
-      - "crates/wasvy_jco/**"
-      - "crates/wasvy_jco_compiler/**"
+      - "crates/mod_compiler/**"
       - "crates/xtask/**"
       - "examples/projects/hello_web/**"
       - .cargo/config.toml
@@ -97,7 +98,7 @@ jobs:
 
       - name: Clippy
         run: |
-          cargo clippy --locked --target wasm32-unknown-unknown -p runeengine_rpak_web -p wasvy_jco -p wasvy_jco_compiler -p runeengine_runtime_web -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -p runeengine_rpak_web -p runeengine_mod_host -p runeengine_mod_compiler -p runeengine_runtime_web -- -D warnings
           cargo clippy --locked --all-targets -p xtask --features web -- -D warnings
 
   test:

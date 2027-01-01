@@ -47,7 +47,7 @@ pub fn run(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
     // One at a time: built together, each would get the features the others turn on.
     for (package, name) in [
         ("runeengine_rpak_web", "rpak"),
-        ("wasvy_jco_compiler", "compiler"),
+        ("runeengine_mod_compiler", "compiler"),
         ("runeengine_runtime_web", "runtime"),
     ] {
         cargo([
@@ -77,11 +77,11 @@ pub fn run(toolchain: Option<PathBuf>, dist: bool) -> Result<()> {
         Path::new("crates/rpak_web/ts/worker.ts"),
         &pkg.join("rpak/worker.js"),
     )?;
-    let host = pkg.join("runtime/wasvy_jco/js");
+    let host = pkg.join("runtime/mod_host/js");
     fs::create_dir_all(&host)?;
     for name in ["host", "wasi"] {
         script::build(
-            &Path::new("crates/wasvy_jco/ts").join(format!("{name}.ts")),
+            &Path::new("crates/mod_host/ts").join(format!("{name}.ts")),
             &host.join(format!("{name}.js")),
         )?;
     }

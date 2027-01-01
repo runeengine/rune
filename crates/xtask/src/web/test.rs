@@ -61,12 +61,13 @@ const MARK_PIXELS: &str = "async (png) => {
 
 pub async fn run(screenshot: Option<&Path>) -> Result<()> {
     let interface = pack("interface")?;
+    let image = pack("image")?;
     let std = fs::read(pack("std")?)?;
     let site = Site::serve(&www(), 0)?;
     let browser = Browser::launch(800, 600).await?;
     println!("{}", browser.version().await?);
     // The browser is closed whether or not this fails.
-    let result = test(&browser, &site, &interface, &std, screenshot).await;
+    let result = test(&browser, &site, &interface, &image, &std, screenshot).await;
     browser.close().await?;
     result
 }
@@ -75,6 +76,7 @@ async fn test(
     browser: &Browser,
     site: &Site,
     interface: &Path,
+    image: &Path,
     std: &[u8],
     screenshot: Option<&Path>,
 ) -> Result<()> {
@@ -84,6 +86,7 @@ async fn test(
         println!("compressed files: match");
     }
     interface_works(browser, site, interface).await?;
+    image_loads(browser, site, image).await?;
     println!("interface: works");
     std_works(browser, site, std).await?;
     unknown_import_fails(browser, site, std).await?;
@@ -215,11 +218,31 @@ async fn compressed_files_match(browser: &Browser, site: &Site) -> Result<()> {
 async fn interface_works(browser: &Browser, site: &Site, rpak: &Path) -> Result<()> {
     let page = browser.open(&site.url).await?;
     page.choose("input", rpak).await?;
-    page.wait_for_log("interface: found").await?;
+    page.wait_for_log("interface: removed").await?;
     // It would find more in the next frames if something was not removed.
     sleep(Duration::from_millis(500)).await;
     let said = page.logged(&Regex::new(r"interface: \w+( \d+)?")?);
-    let expected = ["interface: changed", "interface: found 2"];
+    let expected = [
+        "interface: changed",
+        "interface: found 2",
+        "interface: hit 1",
+        "interface: hit 2",
+        "interface: hurt 2",
+        "interface: counted 3",
+        "interface: removed",
+    ];
+    same("it said", &said, &expected.map(String::from).to_vec())?;
+    page.has_no_errors()?;
+    page.close().await
+}
+
+/// Runs a mod that loads an image by itself.
+async fn image_loads(browser: &Browser, site: &Site, rpak: &Path) -> Result<()> {
+    let page = browser.open(&site.url).await?;
+    page.choose("input", rpak).await?;
+    page.wait_for_log("image: loaded").await?;
+    let said = page.logged(&Regex::new("image: [a-z]+")?);
+    let expected = ["image: loading", "image: loaded"];
     same("it said", &said, &expected.map(String::from).to_vec())?;
     page.has_no_errors()?;
     page.close().await
@@ -231,7 +254,7 @@ async fn std_works(browser: &Browser, site: &Site, rpak: &[u8]) -> Result<()> {
     page.choose_contents("input", rpak).await?;
     // Written without the end of a line, just before it exits.
     page.wait_for_log("std: exits").await?;
-    page.wait_for_log("system `spawn` failed").await?;
+    page.wait_for_log("system `bench::spawn` failed").await?;
     let expected = [
         "std: in parts, \u{3042}",
         "std: to stderr",

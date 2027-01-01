@@ -1,10 +1,12 @@
 //! Command-line interface shared by the standalone `scribe` binary and `rune scribe`.
 
+use crate::output::{Failure, Output};
 use crate::{CreatedMod, Error, ModOrigin, RuneHome};
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueHint};
 use rmod_api::{ErrorCode, Role, SearchQuery};
 use rmod_client::Client;
 use semver::Version;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -25,6 +27,7 @@ pub enum ScribeCommand {
     /// Start a mod, written in Rust, in a new directory
     New {
         /// Directory to make
+        #[arg(value_hint = ValueHint::DirPath)]
         path: PathBuf,
         /// Name of the mod. Defaults to that of the directory
         #[arg(long)]
@@ -33,6 +36,7 @@ pub enum ScribeCommand {
     /// Start a mod, written in Rust, in a directory that is there, keeping its files
     Init {
         /// Directory of the mod. Defaults to the current directory
+        #[arg(value_hint = ValueHint::DirPath)]
         path: Option<PathBuf>,
         /// Name of the mod. Defaults to that of the directory
         #[arg(long)]
@@ -41,12 +45,13 @@ pub enum ScribeCommand {
     /// Build a mod written in Rust, with Cargo, into the entry its rmod.toml names
     Build {
         /// Mod directory containing rmod.toml and Cargo.toml. Defaults to the current directory
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: Option<PathBuf>,
     },
     /// Resolve the mods declared in rune.toml, downloading those missing from the store
     Install {
         /// Project directory containing rune.toml. Defaults to the current directory.
-        #[arg(long, value_name = "DIR")]
+        #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
         project: Option<PathBuf>,
         /// URL of the rmod registry to download missing mods from. Without one, mods must
         /// already be in the store.
@@ -76,6 +81,7 @@ pub enum ScribeCommand {
     Publish {
         /// Mod directory containing rmod.toml and its entry, already built. Defaults to the
         /// current directory.
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: Option<PathBuf>,
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
@@ -108,6 +114,8 @@ pub enum ScribeCommand {
         /// URL of the registry
         #[arg(long, value_name = "URL", env = REGISTRY_ENV)]
         registry: String,
+        #[command(flatten)]
+        output: Output,
     },
     /// Manage the mod store shared by all projects (~/.rune/mods, or $RUNE_HOME/mods)
     #[command(subcommand)]
@@ -179,10 +187,14 @@ pub enum StoreCommand {
     /// Print the location of the mod store
     Path,
     /// List the mods in the store
-    List,
+    List {
+        #[command(flatten)]
+        output: Output,
+    },
     /// Copy a mod directory (rmod.toml and its entry) into the store
     Add {
         /// Mod directory containing rmod.toml
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: PathBuf,
         /// Replace the version if it is already in the store
         #[arg(long)]
@@ -202,6 +214,21 @@ pub fn run(args: &ScribeArgs) -> ExitCode {
     if let ScribeCommand::Add { .. } = args.command {
         eprintln!("error: `add` is not implemented yet");
         return ExitCode::FAILURE;
+    }
+    match &args.command {
+        ScribeCommand::Search {
+            query,
+            page,
+            registry,
+            output,
+        } => {
+            let found = search(query.as_deref(), *page, registry).map_err(Failure::from);
+            return output.print(found, print_found);
+        }
+        ScribeCommand::Store(StoreCommand::List { output }) => {
+            return output.print(stored().map_err(Failure::from), print_stored);
+        }
+        _ => {}
     }
     match run_command(&args.command) {
         Ok(()) => ExitCode::SUCCESS,
@@ -282,9 +309,9 @@ fn print_created(created: &CreatedMod, dir: &Path) {
     for file in &created.kept {
         let needs = match file.to_str() {
             Some("Cargo.toml") => {
-                ", which needs `crate-type = [\"cdylib\"]` under [lib], and `wit-bindgen`"
+                ", which needs `crate-type = [\"cdylib\"]` under [lib], and `rune_mod`"
             }
-            Some("src/lib.rs") => ", which has to export what wit/world.wit says",
+            Some("src/lib.rs") => ", which has to use `rune_mod::export!`",
             _ => "",
         };
         eprintln!("note: kept {}{needs}", file.display());
@@ -403,7 +430,9 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             }
             Ok(())
         }
-        ScribeCommand::Add { .. } => unreachable!("handled by `run`"),
+        ScribeCommand::Add { .. }
+        | ScribeCommand::Search { .. }
+        | ScribeCommand::Store(StoreCommand::List { .. }) => unreachable!("handled by `run`"),
         ScribeCommand::Login { registry } => login(registry.trim_end_matches('/')),
         ScribeCommand::Logout { registry } => logout(registry.trim_end_matches('/')),
         ScribeCommand::Publish { dir, registry } => {
@@ -449,51 +478,11 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             Ok(())
         }
         ScribeCommand::Scope(command) => run_scope(command),
-        ScribeCommand::Search {
-            query,
-            page,
-            registry,
-        } => {
-            let found = Client::new(registry)
-                .search(&SearchQuery {
-                    q: query.clone(),
-                    page: Some(*page),
-                })
-                .map_err(Error::Registry)?;
-            for hit in &found.mods {
-                let name = printable(&hit.name);
-                match hit.description.as_deref().map(printable) {
-                    Some(description) if !description.is_empty() => {
-                        println!("{name} {} - {description}", hit.newest_version);
-                    }
-                    _ => println!("{name} {}", hit.newest_version),
-                }
-            }
-            // Apart from the list, which may be read by another program.
-            let shown = found.mods.len() as u64;
-            if found.total == 0 {
-                eprintln!("No mods found");
-            } else if shown < found.total {
-                eprintln!(
-                    "Page {page}: {shown} of {} mods; see others with `--page N`",
-                    found.total
-                );
-            }
-            Ok(())
-        }
         ScribeCommand::Store(command) => {
             let store = RuneHome::from_env()?.mod_store();
             match command {
                 StoreCommand::Path => println!("{}", store.root().display()),
-                StoreCommand::List => {
-                    let mods = store.list()?;
-                    if mods.is_empty() {
-                        println!("The store is empty: {}", store.root().display());
-                    }
-                    for module in mods {
-                        println!("{} {} ({})", module.name, module.version, module.source);
-                    }
-                }
+                StoreCommand::List { .. } => unreachable!("handled above"),
                 StoreCommand::Add { dir, force } => {
                     let module = store.add(dir, *force)?;
                     println!(
@@ -510,6 +499,99 @@ fn run_command(command: &ScribeCommand) -> Result<(), Error> {
             }
             Ok(())
         }
+    }
+}
+
+/// What a search found, on one of its pages.
+#[derive(Serialize)]
+struct Found {
+    page: u32,
+    /// Of mods, on all pages.
+    total: u64,
+    mods: Vec<FoundMod>,
+}
+
+#[derive(Serialize)]
+struct FoundMod {
+    name: String,
+    version: Version,
+    description: Option<String>,
+}
+
+fn search(query: Option<&str>, page: u32, registry: &str) -> Result<Found, Error> {
+    let found = Client::new(registry)
+        .search(&SearchQuery {
+            q: query.map(str::to_owned),
+            page: Some(page),
+        })
+        .map_err(Error::Registry)?;
+    let mods = found.mods.into_iter().map(|hit| FoundMod {
+        name: printable(&hit.name),
+        version: hit.newest_version,
+        description: hit
+            .description
+            .map(|text| printable(&text))
+            .filter(|text| !text.is_empty()),
+    });
+    Ok(Found {
+        page,
+        total: found.total,
+        mods: mods.collect(),
+    })
+}
+
+fn print_found(found: &Found) {
+    for module in &found.mods {
+        match &module.description {
+            Some(description) => println!("{} {} - {description}", module.name, module.version),
+            None => println!("{} {}", module.name, module.version),
+        }
+    }
+    // Apart from the list, which may be read by another program.
+    let shown = found.mods.len() as u64;
+    if found.total == 0 {
+        eprintln!("No mods found");
+    } else if shown < found.total {
+        eprintln!(
+            "Page {}: {shown} of {} mods; see others with `--page N`",
+            found.page, found.total
+        );
+    }
+}
+
+/// The mods in the store.
+#[derive(Serialize)]
+struct Stored {
+    dir: PathBuf,
+    mods: Vec<StoredMod>,
+}
+
+#[derive(Serialize)]
+struct StoredMod {
+    name: String,
+    version: Version,
+    source: String,
+}
+
+fn stored() -> Result<Stored, Error> {
+    let store = RuneHome::from_env()?.mod_store();
+    let mods = store.list()?.into_iter().map(|module| StoredMod {
+        name: module.name,
+        version: module.version,
+        source: module.source.to_string(),
+    });
+    Ok(Stored {
+        mods: mods.collect(),
+        dir: store.root().to_path_buf(),
+    })
+}
+
+fn print_stored(stored: &Stored) {
+    if stored.mods.is_empty() {
+        println!("The store is empty: {}", stored.dir.display());
+    }
+    for module in &stored.mods {
+        println!("{} {} ({})", module.name, module.version, module.source);
     }
 }
 

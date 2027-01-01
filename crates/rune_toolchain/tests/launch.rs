@@ -172,14 +172,12 @@ fn mod_lists_round_trip_and_are_checked() {
     let dir = std::env::temp_dir().join("mods").join("physics");
     let module = |id: &str, dir: PathBuf, entry: &str| LaunchMod {
         id: id.into(),
-        name: None,
         version: "1.2.0".parse().unwrap(),
         dir,
         entry: entry.into(),
         config: None,
     };
-    let configured = |id: &str, name: &str, config: PathBuf| LaunchMod {
-        name: Some(name.into()),
+    let configured = |id: &str, config: PathBuf| LaunchMod {
         config: Some(config),
         ..module(id, dir.clone(), "physics.wasm")
     };
@@ -188,7 +186,7 @@ fn mod_lists_round_trip_and_are_checked() {
         scenes: Some(dir.join("scenes.json")),
         mods: vec![
             module("ui", dir.clone(), "ui.wasm"),
-            configured("physics", "@alice/physics", config.clone()),
+            configured("physics", config),
         ],
     };
     let path = std::path::Path::new("mods.toml");
@@ -199,7 +197,7 @@ fn mod_lists_round_trip_and_are_checked() {
         scenes: None,
         mods: vec![module("ui", dir.clone(), "ui.wasm")],
     };
-    for field in ["name", "config", "scenes"] {
+    for field in ["config", "scenes"] {
         assert!(!plain.to_toml().contains(field), "{field}");
     }
     let bad = ModList {
@@ -216,19 +214,7 @@ fn mod_lists_round_trip_and_are_checked() {
             module("physics", dir.clone(), "physics.wasm"),
             module("physics", dir.clone(), "physics.wasm"),
         ],
-        vec![configured("physics", "physics", "physics.json".into())],
-        vec![
-            configured("a", "physics", config.clone()),
-            configured("b", "physics", config.clone()),
-        ],
-        vec![LaunchMod {
-            name: None,
-            ..configured("physics", "physics", config.clone())
-        }],
-        vec![LaunchMod {
-            config: None,
-            ..configured("physics", "physics", config.clone())
-        }],
+        vec![configured("physics", "physics.json".into())],
     ] {
         let list = ModList {
             scenes: None,

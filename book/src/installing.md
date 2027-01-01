@@ -38,6 +38,52 @@ answer `n`, or pass `--keep-data`, to keep them.
 
 To see what it would remove first, without removing anything, add `--dry-run`.
 
+### Completion
+
+Shells can complete the subcommands and options of `rune`, by a script it prints. Add the line for
+yours to the file named, and open a new terminal:
+
+| Shell | File | Line |
+|---|---|---|
+| PowerShell | `$PROFILE` | `rune completions powershell \| Out-String \| Invoke-Expression` |
+| Bash | `~/.bashrc` | `source <(rune completions bash)` |
+| Zsh | `~/.zshrc`, after `compinit` | `source <(rune completions zsh)` |
+| fish | `~/.config/fish/config.fish` | `rune completions fish \| source` |
+| Elvish | `~/.config/elvish/rc.elv` | `eval (rune completions elvish \| slurp)` |
+
+Tools that complete commands in several shells read a file instead. Write it again after updating
+`rune`:
+
+- **[carapace](https://carapace.sh/)**: `rune.yaml` in `carapace/specs`, in the directory for configs.
+  On Linux:
+
+  ```sh
+  mkdir -p ~/.config/carapace/specs
+  rune completions carapace > ~/.config/carapace/specs/rune.yaml
+  ```
+
+  On Windows, in PowerShell:
+
+  ```powershell
+  mkdir -Force $env:APPDATA\carapace\specs
+  rune completions carapace | Set-Content $env:APPDATA\carapace\specs\rune.yaml
+  ```
+
+- **[inshellisense](https://github.com/microsoft/inshellisense)**: `rune.js` in
+  `~/.fig/autocomplete/build`, made by `rune completions inshellisense`. That directory also needs a
+  `package.json` with `{"type":"module"}`, and an `index.js` that names the command. If there is one,
+  add `"rune"` to its list, or else write:
+
+  ```js
+  export default ["rune"];
+  export const diffVersionedCompletions = [];
+  ```
+
+- **[usage](https://usage.jdx.dev/)**: any file, made by `rune completions usage`. It can make
+  documentation of it too.
+
+None of them complete `+TOOLCHAIN`, nor names that depend on the project, such as those of its mods.
+
 ## A runtime
 
 Runtimes are downloaded ready to run, and their signature is checked:

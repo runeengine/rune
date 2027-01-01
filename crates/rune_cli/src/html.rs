@@ -132,6 +132,11 @@ fn load_unpacked(dir: &Path) -> Result<(Site, String), String> {
     Ok((site, manifest.project.name))
 }
 
+/// Checks the project in `dir` by what [`run`] does.
+pub fn check_to_run(dir: &Path) -> Result<(), String> {
+    load(dir).map(|_| ())
+}
+
 /// Checks the project in `dir` before it is packed, by what only matters to whoever makes it and by
 /// what [`run`] does.
 pub fn check_to_pack(dir: &Path) -> Result<(), String> {

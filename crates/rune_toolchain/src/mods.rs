@@ -12,11 +12,10 @@
 //! entry = "physics.wasm"                          # the component to load, relative to `dir`
 //!
 //! # Only for a mod that takes a config:
-//! name = "@alice/physics"                         # the mod's own name
 //! config = "/home/me/.rune/cache/runs/.../config/physics.json"   # absolute
 //! ```
 //!
-//! Older runtimes, which do not know `scenes`, `name` and `config`, refuse a list with them. So they are only
+//! Older runtimes, which do not know `scenes` and `config`, refuse a list with them. So they are only
 //! written where they are needed, and other projects still run there. The runtime gives the JSON in the file of a
 //! config to the mod as it is, and does not check it.
 //!
@@ -28,7 +27,7 @@
 //!     {
 //!       "name": "boss",
 //!       "rune": { "transform": { "position": [10, 0] } },
-//!       "components": { "rune:component/@alice/enemies/enemy": { "speed": 5 } }
+//!       "components": { "rmod:component/@alice/enemies/enemy": { "speed": 5 } }
 //!     }
 //!   ]
 //! }
@@ -53,9 +52,6 @@ pub struct LaunchMod {
     /// What the runtime calls the mod (see [`is_valid_mod_id`]): its key in `rune.toml`, or one that the
     /// front made up for a mod that only others depend on. No two are the same.
     pub id: String,
-    /// The mod's own name, which it knows its config by. There if `config` is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
     pub version: Version,
     /// Absolute path of the mod directory.
     pub dir: PathBuf,
@@ -128,7 +124,7 @@ impl ModList {
     }
 
     /// Checks what the runtime relies on: valid, distinct ids, absolute directories, entries
-    /// inside them, absolute configs, each with the name of a mod of its own, and absolute scenes.
+    /// inside them, absolute configs and absolute scenes.
     pub fn validate(&self) -> Result<(), String> {
         if let Some(scenes) = self.scenes.as_ref().filter(|path| !path.is_absolute()) {
             return Err(format!(
@@ -162,26 +158,12 @@ impl ModList {
                     module.entry.display()
                 ));
             }
-            match (&module.name, &module.config) {
-                (None, None) => {}
-                (Some(name), Some(config)) => {
-                    if self.mods[..i].iter().any(|m| m.name.as_ref() == Some(name)) {
-                        return Err(format!("there are two configs for `{name}`"));
-                    }
-                    if !config.is_absolute() {
-                        return Err(format!(
-                            "the config of mod `{}`, {}, is not absolute",
-                            module.id,
-                            config.display()
-                        ));
-                    }
-                }
-                _ => {
-                    return Err(format!(
-                        "mod `{}` has only one of `name` and `config`",
-                        module.id
-                    ));
-                }
+            if let Some(config) = module.config.as_ref().filter(|path| !path.is_absolute()) {
+                return Err(format!(
+                    "the config of mod `{}`, {}, is not absolute",
+                    module.id,
+                    config.display()
+                ));
             }
         }
         Ok(())

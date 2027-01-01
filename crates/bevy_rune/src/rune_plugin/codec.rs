@@ -1,8 +1,5 @@
 //! How components pass between mods and Bevy: as JSON, in which an asset is its path.
 
-#[cfg(not(target_arch = "wasm32"))]
-use wasvy::runtime as wasvy_runtime;
-
 use bevy::app::AppExit;
 use bevy::asset::{
     AssetPath, AssetServer, EphemeralHandleBehavior, HandleDeserializeProcessor,
@@ -13,12 +10,13 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::Res;
 use bevy::reflect::serde::{TypedReflectDeserializer, TypedReflectSerializer};
 use bevy::reflect::{PartialReflect, TypeRegistration, TypeRegistry};
+use mod_host::LoadImage;
+use mod_host::component::Codec;
 use serde::de::DeserializeSeed;
 use std::any::TypeId;
 use std::sync::{Arc, OnceLock};
-use wasvy_runtime::serialize::{JsonCodec, WasvyCodec};
 
-/// wasvy's [`JsonCodec`], but for the handles of assets. Those are `{ "Path": "player.png" }`, a path
+/// As Bevy's reflection has them, but for the handles of assets. Those are `{ "Path": "player.png" }`, a path
 /// in the assets of the project, which starts loading when a mod gives it. So a mod can make a
 /// `Sprite` with the image that its config names.
 ///
@@ -67,6 +65,29 @@ impl LoadFromPath for Loader<'_> {
     }
 }
 
+/// How mods load images by themselves. As [`Loader`], it refuses them if there is a place to say so.
+#[cfg(feature = "render")]
+#[expect(clippy::unnecessary_wraps, reason = "without `render`, there is none")]
+pub(crate) fn load_image(refused: Option<RefusedImage>) -> Option<LoadImage> {
+    Some(Arc::new(move |server, path| {
+        if let Some(refused) = &refused {
+            let _ = refused.0.set(path.to_string());
+            return None;
+        }
+        Some(server.load::<bevy::image::Image>(path).untyped())
+    }))
+}
+
+/// Without it, no image can be shown, so that it was asked for is an error in minimal mode and says so elsewhere.
+#[cfg(not(feature = "render"))]
+pub(crate) fn load_image(refused: Option<RefusedImage>) -> Option<LoadImage> {
+    let refused = refused?;
+    Some(Arc::new(move |_, path| {
+        let _ = refused.0.set(path.to_string());
+        None
+    }))
+}
+
 #[cfg(feature = "render")]
 fn is_image(type_id: TypeId) -> bool {
     type_id == TypeId::of::<bevy::image::Image>()
@@ -78,49 +99,31 @@ fn is_image(_: TypeId) -> bool {
     false
 }
 
-impl WasvyCodec for AssetCodec {
+impl Codec for AssetCodec {
     /// Fails for a handle of what was not loaded from a file, since a mod that sets the component
     /// again would lose it.
-    fn encode_reflect(
-        &self,
-        reflect: &dyn PartialReflect,
-        registry: &TypeRegistry,
-    ) -> anyhow::Result<Vec<u8>> {
+    fn encode(&self, value: &dyn PartialReflect, types: &TypeRegistry) -> anyhow::Result<Vec<u8>> {
         let handles = HandleSerializeProcessor {
             ephemeral_handle_behavior: EphemeralHandleBehavior::Error,
         };
-        let serializer = TypedReflectSerializer::with_processor(reflect, registry, &handles);
+        let serializer = TypedReflectSerializer::with_processor(value, types, &handles);
         Ok(serde_json::to_vec(&serializer)?)
     }
 
-    fn decode_reflect(
+    fn decode(
         &self,
-        bytes: &[u8],
+        json: &[u8],
         registration: &TypeRegistration,
-        registry: &TypeRegistry,
+        types: &TypeRegistry,
     ) -> anyhow::Result<Box<dyn PartialReflect>> {
         let mut loader = Loader(self);
         let mut handles = HandleDeserializeProcessor {
             load_from_path: &mut loader,
         };
         let deserializer =
-            TypedReflectDeserializer::with_processor(registration, registry, &mut handles);
-        let mut json = serde_json::Deserializer::from_slice(bytes);
+            TypedReflectDeserializer::with_processor(registration, types, &mut handles);
+        let mut json = serde_json::Deserializer::from_slice(json);
         Ok(deserializer.deserialize(&mut json)?)
-    }
-
-    /// Without assets: no method of Bevy that mods can call takes any.
-    fn decode_reflect_args(
-        &self,
-        params: &[u8],
-        type_path: &[&str],
-        registry: &TypeRegistry,
-    ) -> anyhow::Result<Vec<Option<Box<dyn PartialReflect>>>> {
-        JsonCodec.decode_reflect_args(params, type_path, registry)
-    }
-
-    fn get_type(&self) -> String {
-        JsonCodec.get_type()
     }
 }
 
@@ -135,14 +138,12 @@ mod tests {
     use bevy::asset::{Asset, AssetApp, Assets, Handle};
     use bevy::ecs::component::Component;
     use bevy::ecs::reflect::{AppTypeRegistry, ReflectComponent};
-    use bevy::ecs::system::{Res, RunSystemOnce};
+    use bevy::ecs::system::{Commands, Res, RunSystemOnce};
     use bevy::ecs::world::{FilteredEntityMut, FilteredEntityRef};
     use bevy::prelude::{Entity, QueryBuilder, ReflectDefault};
     use bevy::reflect::{Reflect, TypePath};
+    use mod_host::component::{self, CodecResource, ComponentRef};
     use serde_json::{Value, json};
-    use wasvy::prelude::RuntimeCommands;
-    use wasvy::runtime::component::{ComponentRef, get_component, insert_component, set_component};
-    use wasvy::runtime::serialize::CodecResource;
 
     #[derive(Asset, Reflect, Default)]
     struct Picture;
@@ -167,12 +168,12 @@ mod tests {
     /// Spawns an entity with the component `path` as a mod would.
     fn spawn(app: &mut App, path: &str, value: Value) -> Entity {
         let path = path.to_owned();
-        let spawn = move |mut commands: RuntimeCommands,
+        let spawn = move |mut commands: Commands,
                           types: Res<AppTypeRegistry>,
                           codec: Res<CodecResource>| {
             let entity = commands.spawn_empty().id();
             let json = value.to_string().into_bytes();
-            insert_component(&mut commands, &types, &codec, entity, path.clone(), json).unwrap();
+            component::insert(&mut commands, &types, &codec, entity, &path, json).unwrap();
             entity
         };
         let entity = app.world_mut().run_system_once(spawn).unwrap();
@@ -182,27 +183,27 @@ mod tests {
 
     fn get(app: &mut App, entity: Entity) -> anyhow::Result<Value> {
         let world = app.world_mut();
-        let shown = ComponentRef::new(Shown::type_path(), world)?;
+        let shown = ComponentRef::new(world, Shown::type_path())?;
         let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
-            .ref_id(shown.component_id())
+            .ref_id(shown.id())
             .build();
         let types = world.resource::<AppTypeRegistry>().clone();
         let codec = world.resource::<CodecResource>();
-        let json = get_component(&query.get(world, entity)?, &shown, &types, codec)?;
+        let json = shown.get(&query.get(world, entity)?, &types, codec)?;
         Ok(serde_json::from_slice(&json)?)
     }
 
     fn set(app: &mut App, entity: Entity, value: &Value) {
         let world = app.world_mut();
-        let shown = ComponentRef::new(Shown::type_path(), world).unwrap();
+        let shown = ComponentRef::new(world, Shown::type_path()).unwrap();
         let mut query = QueryBuilder::<FilteredEntityMut>::new(world)
-            .mut_id(shown.component_id())
+            .mut_id(shown.id())
             .build();
         let types = world.resource::<AppTypeRegistry>().clone();
         world.resource_scope(|world, codec: bevy::prelude::Mut<CodecResource>| {
             let mut entity = query.get_mut(world, entity).unwrap();
             let json = value.to_string().into_bytes();
-            set_component(&mut entity, &shown, json, &types, &codec).unwrap();
+            shown.set(&mut entity, json, &types, &codec).unwrap();
         });
     }
 
@@ -257,10 +258,10 @@ mod tests {
         app.add_plugins((plugin, ImagePlugin::default()));
         // As in a window, where images are not refused.
         let server = app.world().resource::<AssetServer>().clone();
-        app.insert_resource(CodecResource::new(AssetCodec {
+        app.insert_resource(CodecResource(std::sync::Arc::new(AssetCodec {
             server,
             refused_image: None,
-        }));
+        })));
         // What renders does this, once it knows the GPU.
         app.register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE));
         app.finish();

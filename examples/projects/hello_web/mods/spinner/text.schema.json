@@ -12,9 +12,9 @@
     "speed": {
       "type": "number",
       "title": "Speed",
-      "description": "Radians that it turns every frame. Below 0, it turns clockwise. Without it, it is as in the config",
-      "minimum": -3,
-      "maximum": 3
+      "description": "Radians that it turns every second. Below 0, it turns clockwise. Without it, it is as in the config",
+      "minimum": -20,
+      "maximum": 20
     }
   },
   "additionalProperties": false

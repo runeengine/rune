@@ -24,6 +24,7 @@ semver.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 toml.workspace = true
+toon-format = { workspace = true, optional = true }
 
 [dev-dependencies]
 flate2.workspace = true
@@ -31,7 +32,7 @@ tempfile.workspace = true
 
 [features]
 # Command-line definitions shared by the `scribe` binary and `rune scribe`.
-cli = ["dep:clap"]
+cli = ["dep:clap", "dep:toon-format"]
 
 [lints]
 workspace = true

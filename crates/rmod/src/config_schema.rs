@@ -5,7 +5,7 @@
 //! When in doubt it is refused: to allow more later breaks nothing.
 
 use crate::passing::{depth, show_path};
-use crate::{Item, Keywords, Manifest, project_only};
+use crate::{ASSET_KEYWORD, Item, Keywords, Manifest, asset, project_only};
 use jsonschema::error::ValidationErrorKind;
 use jsonschema::{Draft, Keyword, PatternOptions, ValidationError, ValidationOptions, Validator};
 use serde_json::{Value, json};
@@ -54,7 +54,6 @@ const MAX_MESSAGE: usize = 300;
 pub struct ConfigSchema {
     validator: Validator,
     schema: Value,
-    asset_keyword: Option<String>,
 }
 
 /// What is wrong with a config.
@@ -94,40 +93,27 @@ impl ConfigSchema {
     /// Reads a schema, or says why it is not
     /// [one that can be published](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas).
     ///
-    /// `keywords` are those of a runtime. `check_asset` is given what
-    /// [the one for assets](Keywords::asset) says, and the string in a config that it is about. It
-    /// says why that is no such asset.
+    /// `keywords` are those of a runtime. `check_asset` is given what [`ASSET_KEYWORD`] says, and the string in a
+    /// config that it is about. It says why that is no such asset.
     pub fn parse(
         schema: &str,
         keywords: Keywords<'_>,
         check_asset: impl Fn(&str, &str) -> Result<(), String> + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let schema = check(schema, keywords)?;
-        let mut options = options();
-        if let Some(asset) = keywords.asset {
-            let check: Arc<CheckAsset> = Arc::new(check_asset);
-            options = options.with_keyword(asset.name, move |_, kind, _| {
-                Ok(Box::new(Asset {
-                    kind: kind.as_str().unwrap_or_default().to_owned(),
-                    check: Arc::clone(&check),
-                }))
-            });
-        }
+        let check: Arc<CheckAsset> = Arc::new(check_asset);
+        let options = options().with_keyword(ASSET_KEYWORD, move |_, kind, _| {
+            Ok(Box::new(Asset {
+                kind: kind.as_str().unwrap_or_default().to_owned(),
+                check: Arc::clone(&check),
+            }))
+        });
         let validator = options.build(&schema).map_err(|e| e.to_string())?;
-        Ok(Self {
-            validator,
-            schema,
-            asset_keyword: keywords.asset.map(|asset| asset.name.to_owned()),
-        })
+        Ok(Self { validator, schema })
     }
 
     pub(crate) fn schema(&self) -> &Value {
         &self.schema
-    }
-
-    /// The keyword that says that a string is an asset.
-    pub(crate) fn asset_keyword(&self) -> Option<&str> {
-        self.asset_keyword.as_deref()
     }
 
     /// The items that only the project decides, each with all in it (see [`Configs::check_project_only`]).
@@ -416,6 +402,9 @@ impl Walk<'_> {
                     project_only::check(value, path).map_err(|e| format!("{e}{}", at(&here)))?;
                     self.project_only = true;
                 }
+                ASSET_KEYWORD => {
+                    asset::check(value).map_err(|e| format!("{e}{}", at(&here)))?;
+                }
                 name if name.starts_with(project_only::RESERVED) => {
                     return Err(format!(
                         "there is no keyword `{keyword}`; those that start with `{}` are reserved{}",
@@ -434,17 +423,6 @@ impl Walk<'_> {
                         "`{keyword}` is of an older draft of JSON Schema{}",
                         at(&here)
                     ));
-                }
-                name if let Some(asset) = self.keywords.asset
-                    && name == asset.name =>
-                {
-                    if !value.as_str().is_some_and(|v| asset.kinds.contains(&v)) {
-                        return Err(format!(
-                            "{value} is no kind of asset, but only `{}`{}",
-                            asset.kinds.join("`, `"),
-                            at(&here)
-                        ));
-                    }
                 }
                 _ if let Some(start) = self
                     .keywords
@@ -493,10 +471,6 @@ mod tests {
 
     const KEYWORDS: Keywords<'_> = Keywords {
         reserved: &["x-other-", "x-engine-"],
-        asset: Some(crate::AssetKeyword {
-            name: "x-engine-asset",
-            kinds: &["image", "sound"],
-        }),
     };
 
     /// A schema with `extra` besides what every one needs.
@@ -585,9 +559,10 @@ mod tests {
             (json!({ "$id": "a.json" }), "only be at the top"),
             (json!({ "$schema": DRAFT }), "only be at the top"),
             (json!({ "definitions": {} }), "older draft"),
-            (json!({ "x-engine-assets": "image" }), "reserved"),
-            (json!({ "x-engine-asset": "file" }), "only `image`, `sound`"),
-            (json!({ "x-engine-asset": ["image"] }), "no kind of asset"),
+            (json!({ "x-engine-asset": "image" }), "reserved"),
+            (json!({ "x-rmod-assets": "image" }), "reserved"),
+            (json!({ "x-rmod-asset": "sound" }), "only `image`, `file`"),
+            (json!({ "x-rmod-asset": ["image"] }), "no kind of asset"),
             (json!({ "pattern": "(" }), "regular expressions"),
             (json!({ "pattern": "(?=a)" }), "look-around"),
             (json!({ "pattern": "((a{999}){999}){999}" }), "too large"),
@@ -613,10 +588,7 @@ mod tests {
     #[test]
     fn only_the_keywords_given_are_reserved() {
         let schema = schema(&json!({ "x-engine-size": 1 }));
-        let keywords = |reserved| Keywords {
-            reserved,
-            asset: None,
-        };
+        let keywords = |reserved| Keywords { reserved };
         assert!(check(&schema, keywords(&[])).is_ok());
         assert!(check(&schema, keywords(&["x-other-"])).is_ok());
         check(&schema, KEYWORDS).unwrap_err();
@@ -628,12 +600,12 @@ mod tests {
             "properties": {
                 "background": { "$ref": "#/$defs/image" },
                 "enemies": { "items": { "properties": { "image": { "$ref": "#/$defs/image" } } } },
-                "either": { "anyOf": [{ "type": "integer" }, { "x-engine-asset": "sound" }] }
+                "either": { "anyOf": [{ "type": "integer" }, { "x-rmod-asset": "file" }] }
             },
-            "$defs": { "image": { "type": "string", "x-engine-asset": "image" } }
+            "$defs": { "image": { "type": "string", "x-rmod-asset": "image" } }
         }));
         let schema = ConfigSchema::parse(&schema, KEYWORDS, |kind, path| {
-            if (kind, path) == ("image", "a.png") || (kind, path) == ("sound", "a.ogg") {
+            if (kind, path) == ("image", "a.png") || (kind, path) == ("file", "a.ogg") {
                 Ok(())
             } else {
                 Err(format!("no {kind} `{path}`"))
