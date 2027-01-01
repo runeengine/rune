@@ -352,6 +352,90 @@ fn an_rpak_for_other_runtimes_is_not_run() {
 }
 
 #[test]
+fn what_mods_require_is_checked_before_the_start() {
+    let setup = Setup::new();
+    let write = |ui: &str, paths: &str| {
+        let module = |name: &str, more: &str| {
+            let toml = format!(
+                "[mod]\nname = \"{name}\"\nversion = \"1.2.3\"\nentry = \"mod.wasm\"\n{more}"
+            );
+            rmod::Package::new(toml, b"component".to_vec()).unwrap()
+        };
+        let dependency = "[dependencies]\npaths = \"@bob/paths@1\"\n";
+        let mods = [
+            (
+                Some("ui".to_owned()),
+                module("ui", &format!("{dependency}[runtime.rune]\n{ui}\n")),
+            ),
+            (
+                None,
+                module("@bob/paths", &format!("[runtime.rune]\n{paths}\n")),
+            ),
+        ];
+        let project = "[project]\nname = \"game\"\nversion = \"0.1.0\"\n\
+                       [compat]\nrune = \"0.0.3\"\n[mods]\nui = { path = \"ui\" }\n";
+        let package = Package::new(project.to_owned(), None, mods, BTreeMap::new()).unwrap();
+        let path = setup.path("game.rpak");
+        fs::write(&path, package.to_archive()).unwrap();
+        path
+    };
+    let has = |features: &str| {
+        let toml =
+            format!("version = \"0.0.3\"\ncontracts = [1]\nexecutable = \"rune-rt\"\n{features}\n");
+        fs::write(setup.path("home/toolchains/0.0.3/toolchain.toml"), toml).unwrap();
+    };
+    let refused = |output: &Output, lines: &[&str]| {
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("--contract"));
+        let message = stderr(output);
+        for line in lines {
+            assert!(message.contains(line), "{line} is not in {message}");
+        }
+    };
+
+    let path = write("requires = [\"render2d\"]", "requires = [\"audio\"]");
+    let all = [
+        "`ui` 1.2.3 requires `render`, `render2d`\n",
+        "`@bob/paths` 1.2.3 (needed by another mod) requires `audio`\n",
+    ];
+    has("features = [\"render\", \"render2d\", \"audio\", \"newer\"]");
+    for args in [&[][..], &["--web"]] {
+        let output = setup.run(&path, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+    let output = setup.run(&path, &["--minimal"]);
+    refused(&output, &all);
+    refused(&output, &["with --minimal", "run it without --minimal"]);
+
+    // Only what is missing is named, in a browser too.
+    has("features = [\"render\", \"render2d\"]");
+    for args in [&[][..], &["--web"]] {
+        let output = setup.run(&path, args);
+        refused(&output, &["with toolchain 0.0.3", all[1]]);
+        assert!(!stderr(&output).contains("`ui`"), "{}", stderr(&output));
+    }
+    // A runtime that does not say what it has, has nothing.
+    has("");
+    refused(&setup.run(&path, &[]), &all);
+
+    // What requires nothing runs anywhere.
+    let path = write("", "requires = []");
+    for args in [&[][..], &["--minimal"]] {
+        let output = setup.run(&path, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+
+    // Every mod with a name that is not known, without commanding the terminal.
+    let path = write("requires = [\"render4d\"]", "requires = [\"\\u001b[2J\"]");
+    let output = setup.run(&path, &[]);
+    refused(
+        &output,
+        &["mod `ui` 1.2.3: ", "render4d", "mod `@bob/paths` 1.2.3"],
+    );
+    assert!(!stderr(&output).contains('\u{1b}'), "{}", stderr(&output));
+}
+
+#[test]
 fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
     let setup = Setup::new();
     let run = |config: &str| {

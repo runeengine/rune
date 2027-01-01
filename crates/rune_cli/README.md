@@ -24,7 +24,8 @@ and the binary is `rune`.
   in `PATH` (default: the current directory), with a toolchain's runtime started as a
   separate process (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/main/crates/rune_toolchain)). `ARGS` are the project's own,
   passed on to the runtime as given; mods cannot read them yet. With `--minimal` there is no window, and a project that
-  shows an image ends with an error.
+  shows an image ends with an error. If the runtime, or `--minimal`, lacks what a mod
+  [requires](https://github.com/runeengine/rune/blob/main/docs/design/mod-requires.md), it is not started.
   - First it downloads the mods missing from the store, as `rune scribe install` does
     (locked ones from the registry `rune.lock` names, new ones from `RUNE_REGISTRY`), and
     updates `rune.lock`; nothing is fetched when the store has them all, nor with

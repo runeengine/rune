@@ -356,6 +356,7 @@ fn bundled(alias: Option<&str>, dir: PathBuf) -> Result<(ResolvedMod, Vec<String
         dir,
         locked: None,
         compat: manifest.compat.clone(),
+        runtime: manifest.runtime.clone(),
     };
     Ok((module, manifest.dependencies.keys().cloned().collect()))
 }

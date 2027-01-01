@@ -1,14 +1,14 @@
 # What a mod requires of the runtime
 
-Status: draft design. Implemented is the first of [the steps](#steps): the names, a Cargo feature of the runtime for
-each, and `rune rpak inspect`, which shows what an rpak needs in all. Nothing is refused by it yet. What can be written
-is in [the specification](../spec/rmod.md#runtimes).
+Status: draft design. Of [the steps](#steps), the names and running are implemented: `rune run` does not start what
+lacks something, and `rune rpak inspect` shows what an rpak needs in all. Publishing checks nothing yet. What can be
+written is in [the specification](../spec/rmod.md#runtimes).
 
 What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and the
 [table of features](#features-of-bevy) was checked with Cargo.
 
-A mod that shows a sprite is of no use in a runtime that draws nothing, as with `rune run --minimal`. Today it runs
-there all the same, and mostly nobody is told. With this, a mod says what it needs, and `rune run` says what is
+A mod that shows a sprite is of no use in a runtime that draws nothing, as with `rune run --minimal`. Without more, it
+runs there all the same, and mostly nobody is told. With this, a mod says what it needs, and `rune run` says what is
 missing before anything starts.
 
 ## In short
@@ -122,16 +122,17 @@ names include, and compares that with [what there is](#what-there-is-in-each-way
 names every mod that requires it, not only the first, and ends with an error. No runtime is started.
 
 ```text
-error: this project cannot be run with --minimal, which does not have all that its mods require:
-  `@alice/hud` 1.2.0 requires `render2d`
-  `@bob/particles` 0.3.1, which `@alice/hud` depends on, requires `render2d`
+error: the project cannot be run with --minimal, which does not have all that its mods require:
+  `@alice/hud` 1.2.0 requires `render`, `render2d`
+  `@bob/particles` 0.3.1 (needed by another mod) requires `render`, `render2d`
 run it without --minimal
 ```
 
 It also refuses a name it does not know: a mod by `path` was never published, and one from a registry may be made for
 a newer Rune.
 
-The last line is only there if another way to run has all of it.
+The last line is only there with `--minimal`. That is refused before a toolchain is picked, so nothing is downloaded
+for it.
 
 ### At run time
 
@@ -159,9 +160,12 @@ component of the mod's own. So declaring is what makes this reliable, not the er
 - **A runtime can be built with less**, by leaving out [Cargo features](#features-of-bevy). None that is released is.
 
 This table is of one release, and the front [starts many](toolchains.md#front-and-runtimes). So it should not be the
-front that has it. **Proposed**: the runtime says what it has in each way to run, in its `toolchain.toml`, which the
-front reads already, and linked runtimes print. The check then comes after the toolchain is picked, and may have
-downloaded one.
+front that has it. The runtime says what it has, as `features` in its `toolchain.toml`, which the front reads already,
+and linked runtimes print. So that check comes after the toolchain is picked, and may have downloaded one.
+
+- **`--minimal` has nothing of it, whichever runtime it is.** That is part of the contract, so the front knows it.
+- **`--web` has the same as a window**, as the web runtime comes with the toolchain, from the same build.
+- **A runtime that does not say has nothing**, such as those from before `features`, which nobody uses.
 
 ## Features of Bevy
 
@@ -213,7 +217,7 @@ Without `window`, but with the rest, nothing opens a window and a loop runs the 
 1. **The names** (done), and what includes what, in `rune_manifest`, which reads `requires`. Cargo features of the
    runtime by the same names, and what an rpak needs in all in `rune rpak inspect`.
 2. **Publishing**: `scribe publish` and the registry refuse what is not known.
-3. **Running**: what each runtime has, and the check in `rune run`.
+3. **Running** (done): what each runtime has, and the check in `rune run`.
 4. **The warning** in `scribe publish`.
 
 Step 2 should be there before a public registry opens: until then, whatever is in the table is published unchecked.

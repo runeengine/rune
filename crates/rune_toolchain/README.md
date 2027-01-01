@@ -23,6 +23,7 @@ version, and started as separate processes. The design is in
 version = "0.3.2"
 contracts = [1]                 # versions of the front to runtime contract it speaks
 executable = "rune-rt"          # relative to the toolchain directory
+features = ["render", "window"] # what mods can require of it
 ```
 
 - A directory whose name is not exactly a version, or without `toolchain.toml`, is not a

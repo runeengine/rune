@@ -71,7 +71,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   `rune.sprite` and `rune.camera`. `rune run` and `rune pack` check them by their schemas, and rpaks hold them.
   Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
 - A mod can say what it requires of the runtime, with `requires = ["render2d"]` in `[runtime.rune]` of `rmod.toml`.
-  `rune rpak inspect` shows what an rpak needs in all. Nothing is refused by it yet.
+  `rune run` does not start a project if the runtime, or `--minimal`, lacks any of it, and says which mods require
+  what. `rune rpak inspect` shows what an rpak needs in all.
 
 ### Changed
 

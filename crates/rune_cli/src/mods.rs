@@ -3,6 +3,7 @@
 //! `rune.lock`, so its format can change with the front alone.
 
 use crate::config::{Config, Purpose};
+use crate::requires::Requires;
 use rune_manifest::{LOCK_FILE_NAME, Manifest};
 use rune_toolchain::{LaunchMod, ModList};
 use scribe::ResolvedMod;
@@ -21,6 +22,8 @@ pub struct ProjectMods {
     configs: BTreeMap<String, Config>,
     /// The scenes as the runtime gets them, if the project has any.
     scenes: Option<Value>,
+    /// What the mods require of the runtime.
+    pub requires: Result<Requires, String>,
 }
 
 impl ProjectMods {
@@ -181,6 +184,7 @@ pub fn list(
         }
         .to_string());
     }
+    let requires = Requires::of(&resolved);
     let resolved = with_ids(resolved);
     let configs = crate::config::read(project_dir, &resolved, purpose)?;
     let scenes = crate::scenes::read(project_dir, &resolved, purpose)?;
@@ -205,6 +209,7 @@ pub fn list(
         list,
         configs,
         scenes,
+        requires,
     })
 }
 
@@ -238,6 +243,7 @@ fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
         mut list,
         configs,
         scenes,
+        requires: _,
     } = mods;
     let config_dir = dir.join(CONFIG_DIR);
     if !configs.is_empty() {
@@ -335,6 +341,7 @@ mod tests {
             list: ModList::default(),
             configs: BTreeMap::new(),
             scenes: Some(serde_json::json!({ "main": [{}] })),
+            requires: Ok(Requires::default()),
         };
         assert!(!mods.is_empty());
         let list = ModList::read(&write_to(mods, &temp.path().join("run")).unwrap()).unwrap();

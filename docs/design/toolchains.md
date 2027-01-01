@@ -466,8 +466,8 @@ releases stay there even after a move.
   Packaging does not run the runtime to get it, because a runtime cross-compiled for another
   target cannot run on the machine that packages it. Only the executable's name depends on
   the target (`rune-rt` or `rune-rt.exe`).
-- `toolchain.toml` is a copy of what the runtime knows about itself (its version and the
-  contract versions it speaks), kept so that the front can read it without starting the
+- `toolchain.toml` is a copy of what the runtime knows about itself (its version, the
+  contract versions it speaks and [what mods can require of it](mod-requires.md)), kept so that the front can read it without starting the
   runtime. The binary stays the authority: `--toolchain-metadata` is for runtimes that come
   without a `toolchain.toml`, such as linked local builds.
 - `.tar.gz` on every platform, so that the front reuses the unpacking `rmod` already does

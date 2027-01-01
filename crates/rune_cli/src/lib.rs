@@ -8,6 +8,7 @@ mod mods;
 mod package_manager;
 mod pick;
 mod project;
+mod requires;
 mod rpak;
 mod rpak_cache;
 mod scenes;
