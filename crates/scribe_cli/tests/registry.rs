@@ -331,7 +331,7 @@ fn scopes_are_managed_at_the_accounts_server() {
     let stderr = alice.fail(&["scope", "create", "@acme"]);
     for expected in [
         format!("created at {accounts}/account"),
-        format!("scribe login --registry {url}"),
+        format!("scribe login --registry {url} --paste"),
     ] {
         assert!(stderr.contains(&expected), "{stderr}");
     }

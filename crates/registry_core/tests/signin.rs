@@ -9,11 +9,14 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use registry_core::signin::{GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider};
-use registry_core::web::{SignInPages, TokenPages, WebConfig, WebState, router};
+use registry_core::signin::{
+    GitHubProvider, IdentityProvider, OidcProvider, WorkOsProvider, pkce_challenge,
+};
+use registry_core::web::{SESSION_COOKIE, SignInPages, TokenPages, WebConfig, WebState, router};
 use registry_core::{
     AccountDirectory, AccountStore, Grant, Identity, MemoryAccountStore, MemorySiteStore,
-    ReservedNames, ScopeRole, SiteStore, TokenKind, TokenSecret, authenticate,
+    Permission, ReservedNames, ScopeRole, Session, SiteStore, Ticket, TokenHash, TokenKind,
+    TokenSecret, UserId, authenticate,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -353,6 +356,136 @@ async fn sign_up_sign_in_and_manage_tokens() {
     assert_eq!(location(&response), "/");
     let (response, _) = send(&app, get_req("/account", Some(&cookie))).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn programs_get_tokens_from_the_browser() {
+    let registry = Arc::new(TestRegistry {
+        accounts: MemoryAccountStore::new(),
+        site: MemorySiteStore::new(),
+        web: WebConfig::new("http://registry.test", "test registry"),
+        reserved: ReservedNames::default(),
+    });
+    let app = router(registry.clone());
+    let now = jiff::Timestamp::now();
+    let alice = UserId("alice-id".into());
+    let session = Session {
+        hash: TokenHash::of("session"),
+        user: alice.clone(),
+        login: "alice".into(),
+        created_at: now,
+        expires_at: now + jiff::SignedDuration::from_hours(1),
+        provider_session: None,
+    };
+    registry.site.insert_session(session).await.unwrap();
+    let cookie = format!("{SESSION_COOKIE}=session");
+    let cookie = Some(cookie.as_str());
+
+    let verifier = "the-verifier-of-the-program";
+    let challenge = pkce_challenge(verifier);
+    let page = |port: &str, challenge: &str, permissions: &str| {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("port", port)
+            .append_pair("state", "a&state")
+            .append_pair("code_challenge", challenge)
+            .append_pair("name", "scribe on <laptop>")
+            .append_pair("permissions", permissions)
+            .finish();
+        format!("/account/tokens/request?{query}")
+    };
+    let publishing = page("4567", &challenge, "publish_new yank");
+
+    // Nobody is asked before signing in, which comes back here.
+    let (response, _) = send(&app, get_req(&publishing, None)).await;
+    let login = format!("http://registry.test{}", location(&response));
+    assert_eq!(query_param(&login, "return_to"), publishing);
+
+    // The page says who asks, and for what.
+    let (response, html) = send(&app, get_req(&publishing, cookie)).await;
+    assert_eq!(response.status(), StatusCode::OK, "{html}");
+    let policy = &response.headers()[header::CONTENT_SECURITY_POLICY];
+    assert_eq!(policy, "frame-ancestors 'none'");
+    for shown in [
+        "scribe on &lt;laptop&gt;",
+        "Publish new packages",
+        "Yank and unyank",
+        "http://127.0.0.1:4567/?error=access_denied&amp;state=a%26state",
+    ] {
+        assert!(html.contains(shown), "{shown}: {html}");
+    }
+    assert!(!html.contains("Publish new versions"), "{html}");
+    let csrf = hidden_field(&html, "csrf");
+
+    let allow = |csrf: &str| {
+        let form = [("csrf", csrf), ("name", "laptop")];
+        post_req(&publishing, cookie, &form)
+    };
+    let (response, _) = send(&app, allow("forged")).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let exchange = async |code: &str, verifier: &str| {
+        let body = json!({ "code": code, "code_verifier": verifier }).to_string();
+        let request =
+            Request::post("/api/v1/tokens").header(header::CONTENT_TYPE, "application/json");
+        let (response, body) = send(&app, request.body(Body::from(body)).unwrap()).await;
+        (response, serde_json::from_str::<Value>(&body).unwrap())
+    };
+    let code = async || {
+        let (response, _) = send(&app, allow(&csrf)).await;
+        let back = location(&response);
+        assert!(back.starts_with("http://127.0.0.1:4567/?"), "{back}");
+        assert_eq!(query_param(&back, "state"), "a&state");
+        query_param(&back, "code")
+    };
+
+    // A code that someone else saw is no use to them, nor to anyone after.
+    let stolen = code().await;
+    for verifier in ["another-verifier", verifier] {
+        let (response, body) = exchange(&stolen, verifier).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+    }
+    // Nor are other tickets, or codes that are too old.
+    let old = Ticket {
+        hash: TokenHash::of("old"),
+        kind: "token_code".into(),
+        payload: "{}".into(),
+        expires_at: now,
+    };
+    registry.site.insert_ticket(old).await.unwrap();
+    let (response, _) = exchange("old", verifier).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(registry.site.tokens(&alice).await.unwrap().is_empty());
+
+    let code = code().await;
+    let (response, body) = exchange(&code, verifier).await;
+    assert_eq!(response.status(), StatusCode::OK, "{body}");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let secret = TokenSecret::parse(body["token"].as_str().unwrap()).unwrap();
+    let token = authenticate(&registry.site, TokenKind::Rmod, &secret, now).await;
+    let token = token.unwrap().unwrap();
+    assert_eq!((&token.user, token.name.as_str()), (&alice, "laptop"));
+    let permissions = [Permission::PublishNew, Permission::Yank].into();
+    assert_eq!(token.grant.permissions, permissions);
+    let lifetime = token.expires_at.unwrap().duration_since(token.created_at);
+    assert_eq!(lifetime, jiff::SignedDuration::from_hours(90 * 24));
+    let (response, _) = exchange(&code, verifier).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // Requests that no program should make.
+    for wrong in [
+        page("0", &challenge, "yank"),
+        page("65536", &challenge, "yank"),
+        page("evil.test", &challenge, "yank"),
+        page("4567", "short", "yank"),
+        page("4567", &challenge, ""),
+        page("4567", &challenge, "yank everything"),
+        // No token is for both.
+        page("4567", &challenge, "yank manage_scopes"),
+        "/account/tokens/request".to_owned(),
+    ] {
+        let (response, _) = send(&app, get_req(&wrong, cookie)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{wrong}");
+    }
 }
 
 #[tokio::test]

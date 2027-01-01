@@ -12,6 +12,8 @@
   `account_`, which registries refuse for anything else.
 - `GET /api/v1/info`, answered with `RegistryInfo`, and `paths::info`. It names the accounts server that
   a registry leaves its accounts and scopes to, if any, where scopes are changed instead.
+- Getting a token from the browser: the page `paths::token_request`, opened with a `TokenRequest`, and
+  `POST /api/v1/tokens`, `paths::tokens`, which answers a `TokenExchange` with a `NewToken`.
 
 ### Changed
 

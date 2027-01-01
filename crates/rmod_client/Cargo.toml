@@ -14,6 +14,7 @@ release = "own"
 name = "rmod_client"
 
 [dependencies]
+percent-encoding.workspace = true
 rmod.workspace = true
 rmod_api.workspace = true
 semver.workspace = true

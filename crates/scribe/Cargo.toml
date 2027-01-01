@@ -14,7 +14,9 @@ release = "own"
 name = "scribe"
 
 [dependencies]
+base64 = { workspace = true, optional = true }
 clap = { workspace = true, optional = true, features = ["env"] }
+getrandom = { workspace = true, optional = true }
 rmod = { workspace = true, features = ["config"] }
 rmod_api.workspace = true
 rmod_client.workspace = true
@@ -23,6 +25,7 @@ scribe_resolver.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = { workspace = true, optional = true }
 toml.workspace = true
 
 [dev-dependencies]
@@ -31,7 +34,7 @@ tempfile.workspace = true
 
 [features]
 # Command-line definitions shared by the `scribe` binary and `rune scribe`.
-cli = ["dep:clap"]
+cli = ["dep:base64", "dep:clap", "dep:getrandom", "dep:sha2"]
 
 [lints]
 workspace = true

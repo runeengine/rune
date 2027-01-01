@@ -9,6 +9,8 @@
 //!
 //! [`new_mod`] and [`init_mod`] start a mod, and [`build_mod`] builds it.
 
+#[cfg(feature = "cli")]
+mod browser;
 mod build;
 #[cfg(feature = "cli")]
 pub mod cli;
@@ -73,6 +75,8 @@ pub enum Error {
     NotStored { name: String, version: Version },
     /// Changing a scope needs a valid token to manage scopes at `server`, which keeps them.
     NoAccountToken { server: String },
+    /// No token was got from the browser.
+    NoTokenFromBrowser { reason: String },
     /// The registry has no scope of this name, given without its `@`.
     NoScope { scope: String, registry: String },
     /// Some of a project's mods could not be resolved.
@@ -128,6 +132,9 @@ impl fmt::Display for Error {
                 f,
                 "changing scopes needs a valid token to manage scopes, created at {server}/account"
             ),
+            Self::NoTokenFromBrowser { reason } => {
+                write!(f, "got no token from the browser: {reason}")
+            }
             Self::NoScope { scope, registry } => {
                 write!(f, "{registry} has no scope named `@{scope}`")
             }

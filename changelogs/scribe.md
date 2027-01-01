@@ -21,6 +21,9 @@
   with `account_`, at the server that keeps the accounts of the registry: `Error::NoAccountToken`.
 - `Credentials::account_token`, `set_account_token`, `remove_account` and `has_account_tokens`. The
   command `login` saves these tokens too, apart from those for registries, and `logout` forgets both.
+- The command `login` gets a token from the browser, where a person signs in and allows it, and nothing is
+  copied. `login --paste` reads one from standard input, as `login` still does without a terminal. Changing a
+  scope gets the token for it in the same way, the first time: `Error::NoTokenFromBrowser`.
 - Mods that take a config: their schema is stored, and `publish` checks it.
   `ResolvedMod::config_schema` has its path.
 - What mods depend on is picked, downloaded, locked and resolved without being in `rune.toml`, with versions
@@ -42,6 +45,7 @@
 
 - Breaking: the new variants of `cli::ScribeCommand` and `Error` have to be handled where they
   are matched exhaustively.
+- Breaking: `cli::ScribeCommand::Login` has a new field, `paste`.
 - Breaking: `ResolvedMod` has new fields, `alias` and `config_schema`. `ResolvedMod::name` is the mod's own name, which
   can have a scope: `alias` is what can name it in the runtime.
 - Breaking: `ResolvedMod::compat`, `StoredMod::compat` and `Incompatible::compat`, with every runtime

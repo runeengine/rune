@@ -12,13 +12,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::Timestamp;
+use registry_core::signin::pkce_challenge;
 use registry_core::{
     AccountStore, ScopeRole, SiteStore, StoreError, Ticket, TokenHash, UserId, random_secret,
 };
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 type Shared<A, S> = State<Arc<AccountsServer<A, S>>>;
@@ -160,7 +158,7 @@ async fn exchange<A, S: SiteStore>(
         .take_ticket(&ticket, CODE, Timestamp::now())
         .await?;
     let code = ticket.and_then(|ticket| serde_json::from_str::<Code>(&ticket.payload).ok());
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(exchange.code_verifier.as_bytes()));
+    let challenge = pkce_challenge(&exchange.code_verifier);
     let Some(code) = code.filter(|code| code.site == site.name && code.code_challenge == challenge)
     else {
         return Ok(Json(SignInAnswer { sign_in: None }));

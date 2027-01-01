@@ -19,6 +19,7 @@
 //! | `DELETE` | `/api/v1/scopes/{scope}/members`                  | [`Members`] → [`Success`]    |
 //! | `GET`    | `/api/v1/me`                                      | → [`User`]                   |
 //! | `GET`    | `/api/v1/info`                                    | → [`RegistryInfo`]           |
+//! | `POST`   | `/api/v1/tokens`                                  | [`TokenExchange`] → [`NewToken`] |
 //!
 //! Reading needs no authentication. Changes and `/api/v1/me` need an API token, sent as
 //! `Authorization: Bearer <token>`. Failures answer with an [`ErrorBody`].
@@ -27,6 +28,9 @@
 //! its accounts and scopes to an accounts server, which its [`RegistryInfo`] names. That server has
 //! the same requests for scopes, and `/api/v1/me`, and refuses the registry's tokens. The registry
 //! still answers `GET` of a scope.
+//!
+//! A program gets a token by opening the page [`paths::token_request`] in a browser, with a
+//! [`TokenRequest`]. Once the person there allows it, the program exchanges the code it is given.
 
 pub mod paths;
 
@@ -194,6 +198,52 @@ pub struct NewMembers {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Members {
     pub logins: Vec<String>,
+}
+
+/// Query of the page where a person allows a program on their machine to have a token.
+///
+/// The page sends the browser to `http://127.0.0.1:<port>/`, with `state` and either a `code`, or an
+/// `error` if the person does not allow it. Nothing is made until the code is exchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenRequest {
+    /// Where the program listens, on `127.0.0.1`.
+    pub port: u16,
+    /// Handed back, for the program to know that the answer is to its request.
+    pub state: String,
+    /// The PKCE challenge, always made with `S256`.
+    pub code_challenge: String,
+    /// What to call the token, such as the program and the machine. The person can change it.
+    pub name: String,
+    /// What the token is to allow, separated by spaces: `publish_new`, `publish_update` and `yank`, or
+    /// `manage_scopes`, which needs a token of its own.
+    pub permissions: String,
+}
+
+/// Exchanges the code that answers a [`TokenRequest`]. It works once, for about a minute.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenExchange {
+    pub code: String,
+    /// The PKCE verifier of the [`TokenRequest::code_challenge`].
+    pub code_verifier: String,
+}
+
+/// A token just made.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewToken {
+    pub token: String,
+}
+
+// The secrets stay out of logs.
+impl fmt::Debug for TokenExchange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TokenExchange").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for NewToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewToken").finish_non_exhaustive()
+    }
 }
 
 /// Body of a successful change that has nothing else to report.

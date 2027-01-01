@@ -15,10 +15,12 @@
 //! # Ok::<(), rmod_client::Error>(())
 //! ```
 
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use rmod::Checksum;
 use rmod_api::{
-    ErrorBody, ErrorCode, Members, ModDetails, ModIndex, NewMembers, Published, RegistryInfo, Role,
-    ScopeDetails, SearchQuery, SearchResults, Success, User, paths,
+    ErrorBody, ErrorCode, Members, ModDetails, ModIndex, NewMembers, NewToken, Published,
+    RegistryInfo, Role, ScopeDetails, SearchQuery, SearchResults, Success, TokenExchange,
+    TokenRequest, User, paths,
 };
 use semver::Version;
 use serde::Serialize;
@@ -208,6 +210,35 @@ impl Client {
             .call()
             .map_err(transport(&url))?;
         parse_json(read_body(response, MAX_JSON_SIZE, &url)?, &url)
+    }
+
+    /// The page where a person allows `request`, to open in a browser. Its answer has a code for
+    /// [`exchange_token`](Self::exchange_token).
+    pub fn token_request_url(&self, request: &TokenRequest) -> String {
+        let port = request.port.to_string();
+        let query = [
+            ("port", port.as_str()),
+            ("state", &request.state),
+            ("code_challenge", &request.code_challenge),
+            ("name", &request.name),
+            ("permissions", &request.permissions),
+        ]
+        .map(|(name, value)| format!("{name}={}", utf8_percent_encode(value, NON_ALPHANUMERIC)));
+        let page = self.url(&paths::token_request());
+        format!("{page}?{}", query.join("&"))
+    }
+
+    /// The token that a person allowed, for the code that came with it.
+    pub fn exchange_token(&self, exchange: &TokenExchange) -> Result<String, Error> {
+        let url = self.url(&paths::tokens());
+        let body = serde_json::to_vec(exchange).expect("the types of the API serialize");
+        let request = self.agent.post(&url);
+        let response = request
+            .header("content-type", "application/json")
+            .send(&body)
+            .map_err(transport(&url))?;
+        let new: NewToken = parse_json(read_body(response, MAX_JSON_SIZE, &url)?, &url)?;
+        Ok(new.token)
     }
 
     fn url(&self, path: &str) -> String {

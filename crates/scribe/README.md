@@ -100,7 +100,8 @@ scribe init [PATH] [--name NAME]  # the same in a directory that is there, keepi
 scribe build [DIR]                # build a mod written in Rust into its entry
 scribe install [--project DIR] [--registry URL]
                                   # install missing mods and write rune.lock
-scribe login --registry URL       # save an API token (created at URL/account), checked first
+scribe login [--paste] --registry URL
+                                  # get an API token from the browser, and save it
 scribe logout --registry URL      # forget it, and the one to manage scopes
 scribe search [QUERY] [--page N] [--registry URL]
                                   # list the mods whose name contains QUERY
@@ -136,9 +137,14 @@ it on this machine and writes what it prints to the config schema that `rmod.tom
 `examples/component_schemas.rs` prints those of the mod's components, in a JSON object by their names. `rune run` and `rune pack` build the mods a project
 gives by `path` in the same way. Mods in other languages are built with their own tools.
 
+`login` opens a page of the registry, where you sign in and allow the token, which the browser brings back
+to `scribe` on `127.0.0.1`. It is for this machine, and expires after 90 days. Where no browser can do so, make a
+token on the account page (`URL/account`) and give it to `login --paste`, which reads it from standard input.
+So does `login` without a terminal, such as in CI.
+
 `publish` and `yank` use the token saved by `login` for that registry. Changing scopes needs another
-one, which starts with `account_` and is saved in the same way. It is made on the account page of the
-registry, or of the accounts server that the registry names: `login` says where.
+one, which starts with `account_`. The first change gets it from the browser too, at the registry or
+at the accounts server that the registry names. `login --paste` also takes one made there.
 `publish` does not build the mod: it sends `rmod.toml` and the files it names, as they are in
 the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
 It first checks the

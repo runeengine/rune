@@ -9296,7 +9296,6 @@ name = "runeengine_accounts_server"
 version = "0.0.1"
 dependencies = [
  "axum",
- "base64 0.23.1",
  "clap",
  "http-body-util",
  "jiff",
@@ -9308,7 +9307,6 @@ dependencies = [
  "runeengine_rmod_registry",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "surrealdb",
  "tokio",
  "tower",
@@ -9423,6 +9421,7 @@ version = "0.1.1"
 dependencies = [
  "axum",
  "jiff",
+ "percent-encoding",
  "runeengine_registry_core",
  "runeengine_rmod",
  "runeengine_rmod_api",
@@ -9586,8 +9585,10 @@ dependencies = [
 name = "runeengine_scribe"
 version = "0.2.0"
 dependencies = [
+ "base64 0.23.1",
  "clap",
  "flate2",
+ "getrandom 0.4.4",
  "runeengine_manifest",
  "runeengine_rmod",
  "runeengine_rmod_api",
@@ -9596,6 +9597,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "toml",
 ]

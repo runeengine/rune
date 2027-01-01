@@ -9,6 +9,7 @@ use axum::response::Response;
 use http_body_util::BodyExt;
 use jiff::Timestamp;
 use registry_core::accounts_client::{AccountsAnswer, AccountsRequest, AccountsTransport};
+use registry_core::signin::pkce_challenge;
 use registry_core::signin::{Authorization, BoxFuture, IdentityProvider, SignInError, SignedIn};
 use registry_core::web::{AccountsServer as AtServer, SESSION_COOKIE, WebConfig};
 use registry_core::{
@@ -398,6 +399,54 @@ async fn scopes_are_managed_at_the_accounts_server() {
     }
     let (_, body) = send(Method::GET, "mods.test", &paths::info(), "").await;
     assert_eq!(body, r#"{"accounts_server":"https://accounts.test"}"#);
+}
+
+#[tokio::test]
+async fn each_server_gives_programs_its_own_tokens() {
+    let world = World::new();
+    world.sign_up("alice").await;
+    let mut browser = world.browser();
+    let verifier = "the-verifier-of-the-program";
+    let page = |host: &str, permissions: &str| {
+        format!(
+            "https://{host}/account/tokens/request?port=4567&state=s&code_challenge={}\
+             &name=scribe&permissions={permissions}",
+            pkce_challenge(verifier)
+        )
+    };
+    for (host, permissions, prefix) in [
+        ("mods.test", "publish_new+publish_update+yank", "rmod_"),
+        ("accounts.test", "manage_scopes", "account_"),
+    ] {
+        // Signing in on the way comes back to the page.
+        let url = page(host, permissions);
+        let asked = browser.get(&url).await;
+        assert_eq!(asked.status, StatusCode::OK, "{}", asked.html);
+        assert!(asked.url.starts_with(url.split('?').next().unwrap()));
+        let (_, csrf) = asked.html.split_once(r#"name="csrf" value=""#).unwrap();
+        let form = format!("csrf={}&name=laptop", csrf.split_once('"').unwrap().0);
+        let back = Some("http://127.0.0.1:4567/");
+        let allowed = browser.go(Method::POST, &asked.url, form, back).await;
+        let (_, code) = allowed.url.split_once("?code=").unwrap();
+        let code = code.split_once('&').unwrap().0;
+
+        let body = format!(r#"{{"code":"{code}","code_verifier":"{verifier}"}}"#);
+        let request = Request::post(paths::tokens())
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body));
+        let response = world.hosts[host].clone().oneshot(request.unwrap()).await;
+        let body = response.unwrap().into_body().collect().await.unwrap();
+        let body = String::from_utf8(body.to_bytes().to_vec()).unwrap();
+        assert!(
+            body.starts_with(&format!(r#"{{"token":"{prefix}"#)),
+            "{body}"
+        );
+    }
+    // A registry gives none to manage scopes, nor the accounts server any to publish.
+    for (host, permissions) in [("mods.test", "manage_scopes"), ("accounts.test", "yank")] {
+        let refused = browser.get(&page(host, permissions)).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.html);
+    }
 }
 
 #[tokio::test]

@@ -30,7 +30,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   such mods, and earlier runtimes cannot run them.
 - `rune scribe scope create`, `list`, `add` and `remove`, for the scopes that mods in a registry are
   named in, and who publishes the mods in them. Changing scopes needs another token than publishing
-  does, which starts with `account_`. `rune scribe login` says where to make it, and saves both.
+  does, which starts with `account_`. The first change gets it from the browser.
+- `rune scribe login` gets a token from the browser, where you sign in and allow it. `--paste` reads one
+  that was made on the account page.
 - A mod given by `path` can have another name in its `rmod.toml` than in `rune.toml`.
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made

@@ -1,7 +1,7 @@
 # One set of accounts for the official services
 
-Status: decided; steps 1 to 6 of the [order of work](#order-of-work) are done, and rmod.io
-has worked this way since 2027-01-01. The official rmod and rpak registries, and services added later,
+Status: decided and done, in the [order of work](#order-of-work) below. rmod.io has worked
+this way since 2027-01-01. The official rmod and rpak registries, and services added later,
 share accounts, logins and scopes by asking an accounts server, which alone has them in its database.
 Someone who hosts a registry can still run it as one server with one database.
 
@@ -107,21 +107,21 @@ configure only the registry. Those who use both publishing and `scribe scope` ne
 
 ### `scribe` gets its tokens from the browser
 
-`scribe login` reads a token that was made on the account page. It gets a second way, the default at a
-terminal, which leaves nothing to copy:
+`scribe login --paste` reads a token that was made on the account page. The other way, the default at a
+terminal, leaves nothing to copy:
 
 1. `scribe` listens on a free port of `127.0.0.1` and opens a page of the registry, with a `state`, a
    PKCE challenge and the permissions it asks for.
 2. The person signs in there, if they are not already, and is shown what asks for the token and what
    it will allow. Nothing is made until they agree, as any program or link can open that page.
 3. The registry sends the browser to that port with a code, which works once, for about a minute.
-4. `scribe` exchanges the code and its PKCE verifier for the token, and saves it as it does now.
+4. `scribe` exchanges the code and its PKCE verifier for the token, and saves it.
 
-- The token is an ordinary one: it expires, and is listed and revoked on the account page.
+- The token is an ordinary one: it expires, after 90 days, and is listed and revoked on the account page.
 - The code is sent to `127.0.0.1` only, whatever port. No other address is accepted.
 - The accounts server has the same page for its `account_` tokens. `scribe scope` opens it the first
   time it needs one, so that those who never manage scopes have no such token.
-- Reading a token from standard input stays, for CI and for machines without a browser.
+- Reading a token from standard input stays, with `--paste` or without a terminal, for CI and for machines without a browser.
 
 ## Signing in to a site
 
@@ -256,10 +256,10 @@ Each is a pull request:
 3. Give scopes an internal id, and have the registry work without the accounts it asks for. Done.
 4. The accounts server: its API, the client for registries, and signing in with a code. Reserved names
    move here. Done, with its Worker and the binding in step 6.
-5. Manage scopes there, with `scribe scope`. Done, but that `scribe` gets its token by itself, which is
-   step 7.
+5. Manage scopes there, with `scribe scope`. Done.
 6. Its Worker, the move of rmod.io, and instructions for both. Done.
-7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it.
+7. Tokens for `scribe` from the browser. It needs nothing of the move, nor the move of it. Done.
+   Both servers have to be deployed before `scribe` can use it.
 
 The rpak registry has no publishing yet, and is made this way from the start.
 

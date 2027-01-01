@@ -128,6 +128,18 @@ pub fn suggest_login(name: &str) -> Option<String> {
     is_valid_name(&login).then_some(login)
 }
 
+/// Whether `s` can be a PKCE challenge made with `S256`: 32 bytes in base64url without padding.
+pub fn is_pkce_challenge(s: &str) -> bool {
+    s.len() == 43
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// The PKCE challenge of `verifier`, made with `S256`.
+pub fn pkce_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
 /// A PKCE verifier and its S256 challenge.
 pub(crate) struct Pkce {
     pub verifier: String,
@@ -139,7 +151,7 @@ impl Pkce {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).expect("the system random number generator is available");
         let verifier = URL_SAFE_NO_PAD.encode(bytes);
-        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let challenge = pkce_challenge(&verifier);
         Self {
             verifier,
             challenge,
@@ -202,6 +214,8 @@ mod tests {
             pkce.challenge,
             URL_SAFE_NO_PAD.encode(Sha256::digest(pkce.verifier.as_bytes()))
         );
+        assert!(is_pkce_challenge(&pkce.challenge));
+        assert!(!is_pkce_challenge(&pkce.challenge[1..]));
         assert_ne!(Pkce::generate().verifier, pkce.verifier);
     }
 }

@@ -78,8 +78,8 @@ sign-out URI. Nothing of the sites is registered there.
 
 ## Managing scopes
 
-At `/scopes` in the browser, or with `scribe scope`, which needs a token made at `/account`. These
-tokens start with `account_` and can do nothing else, and the tokens of registries cannot manage
+At `/scopes` in the browser, or with `scribe scope`, which gets its token from
+the browser the first time, or takes one made at `/account`. These tokens start with `account_` and can do nothing else, and the tokens of registries cannot manage
 scopes: a change to one counts in every registry. The API is that of the scopes in
 [`rmod_api`](https://github.com/runeengine/rune/tree/main/crates/rmod_api). `scribe` is only told of the
 registry, which says where this server is.
