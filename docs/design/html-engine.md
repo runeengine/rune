@@ -210,13 +210,19 @@ anything is released](#steps), and Linux is where it is least clear.
 | Where | What |
 |---|---|
 | [`rpak_site`](../../crates/rpak_site) | The contract, as now |
-| `rpak_host`, a new shared crate | The server, addresses and which saves a file has, moved out of `rune_cli` |
+| `rpak_saves`, a new shared crate | Which game an rpak is, by its [identity](web-exports.md#identity), which saves a file has, and removing them. From `html_saves.rs` and `html.rs` of `rune_cli` |
+| `rpak_html_server`, a new shared crate | The server, and the address of a game. From `html.rs` of `rune_cli` |
 | `rune_html`, a new executable | The native window, with [`cef`](https://github.com/tauri-apps/cef-rs) |
 | `rune_cli` | Getting the engine, starting `rune-html`, asking in the terminal |
 | `rpak_launcher` | The game as a screen: `bevy_cef`, capturing the mouse, the menu |
 
-`rpak_host` leaves questions to its caller: it says that there is something to ask, and is told the
-answer.
+The two new shared crates do not know each other. `rpak_saves` makes the hash that stands for a
+game. Its caller gives that to `rpak_html_server`, which makes the address from it, and names the
+store after it.
+
+- **Saves are not only for a server**: the launcher lists and removes them while no game runs.
+- **Questions are left to the caller**: `rpak_saves` says that there is something to ask, and is
+  told the answer. `rune` asks in the terminal, and the launcher in its window.
 
 ## Why not
 
@@ -238,7 +244,7 @@ answer.
 
 ## Steps
 
-1. `rpak_host`, moved out of `rune_cli`. Nothing changes for users.
+1. `rpak_saves` and `rpak_html_server`, moved out of `rune_cli`. Nothing changes for users.
 2. `rune-html`, and `rune run` with an engine that is linked by hand, as toolchains can be.
 3. The sandbox, on all three systems. Nothing is given to others before.
 4. The engine's archives, its index and key, and [the workflow](#updates) that updates them.
