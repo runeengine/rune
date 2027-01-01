@@ -39,7 +39,7 @@ pub async fn works(browser: &Browser, version: &str) -> Result<()> {
     )?;
     fs::write(
         toolchain.join("toolchain.toml"),
-        format!("version = \"{version}\"\ncontracts = [1]\nexecutable = \"rune-rt\"\n"),
+        rune_toolchain::runtime_metadata(&version.parse()?, "rune-rt"),
     )?;
     let project = dir.path().join("project");
     copy_dir(&demo(), &project)?;
