@@ -3,7 +3,7 @@
 use crate::RUNTIME_NAME;
 use rmod::RuntimeTables;
 use rpak_manifest::Scene;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// Something of the runtime that a mod can require. The crates `runeengine` and `bevy_rune` have a Cargo feature of
@@ -148,6 +148,64 @@ pub fn check_runtime_table(runtime: &RuntimeTables) -> Result<(), String> {
     required_features(runtime).map(drop)
 }
 
+/// How the paths of Bevy's types begin that are only of use with a feature. Mods name components by them. For Bevy
+/// 0.20: to be looked through with each new version.
+const TYPE_PATHS: [(&str, Feature); 22] = [
+    ("bevy_render::", Feature::Render),
+    ("bevy_core_pipeline::", Feature::Render),
+    ("bevy_camera::", Feature::Render),
+    ("bevy_mesh::", Feature::Render),
+    ("bevy_post_process::", Feature::Render),
+    ("bevy_anti_alias::", Feature::Render),
+    ("bevy_sprite::", Feature::Render2d),
+    ("bevy_sprite_render::", Feature::Render2d),
+    ("bevy_text::", Feature::Render2d),
+    ("bevy_camera::components::Camera2d", Feature::Render2d),
+    ("bevy_mesh::components::Mesh2d", Feature::Render2d),
+    ("bevy_pbr::", Feature::Render3d),
+    ("bevy_light::", Feature::Render3d),
+    ("bevy_gltf::", Feature::Render3d),
+    ("bevy_camera::components::Camera3d", Feature::Render3d),
+    ("bevy_mesh::components::Mesh3d", Feature::Render3d),
+    ("bevy_window::", Feature::Window),
+    ("bevy_input::", Feature::Input),
+    ("bevy_audio::", Feature::Audio),
+    ("bevy_ui::", Feature::Ui),
+    ("bevy_ui_render::", Feature::Ui),
+    ("bevy_ui_widgets::", Feature::Ui),
+];
+
+/// What `component`, the WebAssembly of a mod, looks like it requires, but `declared` does not have, each with how
+/// the name in it begins that it is guessed from. One that comes with another of them is left out.
+///
+/// It can be wrong both ways: a name can be there for something that the mod can do without, and a mod can put names
+/// together only as it runs.
+pub fn undeclared_features(
+    component: &[u8],
+    declared: &Features,
+) -> BTreeMap<Feature, &'static str> {
+    let mut found = BTreeMap::new();
+    // Strings are next to each other with nothing between, so where a name begins or ends is not known.
+    for (at, _) in component
+        .windows(5)
+        .enumerate()
+        .filter(|(_, bytes)| bytes == b"bevy_")
+    {
+        for (path, feature) in TYPE_PATHS {
+            if !declared.contains(feature) && component[at..].starts_with(path.as_bytes()) {
+                found.entry(feature).or_insert(path);
+            }
+        }
+    }
+    let included: Vec<_> = found
+        .keys()
+        .filter_map(|feature| feature.includes())
+        .flat_map(|feature| Features::from_iter([feature]).0)
+        .collect();
+    found.retain(|feature, _| !included.contains(feature));
+    found
+}
+
 /// What the components of Rune in `scene` require. Those of mods are up to the mods.
 pub fn scene_features(scene: &Scene) -> Features {
     let entities = scene.entities.iter();
@@ -216,6 +274,52 @@ mod tests {
         ] {
             let error = check(&format!("[runtime.rune]\n{table}")).unwrap_err();
             assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn what_looks_left_out_is_found() {
+        let undeclared = |component: &str, declared: &[Feature]| {
+            let declared = declared.iter().copied().collect();
+            let found = undeclared_features(component.as_bytes(), &declared);
+            let found: Vec<_> = found
+                .iter()
+                .map(|(feature, path)| format!("{} {path}", feature.name()))
+                .collect();
+            found.join(", ")
+        };
+        // As compilers write them: with nothing between.
+        let spinner = "struct Textbevy_sprite::text2d::Text2da transform is\
+                       bevy_transform::components::transform::Transform";
+        for (component, declared, expected) in [
+            (spinner, &[][..], "render2d bevy_sprite::"),
+            (spinner, &[Feature::Render], "render2d bevy_sprite::"),
+            (spinner, &[Feature::Render2d], ""),
+            (spinner, &[Feature::Ui], ""),
+            (
+                "bevy_camera::visibility::Visibility",
+                &[],
+                "render bevy_camera::",
+            ),
+            (
+                "bevy_camera::components::Camera2d",
+                &[Feature::Render3d],
+                "render2d bevy_camera::components::Camera2d",
+            ),
+            (
+                "bevy_ui::ui_node::Nodebevy_sprite::sprite::Sprite",
+                &[],
+                "ui bevy_ui::",
+            ),
+            (
+                "bevy_audio::audio::AudioPlayerbevy_mesh::components::Mesh3d",
+                &[Feature::Window],
+                "render3d bevy_mesh::components::Mesh3d, audio bevy_audio::",
+            ),
+            ("bevy_ecs::name::Name bevy_", &[], ""),
+            ("", &[], ""),
+        ] {
+            assert_eq!(undeclared(component, declared), expected, "{component}");
         }
     }
 

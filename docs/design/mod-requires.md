@@ -1,7 +1,6 @@
 # What a mod requires of the runtime
 
-Status: draft design. All of [the steps](#steps) but the last are implemented: only the warning about what looks
-[left out](#what-looks-left-out) is missing. What can be written is in
+Status: draft design. All of [the steps](#steps) are implemented. What can be written is in
 [the specification](../spec/rmod.md#runtimes).
 
 What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and the
@@ -81,19 +80,21 @@ Mods name Bevy's components [by their paths](mod-config.md#passing-them-to-the-m
 the wasm. `scribe publish` looks for them in the entry and warns if what they belong to is not declared:
 
 ```text
-warning: sprites.wasm names `bevy_sprite::sprite::Sprite`, but rmod.toml does not require `render2d`
+warning: sprites.wasm names `bevy_sprite::...`, but `requires` in [runtime.rune] of rmod.toml does not have `render2d`
 ```
 
 | In the wasm | Looks like |
 |---|---|
-| `bevy_sprite::`, `bevy_sprite_render::`, `bevy_camera::components::Camera2d`, `bevy_mesh::components::Mesh2d` | `render2d` |
-| `bevy_camera::` otherwise, `bevy_render::`, `bevy_core_pipeline::` | `render` |
+| `bevy_render::`, `bevy_core_pipeline::`, `bevy_camera::`, `bevy_mesh::`, `bevy_post_process::`, `bevy_anti_alias::` | `render` |
+| `bevy_sprite::`, `bevy_sprite_render::`, `bevy_text::`, `bevy_camera::components::Camera2d`, `bevy_mesh::components::Mesh2d` | `render2d` |
+| `bevy_pbr::`, `bevy_light::`, `bevy_gltf::`, `bevy_camera::components::Camera3d`, `bevy_mesh::components::Mesh3d` | `render3d` |
 | `bevy_window::` | `window` |
 | `bevy_input::` | `input` |
 | `bevy_audio::` | `audio` |
-| `bevy_pbr::`, `bevy_light::`, `bevy_camera::components::Camera3d`, `bevy_mesh::components::Mesh3d` | `render3d` |
-| `bevy_ui::` | `ui` |
+| `bevy_ui::`, `bevy_ui_render::`, `bevy_ui_widgets::` | `ui` |
 
+- **Each name once**, and not one that comes with another that is missing: whoever adds `render2d` needs no `render`.
+- **Only for mods that work with Rune**, by their `[compat]`.
 - **A warning, never an error**, and only in `scribe publish`: it can be wrong. A name can be there for a filter
   (`Without`), from a library, or for something that the mod can do without.
 - **It can miss some too**, such as a path that is put together while running.
@@ -222,7 +223,7 @@ Without `window`, but with the rest, nothing opens a window and a loop runs the 
    runtime by the same names, and what an rpak needs in all in `rune rpak inspect`.
 2. **Publishing** (done): `scribe publish` and the registry refuse what is not known.
 3. **Running** (done): what each runtime has, and the check in `rune run`.
-4. **The warning** in `scribe publish`.
+4. **The warning** (done) in `scribe publish`.
 
 ## Open questions
 
