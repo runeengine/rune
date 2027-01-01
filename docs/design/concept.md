@@ -67,12 +67,32 @@ Parts with such a contract could be made for JavaScript too. What Rune has is th
 for every mod. This is why "buildless" should not stand without "compose mods, not builds": the second half is what
 sets Rune apart.
 
+## Declared, not programmed
+
+A game is declared, not programmed: it says which mods it has, how they are set up and what is placed where. The mods do
+the rest.
+
+| Written in | Says | Carried out by |
+|---|---|---|
+| `rune.toml` | Which mods, in which versions | `rune`, which picks and downloads them |
+| `config/<alias>.toml` | The values a mod works with | The mod, once `rune` has checked them |
+| `scenes/<name>.toml`, [not there yet](placing.md) | What is there, and where | The runtime, which spawns it, and the mods, which move it |
+
+This is apart from being buildless. A game in plain JavaScript is buildless, and mostly programmed. Being declared has limits:
+
+- **Only putting a game together is declarative.** How an enemy finds its way is code like any other, inside a mod.
+- **What is declared is the start.** Kubernetes and React keep bringing what is there in line with what was declared. A
+  scene only says what is there at first, and mods change it from then on.
+- **Code that a mod asks for** may not be declarative, and then that part of the game is not.
+
 ## What follows for the design
 
 - **What a game needs from a mod has to be in the mod's contract.** A value that is only in the mod's code can only be
   changed with a build. This is why mods [say what they expose](mod-config.md).
 - **Mistakes have to be found without a compiler.** `rune` checks what a project fills in against the schemas of its
   mods, before anything runs.
+- **What a game writes stays declarative where it can.** This is for what is not designed yet too: connecting what is
+  placed should first be tried as something to declare, before it takes code.
 - **A build that the author of a game has to run is a last resort.** Where a feature seems to need one, it should first be
   tried as a mod, or as a part of the runtime.
 
