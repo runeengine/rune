@@ -3,7 +3,7 @@
 //! `docs/design/web-exports.md`).
 //!
 //! There is no server here, and no file is read, so that all hosts answer the same: `rune run`, and
-//! later the rpak app and sites.
+//! later the rpak launcher and sites.
 
 mod headers;
 mod range;

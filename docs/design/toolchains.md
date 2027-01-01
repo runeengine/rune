@@ -9,7 +9,7 @@ runtimes and signing their index and archives (`cargo xtask`) are implemented
 released from 0.0.2 on, built and published by CI (see [Releasing](releasing.md)). `rune run` picks by `rune.toml`, looks for newer releases and
 installs them as described here, `rune toolchain list` shows what a project would use,
 `rune toolchain gc` removes what no project run so far would pick, `scribe install`
-picks mods by their `compat.rune`, and `rune run` resolves mods in the front; the rpak app, the front's self-update and a settings file (the
+picks mods by their `compat.rune`, and `rune run` resolves mods in the front; the rpak launcher, the front's self-update and a settings file (the
 settings are environment variables for now) do not exist yet.
 
 How a machine keeps several versions of the Rune runtime and runs each project, or rpak, with
@@ -25,7 +25,7 @@ command.
   registries with a current client (see [Compatibility](#compatibility-with-registries)).
 - An rpak needs a given Rune version too: its mods import a host API, its assets have formats
   that change with Bevy, and its `rune.toml` and `rune.lock` have formats of their own. The
-  rpak app has to run rpaks made for older versions.
+  rpak launcher has to run rpaks made for older versions.
 
 One binary cannot be both auto-updated and chosen per project. So they are split.
 
@@ -105,7 +105,7 @@ checks the same, and publishing an rpak will.
 ### Newer releases
 
 Choosing by requirement only pays off if fixes reach machines that already have a matching
-release, without `rune toolchain install` by hand. So `rune run`, and the rpak app, look for
+release, without `rune toolchain install` by hand. So `rune run`, and the rpak launcher, look for
 a newer matching release before starting a project:
 
 - **When**: only when the toolchain is chosen by the requirement. An override
@@ -118,7 +118,7 @@ a newer matching release before starting a project:
   than every installed one that does, is not yanked, has an archive for this target and
   speaks a contract this front does. It is installed as any toolchain is (see
   [Installing](#installing)), after asking, or without asking when configured to, as when
-  nothing is installed; the rpak app asks in its own way. Declining runs the project with
+  nothing is installed; the rpak launcher asks in its own way. Declining runs the project with
   the installed release.
 - **Without a terminal** (scripts, CI), nothing is installed unasked unless configured to:
   the front prints which release is available and how to install it, and runs the installed
@@ -195,29 +195,29 @@ rune run --offline                   # do not look for a newer release this time
 rune self uninstall                  # remove the front, if its installer installed it
 ```
 
-## The rpak app
+## The rpak launcher
 
-The rpak app uses the same `toolchains/` directory: before running an rpak it reads the
+The rpak launcher uses the same `toolchains/` directory: before running an rpak it reads the
 requirement in the rpak's `rune.toml` and starts the newest installed runtime that matches,
 installing the newest matching release if none does. The rpak
-registry lists each rpak's requirement, so that the app can show what will run before
+registry lists each rpak's requirement, so that the launcher can show what will run before
 downloading.
 
 ### Its screens are an rpak
 
-The app is split in two: a thin native host, `rpak_app`, and its screens, which are to be an
+The launcher is split in two: a thin native host, `rpak_launcher`, and its screens, which are to be an
 rpak themselves (the UI rpak). None of this is implemented.
 
 | Host (native) | UI rpak |
 |---|---|
 | Installs and picks runtimes, checks signatures | Store, search, an rpak's page |
 | Resolves mods, downloads and starts rpaks | Library, settings, progress of downloads |
-| Updates the UI rpak, and recovers when it is broken | Themes, and mods that extend the app |
+| Updates the UI rpak, and recovers when it is broken | Themes, and mods that extend the launcher |
 
-- **Why an rpak**: the app needs lists, images, text input and waiting on the network, so it
+- **Why an rpak**: the launcher needs lists, images, text input and waiting on the network, so it
   tests whether Rune can make applications and not only games. Its screens change without
   signing and notarizing a new executable, and mods can extend them.
-- **Why not all of it**: an rpak needs a runtime to run, and installing one is the app's job.
+- **Why not all of it**: an rpak needs a runtime to run, and installing one is the launcher's job.
   Installing runtimes and starting processes are also not things an rpak may do: a downloaded
   game could then start any program.
 - **Host API**: the UI rpak asks the host for what it cannot do through a narrow API, such as
@@ -228,24 +228,24 @@ rpak themselves (the UI rpak). None of this is implemented.
   mod can do.
 - **First start and recovery**: the host has minimal native screens of its own, for
   downloading the first runtime and for when the UI rpak does not start. A UI rpak ships with
-  the app, and is what recovery goes back to. Starting offline also needs a runtime it runs
-  with, already installed or shipped with the app.
+  the launcher, and is what recovery goes back to. Starting offline also needs a runtime it runs
+  with, already installed or shipped with the launcher.
 - **Its runtime**: the UI rpak is run like any other, with the runtime its `rune.toml` asks
   for, which need not be the one a game uses. Before 0.1 it pins an exact version, as any
   0.0.x may break it. `gc` counts its requirement, and that of the UI rpak shipped with the
-  app, as known.
+  launcher, as known.
 - **With one runtime** ([iOS, consoles](#where-this-does-not-apply)): the UI rpak and the games
-  run in the runtime the app embeds, which needs a way to switch between them.
+  run in the runtime the launcher embeds, which needs a way to switch between them.
 
 Missing before the screens can be an rpak: UI for mods (`bevy_rune` turns on `bevy_ui`,
 but no mod has been tried with it), a host API beyond the ECS, and a channel between the host and the runtime,
 which the [contract](#front-to-runtime-contract) does not have.
 
-So that the app does not wait for these, it is built in this order:
+So that the launcher does not wait for these, it is built in this order:
 
 1. The rpak format, and running a local rpak.
 2. Downloading, installing and starting rpaks, as a library without any UI.
-3. A minimal native UI over that library, to start distributing the app.
+3. A minimal native UI over that library, to start distributing the launcher.
 4. The UI rpak, once mods can draw a UI and call the host. It replaces the native UI, except
    the screens for first start and recovery.
 
@@ -325,7 +325,7 @@ store.
   from the registry `rune.lock` names, new ones from `RUNE_REGISTRY`), without asking, as
   cargo fetches crates, and updates `rune.lock` (only warning when the project cannot be
   written to, such as an unpacked rpak). Nothing is fetched when the store has every mod;
-  `--offline` (or `RUNE_OFFLINE`) fetches nothing. The rpak app is a front
+  `--offline` (or `RUNE_OFFLINE`) fetches nothing. The rpak launcher is a front
   too and resolves the same way.
 - **Building**: `rune run` and `rune pack` build the mods given by `path` that have a
   `Cargo.toml` before resolving, every time: only Cargo knows whether a component is outdated,
@@ -527,7 +527,7 @@ matching one has been released (see [Newer releases](#newer-releases)):
   quarantine attribute (macOS), so SmartScreen and Gatekeeper do not check runtimes, and
   notarizing them is not required. They are still signed (Authenticode, Apple codesign) to
   avoid antivirus false positives. What people download with a browser (the front's
-  installer, the rpak app) must be signed, and notarized on macOS.
+  installer, the rpak launcher) must be signed, and notarized on macOS.
 
 ### Supported platforms
 
@@ -611,7 +611,7 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
 `rune toolchain gc` removes the installed releases that no requirement it knows of would pick:
 
 - **Known requirements**: the front remembers each project it runs, by directory, in
-  `toolchains/projects.toml`, with the requirement it had. The rpak app will remember the
+  `toolchains/projects.toml`, with the requirement it had. The rpak launcher will remember the
   rpaks it opens the same way. gc reads each project's `rune.toml` again, so a requirement
   changed since the last run counts as it is now; it uses the remembered one when the file
   cannot be read, and forgets a project whose `rune.toml` is gone.
@@ -648,7 +648,7 @@ runtime index is Rune's own format, read by the front, and is defined here.
 ## Where this does not apply
 
 Platforms that do not allow downloading executables (iOS, consoles, some stores) cannot use
-toolchains: there the rpak app has one runtime, which must run rpaks made for older
+toolchains: there the rpak launcher has one runtime, which must run rpaks made for older
 versions. Toolchains do not remove the need for a stable, versioned host API for mods; they
 only let desktop machines run releases side by side.
 
@@ -672,7 +672,7 @@ older registries for a while.
 ## Crate versions
 
 Every crate writes its version in its own manifest. Every crate is published on crates.io,
-or will be once it is implemented, except the runtime, apps, the registries and the
+or will be once it is implemented, except the runtime, the rpak launcher, the registries and the
 library they share (see [Before publishing](#before-publishing)), the crates of the [web
 prototype](web.md), and `xtask`, which only serves this repository. The
 crates are versioned by what they are released as, since the front, runtimes and
@@ -682,15 +682,15 @@ registries move at different speeds:
 |---|---|---|
 | Runtime (the Rune version) | `runeengine`, `bevy_rune`, `runeengine_runtime` | Pinned by projects; changes slowly, per [Compatibility between releases](#compatibility-between-releases) |
 | Front | `runeengine_cli` | Auto-updated; released often |
-| rpak app | `runeengine_rpak_app` | Updated on players' machines, at the pace of the app |
+| rpak launcher | `runeengine_rpak_launcher` | Updated on players' machines, at the pace of the launcher |
 | Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_accounts_server`, `runeengine_accounts_api`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
 | Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_rpak_site`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
 
 - Crates within a release share its version and move in lockstep.
-- **The rpak app is a release of its own**, although it is a front too (see
-  [The rpak app](#the-rpak-app)): it is for players, not people making projects, and is
+- **The rpak launcher is a release of its own**, although it is a front too (see
+  [The rpak launcher](#the-rpak-launcher)): it is for players, not people making projects, and is
   installed and updated in its own way. Joined to the front's release, a fix to the
-  command line would ship a new app to every player, and a change to the app's screens a
+  command line would ship a new launcher to every player, and a change to the launcher's screens a
   new command line. Mod resolution (`scribe*`, `rmod_client`) and browsing rpaks
   (`rpak_client`), which both fronts use, are shared crates for that reason.
 - With one version for all, a fix to the front alone would publish a new Rune version that
@@ -712,7 +712,7 @@ most, and the root's version would then look like the whole workspace's while it
 one release's. Nothing in Cargo keeps the crates of a release equal; a check in CI does:
 
 - **Where releases are named**: each crate says which release it belongs to, in its own
-  manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`, `rpak_app`
+  manifest (`[package.metadata.rune] release = "front"`): `runtime`, `front`, `rpak_launcher`
   or `registries`, or `own` for the [shared crates](#shared-crates) and those of the [web
   prototype](web.md), which are not released. That is the one list.
   `cargo-release` will group crates too (`shared-version = "<release>"`, see
@@ -801,7 +801,7 @@ published from, and is checked too. No workflow reads the others yet:
 |---|---|---|
 | Runtime | `v<version>` | Yes: the archives and their signatures |
 | Front | `cli/v<version>` | Yes, after 0.1.1: archives and installers (see [The front](releasing.md#the-front)) |
-| rpak app | `rpak-app-v<version>` | Once the app is distributed |
+| rpak launcher | `rpak-launcher-v<version>` | Once the launcher is distributed |
 | Registries | `registries-v<version>` | Yes: what self-hosters read to upgrade |
 
 - **The runtime keeps `v`**: what people call Rune 0.3 is the Rune version, the runtime's,
@@ -825,13 +825,13 @@ published from, and is checked too. No workflow reads the others yet:
 
 Changelogs are written by hand, in the pull request that makes the change, one per release
 and one per shared crate, in `changelogs/` at the root: `runtime.md`, `front.md`,
-`rpak_app.md`, `registries.md`, and `<crate>.md` for each shared crate (`rmod_api.md`, ...). Crates of one
+`rpak_launcher.md`, `registries.md`, and `<crate>.md` for each shared crate (`rmod_api.md`, ...). Crates of one
 release share a version, so a changelog for each of them would repeat itself.
 
 - **Why not drawn from commits**: commit messages are written for the people working on
   this repository, even as [conventional commits](../../CONTRIBUTING.md); one commit often touches several
   releases, which paths do not split cleanly; and each release is read by different people:
-  the runtime by game developers, the front by people using the command line, the rpak app
+  the runtime by game developers, the front by people using the command line, the rpak launcher
   by players, registries by self-hosters, shared crates by people depending on them from crates.io.
 - **Format**: [Keep a Changelog](https://keepachangelog.com/): `Added`, `Changed`,
   `Fixed`, `Removed`, under `## Unreleased` until the release, when `cargo release replace`
@@ -891,8 +891,8 @@ procedure of its own: see [Publishing crates for the first time](releasing.md#pu
 
 **What is not published**
 
-The runtime, apps and servers say `publish = false` in their own manifest:
-`runeengine_runtime` (`rune-rt`), `runeengine_rpak_app`, `runeengine_rmod_registry`,
+The runtime, the rpak launcher and servers say `publish = false` in their own manifest:
+`runeengine_runtime` (`rune-rt`), `runeengine_rpak_launcher`, `runeengine_rmod_registry`,
 `runeengine_rpak_registry`, `runeengine_accounts_server` and `runeengine_scribe_cli`; and
 `runeengine_registry_core` and `runeengine_accounts_api`, the libraries these servers share.
 Published, they could be installed with `cargo install`,
@@ -919,7 +919,8 @@ take (the runtime's is the Rune version), so the
   [The front](releasing.md#the-front)).
 
 Crates not implemented yet say `publish = false` too, until they have something to offer:
-only `runeengine_rpak_client` for now. A crate published only to hold its name is the name squatting crates.io's usage policy forbids.
+`runeengine_rpak_client`, and `runeengine_rpak_app`, which keeps the name of the domain rpak.app in this
+repository alone. A crate published only to hold its name is the name squatting crates.io's usage policy forbids.
 Each is published in the change that gives it its first real content, by removing that
 line, and is then a [shared crate](#shared-crates) like the others of its row.
 
