@@ -229,9 +229,7 @@ fn accounts_servers() {
         let url = answering(status, body, 1);
         (Client::new(&url).accounts_url(), url)
     };
-    // One from before registries said so keeps its own.
-    let (found, url) = accounts_url(404, "");
-    assert_eq!(found.unwrap(), url);
+    // One that names no other server keeps its own.
     let (found, url) = accounts_url(200, "{}");
     assert_eq!(found.unwrap(), url);
     let (found, _) = accounts_url(200, r#"{"accounts_server":"https://accounts.test/"}"#);

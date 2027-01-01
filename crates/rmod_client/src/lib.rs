@@ -145,11 +145,7 @@ impl Client {
 
     /// What to know of the registry.
     pub fn info(&self) -> Result<RegistryInfo, Error> {
-        match self.get_json(&paths::info()) {
-            // A registry from before there was anything to know.
-            Err(Error::Api { status: 404, .. }) => Ok(RegistryInfo::default()),
-            result => result,
-        }
+        self.get_json(&paths::info())
     }
 
     /// Address of the server that keeps the accounts and scopes of the registry, which may be the

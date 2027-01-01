@@ -161,7 +161,13 @@ and the contract between front and runtime. What counts is the version of the ru
 the crate or program changed. This goes before what the rest of this document asks for, such as
 reading old formats or working with older registries, which holds from 1.0.0 of the runtime on.
 
-- **Old forms are removed, not deprecated**: no code to read, migrate or warn about them.
+- **Old forms are removed, not deprecated**: no code to read or migrate them.
+- **Until the runtime is 0.1.0, nothing tells of old data**: the runtime, the front and the registries
+  have no errors or warnings for data made before a breaking change. What happens with such data is not
+  considered: it may fail with any error, or be read wrongly.
+- **From 0.1.0 on, only the previous minor version is told of**: an error or warning may say what changed
+  since the minor version of the runtime just before, such as in 0.3 for data of 0.2. Those for older
+  versions are removed with each new minor version. The old data is still not read or migrated.
 - **Mods are not kept working**: the interface they are built against can change or be replaced, and a
   mod made for an older runtime, published ones included, may have to be changed and built again. The
   runtime has no code to run such mods.
