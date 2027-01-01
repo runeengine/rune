@@ -8,6 +8,9 @@ components:
 rustup target add wasm32-wasip2
 ```
 
+> Until the Rune runtime is 1.0.0, backward compatibility is not supported for mods either: a new
+> version of the runtime may need your mod to be changed and built again.
+
 ## Starting one
 
 In the directory of a [project](starting-a-project.md):

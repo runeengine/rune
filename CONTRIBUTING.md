@@ -93,9 +93,10 @@ links to the rules instead of repeating them, as do the READMEs of crates.
 
 Until the Rune runtime is 1.0.0, backward compatibility is not supported anywhere, and breaking
 changes go on. This holds for all code, documentation and database schemas, whatever the version of
-the crate they are in, the `rune` command and the registries included. Remove old forms instead of
-supporting them beside new ones, and do not write migrations. Breaking changes are still
-[marked](#commit-messages) and written in changelogs. See
+the crate they are in, the `rune` command and the registries included. It holds for mods too: the
+interface they are built against can change, and mods made for an older runtime need not keep working.
+Remove old forms instead of supporting them beside new ones, and do not write migrations. Breaking
+changes are still [marked](#commit-messages) and written in changelogs. See
 [Until the runtime is 1.0.0](docs/design/toolchains.md#until-the-runtime-is-100).
 
 ## Branches
