@@ -3,6 +3,7 @@
 use crate::rpak::printable;
 use rune_manifest::{Feature, Features, required_features};
 use scribe::ResolvedMod;
+use scribe::output::Failure;
 
 /// What each mod of a project requires, of those that say so.
 #[derive(Debug, Clone, Default)]
@@ -19,7 +20,7 @@ impl Requires {
     /// What `mods`, all those of a project, require.
     ///
     /// Fails if any requires what this `rune` does not know, and names every mod that does.
-    pub fn of(mods: &[ResolvedMod]) -> Result<Self, String> {
+    pub fn of(mods: &[ResolvedMod]) -> Result<Self, Failure> {
         let mut all = Vec::new();
         let mut errors = Vec::new();
         for module in mods {
@@ -37,14 +38,14 @@ impl Requires {
         if errors.is_empty() {
             Ok(Self(all))
         } else {
-            errors.push("a newer `rune` may know it, if it is not misspelled".to_owned());
-            Err(errors.join("\n"))
+            Err(Failure::new("unknown-feature", errors.join("\n"))
+                .hint("a newer `rune` may know it, if it is not misspelled"))
         }
     }
 
     /// Says what is not in `there`, the names of what there is when the project is run `how`, and which mods require
     /// it. `None` if nothing is missing.
-    pub fn missing(&self, there: &[String], how: &str) -> Option<String> {
+    pub fn missing(&self, there: &[String], how: &str) -> Option<Failure> {
         let is_there = |feature: &Feature| there.iter().any(|name| name == feature.name());
         let lines: Vec<_> = self
             .0
@@ -57,10 +58,11 @@ impl Requires {
             })
             .collect();
         (!lines.is_empty()).then(|| {
-            format!(
+            let message = format!(
                 "the project cannot be run {how}, which does not have all that its mods require:\n{}",
                 lines.join("\n")
-            )
+            );
+            Failure::new("missing-feature", message)
         })
     }
 }

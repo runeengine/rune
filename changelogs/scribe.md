@@ -35,13 +35,15 @@
 - `ResolvedMod::runtime`, the settings of a mod for single runtimes.
 - `publish` refuses a mod with names or keys in `[runtime.rune]` that Rune does not know: `Error::RuntimeTable`.
   It warns of what the mod looks like it requires but does not say.
+- `output`, with the feature `cli`: what commands print with `--format json` and `--format toon`, and `Failure`, an error
+  with a `code`. The commands `search` and `store list` have that option.
 - `new_mod` and `init_mod` write an `rmod.toml` that names its JSON Schema, for text editors.
 - `new_mod` and `init_mod` write an `rmod.toml` with an empty `requires`, and say what it is for.
 
 ### Changed
 
 - Breaking: the new variants of `cli::ScribeCommand` and `Error` have to be handled where they
-  are matched exhaustively.
+  are matched exhaustively, and so do the new fields of `ScribeCommand::Search` and `StoreCommand::List`.
 - Breaking: `ResolvedMod` has new fields, `alias` and `config_schema`. `ResolvedMod::name` is the mod's own name, which
   can have a scope: `alias` is what can name it in the runtime.
 - Breaking: `ResolvedMod::compat`, `StoredMod::compat` and `Incompatible::compat`, with every runtime

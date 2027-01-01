@@ -3,6 +3,7 @@
 //! it bundles.
 
 use crate::config::Purpose;
+use crate::failures::Failures;
 use crate::mods::Build;
 use crate::mods::ProjectMods;
 use crate::size;
@@ -14,10 +15,13 @@ use rune_manifest::{
     rune_versions, scene_features,
 };
 use rune_toolchain::ModList;
+use scribe::output::Failure;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// Whether `path` is named as an rpak.
@@ -131,9 +135,9 @@ fn default_name(project: &str, version: &Version) -> String {
 }
 
 /// The archive at `path`, and its SHA-256.
-fn read(path: &Path) -> Result<(Vec<u8>, String), String> {
-    let archive =
-        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+fn read(path: &Path) -> Result<(Vec<u8>, String), Failure> {
+    let archive = std::fs::read(path)
+        .map_err(|e| Failure::new("io", format!("cannot read {}: {e}", path.display())))?;
     let hash = Sha256::digest(&archive)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -142,9 +146,9 @@ fn read(path: &Path) -> Result<(Vec<u8>, String), String> {
 }
 
 /// The rpak that `archive`, read from `path`, is.
-fn check(path: &Path, archive: &[u8]) -> Result<Package, String> {
+fn check(path: &Path, archive: &[u8]) -> Result<Package, Failure> {
     Package::from_archive(archive, Limits::default())
-        .map_err(|e| format!("{}: {e}", path.display()))
+        .map_err(|e| Failure::new("invalid-rpak", format!("{}: {e}", path.display())))
 }
 
 /// `text` from an rpak on one line. Whoever made the rpak wrote it: it is not to be read as
@@ -154,16 +158,14 @@ pub fn printable(text: &str) -> String {
 }
 
 /// Whether a web export says that it connects to other sites, by the `files` of its rpak.
-fn goes_online(files: &BTreeMap<String, &[u8]>) -> &'static str {
+///
+/// `None` if its settings cannot be read.
+fn goes_online(files: &BTreeMap<String, &[u8]>) -> Option<bool> {
     let settings = files
         .get(rpak::MANIFEST_NAME)
         .and_then(|toml| std::str::from_utf8(toml).ok())
         .and_then(|toml| Settings::from_manifest(toml).ok());
-    match settings {
-        Some(settings) if settings.network => "yes",
-        Some(_) => "no",
-        None => "unknown (its settings cannot be read)",
-    }
+    settings.map(|settings| settings.network)
 }
 
 /// What the project in `package` requires of Rune: all that its mods, those that other mods depend on included, and
@@ -189,9 +191,68 @@ fn features(package: &Package) -> Result<(Features, usize), String> {
     Ok((all, silent))
 }
 
+/// What is in an rpak. All text of whoever made it is [`printable`].
+#[derive(Serialize)]
+pub struct Inspected {
+    name: String,
+    version: Version,
+    title: Option<String>,
+    description: Option<String>,
+    runtimes: Vec<Runtime>,
+    /// Of the archive, and of all files in it.
+    size: u64,
+    unpacked_size: u64,
+    sha256: String,
+    /// What it requires of Rune; `None` if it is not for Rune, or not known.
+    needs: Option<String>,
+    /// Why that is not known.
+    needs_unknown: Option<String>,
+    /// How many mods do not say what they need.
+    silent_mods: usize,
+    mods: Vec<InspectedMod>,
+    scenes: Vec<String>,
+    assets: usize,
+    assets_size: u64,
+    /// All files, when asked for.
+    files: Option<Vec<InspectedFile>>,
+    /// Which versions of Rune it works with, for people.
+    #[serde(skip)]
+    rune: String,
+    #[serde(skip)]
+    is_for_rune: bool,
+}
+
+/// A runtime that the project works with.
+#[derive(Serialize)]
+struct Runtime {
+    name: String,
+    versions: String,
+    /// Whether the game says that it connects to other sites; only web exports do.
+    online: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct InspectedMod {
+    /// What the project calls it; `None` if only other mods need it.
+    alias: Option<String>,
+    name: String,
+    version: Version,
+    size: u64,
+    /// Where it came from, by the lockfile.
+    source: Option<String>,
+    rune: String,
+    needs: String,
+}
+
+#[derive(Serialize)]
+struct InspectedFile {
+    path: String,
+    size: u64,
+}
+
 /// Describes the rpak at `path`, and every file in it if `files`. It is checked as `rune run`
 /// does, but neither unpacked nor run.
-pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
+pub fn inspect(path: &Path, files: bool) -> Result<Inspected, Failure> {
     let (archive, hash) = read(path)?;
     let package = check(path, &archive)?;
     let manifest = package.manifest();
@@ -206,89 +267,146 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
         Ok(None) => "any version (none is declared)".to_owned(),
         Err(e) => e.to_string(),
     };
-
-    let mut lines = vec![format!("{} {}", printable(&project.name), project.version)];
-    if let Some(title) = &project.title {
-        lines.push(format!("title:   {}", printable(title)));
-    }
-    if let Some(description) = &project.description {
-        lines.push(printable(description));
-    }
-    if manifest.compat.is_empty() {
-        lines.push(format!("rune:    {}", rune(&manifest.compat)));
-    }
-    for (runtime, versions) in manifest.compat.runtimes() {
-        lines.push(format!("{:<8} {versions}", format!("{runtime}:")));
-        if runtime == rpak_site::RUNTIME_NAME {
-            lines.push(format!("online:  {}", goes_online(&contents)));
-        }
-    }
-    lines.push(format!(
-        "size:    {}, {} unpacked",
-        size(archive.len() as u64),
-        size(total(""))
-    ));
-    lines.push(format!("sha256:  {hash}"));
-
-    if rune_versions(&manifest.compat).is_ok() {
-        lines.push(match features(&package) {
-            Ok((all, 0)) => format!("needs:   {all}"),
-            Ok((all, 1)) => format!("needs:   {all} (1 mod does not say what it needs)"),
-            Ok((all, n)) => format!("needs:   {all} ({n} mods do not say what they need)"),
-            Err(e) => format!("needs:   unknown ({})", printable(&e)),
-        });
-    }
-
+    let runtimes = manifest.compat.runtimes().map(|(name, versions)| Runtime {
+        name: name.to_owned(),
+        versions: versions.to_string(),
+        online: (name == rpak_site::RUNTIME_NAME)
+            .then(|| goes_online(&contents))
+            .flatten(),
+    });
+    let is_for_rune = rune_versions(&manifest.compat).is_ok();
+    let (needs, needs_unknown, silent_mods) = match is_for_rune.then(|| features(&package)) {
+        Some(Ok((all, silent))) => (Some(all.to_string()), None, silent),
+        Some(Err(e)) => (None, Some(printable(&e)), 0),
+        None => (None, None, 0),
+    };
     let lock = package.lock();
-    lines.push(format!("mods:    {}", package.mods().count()));
-    for (alias, module) in package.mods() {
+    let mods = package.mods().map(|(alias, module)| {
         let info = module.manifest();
         let name = &info.module.name;
-        // The lockfile's word: the files are checked against it, where they came from cannot be.
-        let source = match lock.and_then(|lock| lock.get(name)) {
-            Some(locked) => printable(&locked.source.to_string()),
-            None => "not locked".to_owned(),
-        };
-        let called = match alias {
-            Some(alias) if alias != name => format!("{alias}: {name}"),
-            Some(_) => name.clone(),
-            None => format!("{name} (needed by another mod)"),
-        };
-        let needs = match required_features(&info.runtime) {
-            Ok(Some(required)) => required.to_string(),
-            Ok(None) => "not declared".to_owned(),
-            Err(_) => "unknown".to_owned(),
-        };
-        lines.push(format!(
-            "  {called} {}  {}  {source}  rune: {}  needs: {needs}",
-            info.module.version,
-            size(module.entry().len() as u64),
-            rune(&info.compat)
-        ));
-    }
-
-    let scenes: Vec<_> = package.scenes().keys().map(String::as_str).collect();
-    if !scenes.is_empty() {
-        lines.push(format!("scenes:  {}", scenes.join(", ")));
-    }
+        InspectedMod {
+            alias: alias.map(ToString::to_string),
+            name: name.clone(),
+            version: info.module.version.clone(),
+            size: module.entry().len() as u64,
+            // The lockfile's word: the files are checked against it, where they came from cannot be.
+            source: lock
+                .and_then(|lock| lock.get(name))
+                .map(|locked| printable(&locked.source.to_string())),
+            rune: rune(&info.compat),
+            needs: match required_features(&info.runtime) {
+                Ok(Some(required)) => required.to_string(),
+                Ok(None) => "not declared".to_owned(),
+                Err(_) => "unknown".to_owned(),
+            },
+        }
+    });
     let assets = format!("{ASSETS_DIR}/");
-    let count = contents.keys().filter(|path| path.starts_with(&assets));
-    lines.push(format!(
-        "assets:  {} ({})",
-        count.count(),
-        size(total(&assets))
-    ));
-    if files {
-        lines.push("files:".to_owned());
-        for (path, data) in &contents {
+    Ok(Inspected {
+        name: printable(&project.name),
+        version: project.version.clone(),
+        title: project.title.as_deref().map(printable),
+        description: project.description.as_deref().map(printable),
+        runtimes: runtimes.collect(),
+        size: archive.len() as u64,
+        unpacked_size: total(""),
+        sha256: hash,
+        needs,
+        needs_unknown,
+        silent_mods,
+        mods: mods.collect(),
+        scenes: package.scenes().keys().cloned().collect(),
+        assets: contents
+            .keys()
+            .filter(|path| path.starts_with(&assets))
+            .count(),
+        assets_size: total(&assets),
+        files: files.then(|| {
+            let files = contents.iter().map(|(path, data)| InspectedFile {
+                path: printable(path),
+                size: data.len() as u64,
+            });
+            files.collect()
+        }),
+        rune: rune(&manifest.compat),
+        is_for_rune,
+    })
+}
+
+/// For people.
+impl fmt::Display for Inspected {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut lines = vec![format!("{} {}", self.name, self.version)];
+        if let Some(title) = &self.title {
+            lines.push(format!("title:   {title}"));
+        }
+        lines.extend(self.description.clone());
+        if self.runtimes.is_empty() {
+            lines.push(format!("rune:    {}", self.rune));
+        }
+        for runtime in &self.runtimes {
+            let name = format!("{}:", runtime.name);
+            lines.push(format!("{name:<8} {}", runtime.versions));
+            if runtime.name == rpak_site::RUNTIME_NAME {
+                let online = match runtime.online {
+                    Some(true) => "yes",
+                    Some(false) => "no",
+                    None => "unknown (its settings cannot be read)",
+                };
+                lines.push(format!("online:  {online}"));
+            }
+        }
+        lines.push(format!(
+            "size:    {}, {} unpacked",
+            size(self.size),
+            size(self.unpacked_size)
+        ));
+        lines.push(format!("sha256:  {}", self.sha256));
+        if self.is_for_rune {
+            let needs = match (&self.needs, self.silent_mods) {
+                (Some(all), 0) => all.clone(),
+                (Some(all), 1) => format!("{all} (1 mod does not say what it needs)"),
+                (Some(all), n) => format!("{all} ({n} mods do not say what they need)"),
+                (None, _) => {
+                    let why = self.needs_unknown.as_deref().unwrap_or_default();
+                    format!("unknown ({why})")
+                }
+            };
+            lines.push(format!("needs:   {needs}"));
+        }
+        lines.push(format!("mods:    {}", self.mods.len()));
+        for module in &self.mods {
+            let name = &module.name;
+            let called = match &module.alias {
+                Some(alias) if alias != name => format!("{alias}: {name}"),
+                Some(_) => name.clone(),
+                None => format!("{name} (needed by another mod)"),
+            };
             lines.push(format!(
-                "  {}  {}",
-                printable(path),
-                size(data.len() as u64)
+                "  {called} {}  {}  {}  rune: {}  needs: {}",
+                module.version,
+                size(module.size),
+                module.source.as_deref().unwrap_or("not locked"),
+                module.rune,
+                module.needs
             ));
         }
+        if !self.scenes.is_empty() {
+            lines.push(format!("scenes:  {}", self.scenes.join(", ")));
+        }
+        lines.push(format!(
+            "assets:  {} ({})",
+            self.assets,
+            size(self.assets_size)
+        ));
+        if let Some(files) = &self.files {
+            lines.push("files:".to_owned());
+            for file in files {
+                lines.push(format!("  {}  {}", file.path, size(file.size)));
+            }
+        }
+        f.write_str(&lines.join("\n"))
     }
-    Ok(lines.join("\n"))
 }
 
 /// Unpacks the rpak at `path`, checking it, unless it already is, and returns its directory.
@@ -320,9 +438,9 @@ pub fn unpack(path: &Path) -> Result<PathBuf, String> {
 
 /// The mods the rpak unpacked in `dir` bundles, each fitting its Rune requirement. Neither the
 /// mod store nor a registry is used, nor the `path` a mod had where the rpak was made.
-pub fn mods(dir: &Path, purpose: Purpose) -> Result<ProjectMods, String> {
-    let manifest = rune_manifest::read_manifest(dir).map_err(|e| e.to_string())?;
-    let requirement = rune_manifest::project_versions(&manifest).map_err(|e| e.to_string())?;
+pub fn mods(dir: &Path, purpose: Purpose) -> Result<ProjectMods, Failures> {
+    let manifest = rune_manifest::read_manifest(dir)?;
+    let requirement = rune_manifest::project_versions(&manifest)?;
     let mut mods = Vec::new();
     let mut left = Vec::new();
     for alias in manifest.mods.keys() {
@@ -343,8 +461,8 @@ pub fn mods(dir: &Path, purpose: Purpose) -> Result<ProjectMods, String> {
 }
 
 /// The mod in `dir` of an unpacked rpak, and the names of those it depends on.
-fn bundled(alias: Option<&str>, dir: PathBuf) -> Result<(ResolvedMod, Vec<String>), String> {
-    let package = rmod::Package::from_mod_dir(&dir).map_err(|e| e.to_string())?;
+fn bundled(alias: Option<&str>, dir: PathBuf) -> Result<(ResolvedMod, Vec<String>), Failure> {
+    let package = rmod::Package::from_mod_dir(&dir).map_err(scribe::Error::Package)?;
     let manifest = package.manifest();
     let module = ResolvedMod {
         alias: alias.map(str::to_owned),

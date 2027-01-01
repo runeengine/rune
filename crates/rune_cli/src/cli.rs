@@ -1,6 +1,7 @@
 mod styles;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
+use scribe::output::Output;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -42,6 +43,8 @@ pub enum Commands {
     Init(InitArgs),
     /// Run a Rune project
     Run(RunArgs),
+    /// Find what is wrong with a Rune project, without starting it
+    Check(CheckArgs),
     /// Pack a Rune project into an rpak: one file, with its mods and assets, for `rune run`
     Pack(PackArgs),
     /// Write and show the configs of a project's mods
@@ -52,6 +55,8 @@ pub enum Commands {
     Scribe(scribe::cli::ScribeArgs),
     /// Manage the Rune runtimes installed or linked side by side
     Toolchain(ToolchainArgs),
+    /// Print a script or spec by which a shell, or a tool for shells, completes the rune command
+    Completions(CompletionsArgs),
     /// Manage the rune command itself
     #[command(name = "self")]
     SelfCommand(SelfArgs),
@@ -60,6 +65,7 @@ pub enum Commands {
 #[derive(Args)]
 pub struct NewArgs {
     /// Directory to make for the project
+    #[arg(value_hint = ValueHint::DirPath)]
     pub path: PathBuf,
 
     /// Name of the project. Defaults to the directory's.
@@ -83,6 +89,7 @@ pub struct NewArgs {
 #[derive(Args)]
 pub struct InitArgs {
     /// Directory to start the project in. Defaults to the current directory.
+    #[arg(value_hint = ValueHint::DirPath)]
     pub path: Option<PathBuf>,
 
     /// Name of the project. Defaults to the directory's.
@@ -120,8 +127,27 @@ pub struct RunArgs {
 }
 
 #[derive(Args)]
+pub struct CheckArgs {
+    /// Path of the project directory. Defaults to the current directory.
+    #[arg(value_hint = ValueHint::DirPath)]
+    pub path: Option<PathBuf>,
+
+    /// Do not download missing mods (also RUNE_OFFLINE=1)
+    #[arg(long)]
+    pub offline: bool,
+
+    /// Do not build the project's own mods written in Rust: use their components as they are
+    #[arg(long)]
+    pub no_build: bool,
+
+    #[command(flatten)]
+    pub output: Output,
+}
+
+#[derive(Args)]
 pub struct PackArgs {
     /// Path of the project directory to pack. Defaults to the current directory.
+    #[arg(value_hint = ValueHint::DirPath)]
     pub path: Option<PathBuf>,
 
     /// File to write, replaced if it exists. Defaults to <NAME>-<VERSION>.rpak in the current
@@ -162,6 +188,8 @@ pub enum ConfigCommand {
         module: Option<String>,
         #[command(flatten)]
         project: ConfigProject,
+        #[command(flatten)]
+        output: Output,
     },
 }
 
@@ -169,7 +197,7 @@ pub enum ConfigCommand {
 #[derive(Args)]
 pub struct ConfigProject {
     /// Path of the project directory. Defaults to the current directory
-    #[arg(long)]
+    #[arg(long, value_hint = ValueHint::DirPath)]
     pub project: Option<PathBuf>,
     /// Do not download missing mods (also RUNE_OFFLINE=1)
     #[arg(long)]
@@ -191,9 +219,14 @@ pub enum RpakCommand {
         /// List every file in it, with the size of each
         #[arg(long)]
         files: bool,
+        #[command(flatten)]
+        output: Output,
     },
     /// List the rpaks that are unpacked, with the hash and size of each
-    List,
+    List {
+        #[command(flatten)]
+        output: Output,
+    },
     /// Remove unpacked rpaks; the .rpak files they came from are kept
     Remove {
         /// Which: NAME, NAME@VERSION, or the start of a hash, as `rune rpak list` shows
@@ -217,7 +250,10 @@ pub struct ToolchainArgs {
 #[derive(Subcommand)]
 pub enum ToolchainCommand {
     /// List installed and linked toolchains, and the one this project would use
-    List,
+    List {
+        #[command(flatten)]
+        output: Output,
+    },
     /// Download and install the newest runtime matching a version requirement, or install
     /// one from a local archive
     Install {
@@ -236,6 +272,7 @@ pub enum ToolchainCommand {
         /// Name of the toolchain, such as `dev`
         name: String,
         /// Directory holding the rune-rt executable, such as `target/debug`
+        #[arg(value_hint = ValueHint::DirPath)]
         dir: PathBuf,
     },
     /// Forget a linked toolchain; the build itself is kept
@@ -254,6 +291,33 @@ pub enum ToolchainCommand {
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+#[derive(Args)]
+pub struct CompletionsArgs {
+    /// What to print them for
+    pub format: CompletionFormat,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum CompletionFormat {
+    /// A script for Bash
+    Bash,
+    /// A script for Elvish
+    Elvish,
+    /// A script for fish
+    Fish,
+    /// A script for PowerShell
+    #[value(name = "powershell")]
+    PowerShell,
+    /// A script for Zsh
+    Zsh,
+    /// A spec for carapace, which completes commands in many shells
+    Carapace,
+    /// A spec for inshellisense, in the format of Fig
+    Inshellisense,
+    /// A spec for usage, which makes completions, documentation and man pages of it
+    Usage,
 }
 
 #[derive(Args)]

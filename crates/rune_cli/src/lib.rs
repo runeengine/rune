@@ -1,8 +1,11 @@
+mod check;
 mod cli;
+mod completions;
 mod config;
 mod config_file;
 mod config_show;
 mod editor;
+mod failures;
 mod html;
 mod html_saves;
 mod mods;
@@ -55,7 +58,8 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
     };
 
     if !global.quiet {
-        println!("Running: {}", project_dir.display());
+        // What the project prints is on stdout, for other programs to read.
+        eprintln!("Running: {}", project_dir.display());
     }
 
     let bundled = !project_dir.is_dir();
@@ -186,23 +190,23 @@ fn pack_command(global: &GlobalOptions, args: &PackArgs) -> ExitCode {
 }
 
 fn config_command(global: &GlobalOptions, command: &ConfigCommand) -> ExitCode {
-    let (ConfigCommand::New { project, .. } | ConfigCommand::Show { project, .. }) = command;
+    let (module, project) = match command {
+        ConfigCommand::New { module, project } => (module, project),
+        ConfigCommand::Show {
+            module,
+            project,
+            output,
+        } => return config_show::command(module.as_deref(), project, *output),
+    };
     let offline = project.offline || pick::offline_from_env();
     let project = project.project.as_deref().unwrap_or(Path::new("."));
-    let result = match command {
-        ConfigCommand::New { module, .. } => {
-            config_file::new(project, module, offline).map(|path| {
-                if !global.quiet {
-                    println!("created {}", path.display());
-                }
-            })
+    match config_file::new(project, module, offline) {
+        Ok(path) => {
+            if !global.quiet {
+                println!("created {}", path.display());
+            }
+            ExitCode::SUCCESS
         }
-        ConfigCommand::Show { module, .. } => {
-            config_show::show(project, module.as_deref(), offline)
-        }
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::FAILURE
@@ -292,8 +296,9 @@ pub fn main() -> ExitCode {
 
     match &cli.command {
         Commands::Run(args) => run_command(&cli.global, args, toolchain.as_ref()),
+        Commands::Check(args) => check::command(args, toolchain.as_ref()),
         _ if toolchain.is_some() => {
-            eprintln!("error: +TOOLCHAIN only applies to `rune run`");
+            eprintln!("error: +TOOLCHAIN only applies to `rune run` and `rune check`");
             ExitCode::FAILURE
         }
         Commands::New(args) => new_command(&cli.global, args),
@@ -308,6 +313,7 @@ pub fn main() -> ExitCode {
         Commands::Rpak(args) => rpak_cache::command(&args.command),
         Commands::Scribe(args) => scribe::cli::run(args),
         Commands::Toolchain(args) => toolchain::command(&args.command),
+        Commands::Completions(args) => completions::command(args.format),
         Commands::SelfCommand(args) => match args.command {
             SelfCommand::Uninstall {
                 yes,

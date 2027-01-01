@@ -1,8 +1,6 @@
 //! The keyword that says that a string in a config or a component is the path of an asset of the project (see
 //! `docs/spec/rmod.md`).
 
-use serde_json::Value;
-
 /// The keyword. Its value is one of the kinds below, what the asset has to be.
 pub const ASSET_KEYWORD: &str = "x-rmod-asset";
 
@@ -12,7 +10,8 @@ pub const ASSET_IMAGE: &str = "image";
 pub const ASSET_FILE: &str = "file";
 
 /// Checks the keyword with `value` in a schema.
-pub(crate) fn check(value: &Value) -> Result<(), String> {
+#[cfg(feature = "config")]
+pub(crate) fn check(value: &serde_json::Value) -> Result<(), String> {
     if matches!(value.as_str(), Some(ASSET_IMAGE | ASSET_FILE)) {
         return Ok(());
     }

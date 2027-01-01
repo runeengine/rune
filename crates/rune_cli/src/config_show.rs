@@ -1,17 +1,80 @@
 //! `rune config show`: what the mods of a project get as their configs, and where each value is from.
 
-use crate::config::{Composed, Purpose, alias, compose, joined};
+use crate::cli::ConfigProject;
+use crate::config::{Composed, Purpose, alias, compose};
 use crate::config_file::{key, quoted};
+use crate::failures::Failures;
 use crate::mods::Build;
 use rmod::{Configs, Writer};
 use scribe::ResolvedMod;
+use scribe::output::{Failure, Format, Output};
+use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
+use std::process::ExitCode;
 
-/// Prints the config of the mod `module`, by its alias or its own name, or of all that take one, for the project
-/// in `project_dir`. Then fails as `rune run` does if a config is not valid.
-pub fn show(project_dir: &Path, module: Option<&str>, offline: bool) -> Result<(), String> {
-    let manifest = rune_manifest::read_manifest(project_dir).map_err(|e| e.to_string())?;
+/// The configs of a project's mods, also when something is wrong with them: whoever looks for what that is
+/// needs both.
+#[derive(Serialize)]
+struct Shown {
+    /// Those that take a config.
+    mods: Vec<ShownMod>,
+    problems: Vec<Failure>,
+}
+
+#[derive(Serialize)]
+struct ShownMod {
+    /// What the project calls it, if it declares it.
+    alias: Option<String>,
+    name: String,
+    values: Vec<ShownValue>,
+}
+
+/// A value in a config. A list is one value.
+#[derive(Serialize)]
+struct ShownValue {
+    /// As in TOML: `a.b`.
+    item: String,
+    value: Value,
+    /// What wrote it: a file of the project, or a mod.
+    from: String,
+}
+
+/// Prints the config of the mod `module`, by its alias or its own name, or of all that take one. Fails as
+/// `rune run` does if a config is not valid.
+pub fn command(module: Option<&str>, project: &ConfigProject, output: Output) -> ExitCode {
+    let offline = project.offline || crate::pick::offline_from_env();
+    let project_dir = project.project.as_deref().unwrap_or(Path::new("."));
+    let shown = show(project_dir, module, offline);
+    let is_text = output.format == Format::Text;
+    match shown {
+        Ok(shown) if is_text => {
+            print(&shown);
+            Failures(shown.problems.clone()).report();
+            code(&shown)
+        }
+        Ok(shown) => output.print_data(&shown, code(&shown)),
+        Err(problems) if is_text => {
+            problems.report();
+            ExitCode::FAILURE
+        }
+        Err(Failures(problems)) => {
+            let mods = Vec::new();
+            output.print_data(&Shown { mods, problems }, ExitCode::FAILURE)
+        }
+    }
+}
+
+fn code(shown: &Shown) -> ExitCode {
+    if shown.problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn show(project_dir: &Path, module: Option<&str>, offline: bool) -> Result<Shown, Failures> {
+    let manifest = rune_manifest::read_manifest(project_dir)?;
     let mods = crate::mods::find(&manifest, project_dir, offline, Build::Never)?;
     let mods = crate::mods::with_ids(mods);
     // An alias comes first: it can be the own name of another mod.
@@ -20,45 +83,62 @@ pub fn show(project_dir: &Path, module: Option<&str>, offline: bool) -> Result<(
     let only = match module {
         Some(name) => {
             let found = by_alias(name).or_else(|| by_name(name));
-            let (_, found) = found.ok_or_else(|| format!("the project has no mod `{name}`"))?;
+            let (_, found) = found.ok_or_else(|| {
+                Failure::new("not-found", format!("the project has no mod `{name}`"))
+            })?;
             if found.config_schema.is_none() {
-                return Err(format!("the mod `{}` takes no config", found.name));
+                let message = format!("the mod `{}` takes no config", found.name);
+                return Err(Failure::new("no-config", message).into());
             }
             Some(&found.name)
         }
         None => None,
     };
 
-    let Composed { configs, .. } = compose(project_dir, &mods).map_err(|e| joined(&e))?;
-    let mut texts = Vec::new();
+    let Composed { configs, .. } = compose(project_dir, &mods).map_err(Failures)?;
+    let mut shown = Vec::new();
     for (_, module) in &mods {
         if only.is_none_or(|name| *name == module.name)
             && let Some(config) = configs.get(&module.name)
         {
-            texts.push(render(&module.name, config, &configs, &mods));
+            let mut values = Vec::new();
+            add_values(&mut values, config, &mut Vec::new(), &|path| {
+                from(&module.name, path, &configs, &mods)
+            });
+            shown.push(ShownMod {
+                alias: alias(&mods, &module.name).map(str::to_owned),
+                name: module.name.clone(),
+                values,
+            });
         }
     }
-    if texts.is_empty() {
-        eprintln!("no mod of the project takes a config");
-    }
-    print!("{}", texts.join("\n"));
-    // Whoever looks for what is wrong needs both.
-    crate::config::read(project_dir, &mods, Purpose::Run).map(|_| ())
+    let problems = crate::config::read(project_dir, &mods, Purpose::Run).err();
+    Ok(Shown {
+        mods: shown,
+        problems: problems.map_or_else(Vec::new, |failures| failures.0),
+    })
 }
 
-/// `config`, that of the mod `name`, as TOML, with where each value is from as comments.
-fn render(name: &str, config: &Value, configs: &Configs, mods: &[(String, ResolvedMod)]) -> String {
-    let mut lines = Vec::new();
-    add_lines(&mut lines, config, &mut Vec::new(), &|path| {
-        from(name, path, configs, mods)
-    });
-    let mut text = match alias(mods, name) {
+fn print(shown: &Shown) {
+    if shown.mods.is_empty() {
+        eprintln!("no mod of the project takes a config");
+    }
+    let texts: Vec<_> = shown.mods.iter().map(render).collect();
+    print!("{}", texts.join("\n"));
+}
+
+/// The config of `module` as TOML, with where each value is from as comments.
+fn render(module: &ShownMod) -> String {
+    let name = &module.name;
+    let mut text = match &module.alias {
         Some(alias) if alias != name => format!("# {name}, which the project calls {alias}\n"),
         _ => format!("# {name}\n"),
     };
-    if lines.is_empty() {
+    if module.values.is_empty() {
         text += "# Nobody writes anything, so all is as the mod has it\n";
     }
+    let lines = module.values.iter().map(|value| (line(value), &value.from));
+    let lines: Vec<_> = lines.collect();
     // Long values, such as lists, do not move the comments of all others.
     let width = lines.iter().map(|(toml, _)| toml.chars().count());
     let width = width.filter(|width| *width <= 40).max().unwrap_or(0);
@@ -69,9 +149,14 @@ fn render(name: &str, config: &Value, configs: &Configs, mods: &[(String, Resolv
     text
 }
 
-/// Adds a line for each value in `value`, which is at `path`, with where it is `from`. A list is one value.
-fn add_lines(
-    lines: &mut Vec<(String, String)>,
+/// `value` as a line of TOML.
+fn line(value: &ShownValue) -> String {
+    format!("{} = {}", value.item, inline(&value.value))
+}
+
+/// Adds each value in `value`, which is at `path`, with where it is `from`.
+fn add_values(
+    values: &mut Vec<ShownValue>,
     value: &Value,
     path: &mut Vec<String>,
     from: &impl Fn(&[String]) -> String,
@@ -80,16 +165,17 @@ fn add_lines(
         Value::Object(fields) if !fields.is_empty() || path.is_empty() => {
             for (name, value) in fields {
                 path.push(name.clone());
-                add_lines(lines, value, path, from);
+                add_values(values, value, path, from);
                 path.pop();
             }
         }
         _ => {
             let keys: Vec<_> = path.iter().map(|part| key(part)).collect();
-            lines.push((
-                format!("{} = {}", keys.join("."), inline(value)),
-                from(path),
-            ));
+            values.push(ShownValue {
+                item: keys.join("."),
+                value: value.clone(),
+                from: from(path),
+            });
         }
     }
 }
@@ -154,10 +240,10 @@ mod tests {
             "a b": { "c": "x\ny \u{1b}\u{7f}\u{9b}\"", "empty": {} },
             "list": [1, -2.0, 1e300, { "on": true, "of": {} }, []],
         });
-        let mut lines = Vec::new();
-        add_lines(&mut lines, &config, &mut Vec::new(), &|_| String::new());
-        assert_eq!(lines.len(), 3);
-        let text: Vec<_> = lines.into_iter().map(|(toml, _)| toml).collect();
+        let mut values = Vec::new();
+        add_values(&mut values, &config, &mut Vec::new(), &|_| String::new());
+        assert_eq!(values.len(), 3);
+        let text: Vec<_> = values.iter().map(line).collect();
         let text = text.join("\n");
         assert_eq!(text.lines().count(), 3);
         assert!(

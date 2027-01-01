@@ -11,6 +11,10 @@ rustup target add wasm32-wasip2
 > Until the Rune runtime is 1.0.0, backward compatibility is not supported for mods either: a new
 > version of the runtime may need your mod to be changed and built again.
 
+Coding agents such as Claude Code can be given the skill
+[`make-a-rune-mod`](https://github.com/runeengine/rune/tree/main/skills/make-a-rune-mod): copy its directory to where yours
+looks for skills.
+
 ## Starting one
 
 In the directory of a [project](starting-a-project.md):
@@ -47,7 +51,10 @@ rune run
 `mods/my_mod/my_mod.wasm`. After a change, just run the project again. `rune pack` builds mods
 too. The version in `Cargo.toml` has to be the one in `rmod.toml`, or be left out.
 
-With `--no-build`, both use the component that is there. To only build the mod:
+[`rune check`](running-a-project.md#checking-a-project) builds them as well, and says what is wrong with the project without
+starting it.
+
+With `--no-build`, they use the component that is there. To only build the mod:
 
 ```sh
 rune scribe build mods/my_mod

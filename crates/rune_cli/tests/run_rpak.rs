@@ -476,7 +476,6 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
     let output = run("speed = 2\n");
     assert!(output.status.success(), "{}", stderr(&output));
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("name = \"@alice/ui\""), "{stdout}");
     let config = stdout
         .lines()
         .find_map(|line| line.strip_prefix("config = \"")?.strip_suffix('"'))

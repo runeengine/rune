@@ -17,6 +17,8 @@ mod create;
 mod credentials;
 mod fetch;
 mod home;
+#[cfg(feature = "cli")]
+pub mod output;
 mod pick;
 #[cfg(feature = "cli")]
 mod publish;
