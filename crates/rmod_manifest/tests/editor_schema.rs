@@ -33,6 +33,9 @@ fn it_takes_what_is_read() {
         with("[config]\nschema = \"config.schema.json\"\n"),
         with("[components.a-b_1]\nschema = \"a.json\"\n[components.b]\nschema = \"b/b.json\"\n"),
         with("[components]\n"),
+        with(
+            "[components.a]\nschema = \"a.json\"\nsignals.a-b_1 = {}\nactions.b.description = \"B\"\n",
+        ),
         with("[dependencies]\na-b = \"@a/b@1.2\"\nb = \"@b/b@ >=1, <3\"\nc = \"1\"\nd = \"*\"\n"),
         with("[dependencies.b]\nversion = \"1\"\n"),
         with(
@@ -73,6 +76,9 @@ fn it_refuses_common_mistakes() {
         with("[components]\na = \"a.json\"\n"),
         with("[components.A]\nschema = \"a.json\"\n"),
         with("[components.a]\nschema = \"a.json\"\nname = \"a\"\n"),
+        with("[components.a]\nschema = \"a.json\"\nsignals = [\"b\"]\n"),
+        with("[components.a]\nschema = \"a.json\"\nsignals.B = {}\n"),
+        with("[components.a]\nschema = \"a.json\"\nactions.b = { name = \"b\" }\n"),
         with("[dependencies]\nb = \"@a/b\"\n"),
         with("[dependencies]\n\"@a/b\" = \"1\"\n"),
         with("[dependencies]\nb = {}\n"),

@@ -1,11 +1,12 @@
 # Connecting what a project places
 
-Status: draft design. Nothing of it is implemented, but [the way it travels](#what-was-tried) was tried.
+Status: draft design. Mods can declare signals and actions, the first of [the steps](#steps). Nothing can join them
+yet, but [a way for them to travel](#what-was-tried) was tried.
 
 It was written when mods had the interface of wasvy, which has no events. They now have
 [one of Rune's own](mod-api.md), with [events](mod-api.md#events), and the names of components of mods start with
 `rmod:component/`. Whether signals and actions should be events, [as was thought there](mod-api.md#connecting), is to be
-decided before this is implemented. What a project and a mod write does not depend on it.
+decided before the second step. What a project and a mod write does not depend on it.
 
 "When the button is pressed, open the door", with a button and a door of mods whose authors do not know each other,
 and without code. The project [places](placing.md) both, and says which button opens which door. That is
@@ -205,7 +206,7 @@ Not tried: in the browser, and with very many entities.
 
 Each is of use without the next.
 
-1. **In mods**: `signals` and `actions` of components in `rmod.toml`, checked by `scribe publish` and the registry,
+1. **In mods** (done): `signals` and `actions` of components in `rmod.toml`, checked by `scribe publish` and the registry,
    and shown on its pages.
 2. **In scenes**: `on` with `do` and `to`, checked by `rune run` and `rune pack`, in the schema for editors, and
    passed on by the runtime. An example, and the book.

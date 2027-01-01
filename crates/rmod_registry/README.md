@@ -171,7 +171,7 @@ cargo test -p runeengine_rmod_registry --features embedded
   is checked, and that it has what the mod passes on to others. Whether that fits their schemas is only checked by
   `scribe publish`. So are the schemas of its
   [components](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#schemas-of-components). The page of the mod
-  shows what the config and the components can have.
+  shows what the config and the components can have, and the signals and actions of these.
 - Versions are never replaced, even with other build metadata; they can only be yanked.
   Yanked versions stay in the index and can still be downloaded, so lockfiles keep working.
 - Names that differ only in `-` and `_` cannot both exist in a scope.

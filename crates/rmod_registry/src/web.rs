@@ -354,6 +354,10 @@ where
             @for (name, schema) in &components {
                 h3 { code { (name) } }
                 (values_table(schema))
+                @if let Some(component) = shown.manifest.components.get(*name) {
+                    (signals_table("Signals", component.signals.iter().map(|(name, info)| (name, &info.description))))
+                    (signals_table("Actions", component.actions.iter().map(|(name, info)| (name, &info.description))))
+                }
             }
         }
 
@@ -413,6 +417,26 @@ fn config_section(alias: &str, schema: &Value) -> Html {
             code { "rune config new " (alias) } " makes. " code { (alias) } " is what it calls the mod."
         }
         (values_table(schema))
+    }
+}
+
+/// The signals or actions of a component, by their names, with their descriptions. Nothing if there are none.
+fn signals_table<'a>(
+    title: &str,
+    signals: impl ExactSizeIterator<Item = (&'a String, &'a Option<String>)>,
+) -> Html {
+    html! {
+        @if signals.len() > 0 {
+            h4 { (title) }
+            table {
+                @for (name, description) in signals {
+                    tr {
+                        td { code { (name) } }
+                        td { @if let Some(description) = description { (description) } }
+                    }
+                }
+            }
+        }
     }
 }
 

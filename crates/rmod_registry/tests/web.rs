@@ -336,7 +336,8 @@ async fn a_mod_shows_its_config() {
 #[tokio::test]
 async fn a_mod_shows_its_components() {
     let (app, registry) = registry().await;
-    let manifest = "[components.enemy]\nschema = \"enemy.json\"\n\
+    let manifest = "[components.enemy]\nschema = \"enemy.json\"\nsignals.died = {}\n\
+                    actions.hit.description = \"Hurts <it>\"\n\
                     [components.solid]\nschema = \"solid.json\"\n";
     let enemy = r#"{ "properties": { "speed": { "type": "number", "default": 2 } } }"#;
     let schemas = Schemas {
@@ -354,9 +355,13 @@ async fn a_mod_shows_its_components() {
         "<h3><code>enemy</code></h3>",
         "number; <code>2</code> by default",
         "<h3><code>solid</code></h3><p class=\"muted\">None.</p>",
+        "<h4>Signals</h4><table><tr><td><code>died</code></td><td></td></tr></table>",
+        "<h4>Actions</h4><table><tr><td><code>hit</code></td><td>Hurts &lt;it&gt;</td></tr></table>",
     ] {
         assert!(html.contains(part), "{part}: {html}");
     }
+    // Not for the one that has none.
+    assert_eq!(html.matches("<h4>").count(), 2, "{html}");
     assert!(!html.contains("<h2>Config</h2>"), "{html}");
     let (_, html) = get(&app, "/mods/@alice/ui").await;
     assert!(!html.contains("<h2>Components</h2>"), "{html}");

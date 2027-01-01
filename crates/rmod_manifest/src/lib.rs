@@ -73,6 +73,9 @@ pub const MANIFEST_FILE_NAME: &str = "rmod.toml";
 /// Most components a mod can name.
 const MAX_COMPONENTS: usize = 64;
 
+/// Most signals, and most actions, a component can have.
+const MAX_SIGNALS: usize = 64;
+
 /// Contents of an `rmod.toml` file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,6 +121,28 @@ pub struct ConfigInfo {
 pub struct ComponentInfo {
     /// JSON Schema of its values, relative to the directory containing `rmod.toml`.
     pub schema: PathBuf,
+    /// What an entity with it says has happened, by the names of the signals. A project joins them to actions.
+    #[serde(default)]
+    pub signals: BTreeMap<String, SignalInfo>,
+    /// What an entity with it can be told to do, by the names of the actions.
+    #[serde(default)]
+    pub actions: BTreeMap<String, ActionInfo>,
+}
+
+/// A signal of a [component](ComponentInfo).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignalInfo {
+    /// When it is given, for people.
+    pub description: Option<String>,
+}
+
+/// An action of a [component](ComponentInfo).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionInfo {
+    /// What it does, for people.
+    pub description: Option<String>,
 }
 
 /// What a schema that a manifest names is of.
@@ -189,12 +214,10 @@ impl Manifest {
                  after a scope if it has one (`@scope/name`)"
             )));
         }
-        for name in self.components.keys() {
-            if !is_valid_bare_name(name) {
-                return Err(Error::Invalid(format!(
-                    "component name `{name}` must only contain lowercase letters, digits, `_` and `-`"
-                )));
-            }
+        for (name, component) in &self.components {
+            check_bare_name("component", name, "")?;
+            check_signals("signal", component.signals.keys(), name)?;
+            check_signals("action", component.actions.keys(), name)?;
         }
         if self.components.len() > MAX_COMPONENTS {
             return Err(Error::Invalid(format!(
@@ -219,6 +242,34 @@ impl Manifest {
         }
         Ok(())
     }
+}
+
+/// Checks `name`, that of a `what`. `whose` comes after it in the error.
+fn check_bare_name(what: &str, name: &str, whose: &str) -> Result<(), Error> {
+    if is_valid_bare_name(name) {
+        return Ok(());
+    }
+    Err(Error::Invalid(format!(
+        "{what} name `{name}`{whose} must only contain lowercase letters, digits, `_` and `-`"
+    )))
+}
+
+/// Checks `names`, those of the signals or actions, which `what` says, of `component`.
+fn check_signals<'a>(
+    what: &str,
+    names: impl ExactSizeIterator<Item = &'a String>,
+    component: &str,
+) -> Result<(), Error> {
+    if names.len() > MAX_SIGNALS {
+        return Err(Error::Invalid(format!(
+            "component `{component}` can have at most {MAX_SIGNALS} {what}s"
+        )));
+    }
+    let whose = format!(" of component `{component}`");
+    for name in names {
+        check_bare_name(what, name, &whose)?;
+    }
+    Ok(())
 }
 
 /// Checks `path`, which the manifest names as the mod's `what`: a file of the mod besides
@@ -583,5 +634,46 @@ mod tests {
             .parse::<Manifest>()
             .unwrap_err();
         assert!(matches!(err, Error::Parse(_)), "{err}");
+    }
+
+    #[test]
+    fn components_have_signals_and_actions() {
+        let parse = |more: &str| {
+            let component = "[components.door]\nschema = \"door.json\"";
+            format!("{MINIMAL}\n{component}\n{more}").parse::<Manifest>()
+        };
+        let manifest = parse(
+            "signals.opened = {}\nactions.open.description = \"Opens it\"\n\
+             [components.door.actions.a-b_1]\n",
+        );
+        let door = &manifest.unwrap().components["door"];
+        assert_eq!(door.signals["opened"], SignalInfo::default());
+        let names: Vec<_> = door.actions.keys().collect();
+        assert_eq!(names, ["a-b_1", "open"]);
+        let description = door.actions["open"].description.as_deref();
+        assert_eq!(description, Some("Opens it"));
+        assert!(parse("").unwrap().components["door"].signals.is_empty());
+
+        let many = |n| -> String { (0..n).map(|i| format!("actions.a{i} = {{}}\n")).collect() };
+        parse(&many(64)).unwrap();
+        for (more, expected) in [
+            (
+                many(65).as_str(),
+                "component `door` can have at most 64 actions",
+            ),
+            (
+                "signals.Opened = {}",
+                "signal name `Opened` of component `door`",
+            ),
+            (
+                "actions.\"a.b\" = {}",
+                "action name `a.b` of component `door`",
+            ),
+            ("signals = [\"opened\"]", "expected a map"),
+            ("actions.open = { values = 1 }", "unknown field `values`"),
+        ] {
+            let error = parse(more).unwrap_err().to_string();
+            assert!(error.contains(expected), "{more}: {error}");
+        }
     }
 }
