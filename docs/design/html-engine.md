@@ -47,14 +47,55 @@ this.
 ### Updates
 
 Pages of strangers run in this engine, so its security updates have to reach users within days. CEF
-had a new stable build about every week in late 2026. This is the largest cost of this design:
+had a new stable build about every week in late 2026. So most updates are made and signed without
+waiting for a person.
 
-- **A job** watches for stable builds, makes the archives, tries the games [below](#what-was-tried)
-  with them, and proposes the new index. A person signs it, as for runtimes.
-- **The index names the oldest version still allowed**. Older ones are not started, except with
-  `--offline`, which warns.
-- **If nobody can keep this up**, the user's browser is the better host, as it updates itself. That
-  has to be decided before the first release.
+**Only the engine changes.** CEF is built to be replaced by a newer one: a program says which
+version of its API it was built for, and CEF 158 still takes those from 133 on. Neither `rune`,
+`rune-html` nor the launcher has to be built or released again.
+
+A scheduled workflow does the rest, every few hours:
+
+1. It reads CEF's [list of builds](https://cef-builds.spotifycdn.com/index.json), and stops if there
+   is no newer stable one.
+2. It downloads the build for each system, checks it against the hash in the list, and makes [the
+   archive](#the-engine).
+3. On each system it runs games of real engines in it: they have to start, draw, keep saves and take
+   input, and the sandbox has to be on.
+4. It signs the archives and the index, and publishes them.
+
+`rune` and the launcher look for a newer index when a game is started, at most every few hours, and
+use the new engine from the next start on. Having agreed to the engine once, the user is not asked
+again for its updates.
+
+| The new build is | |
+|---|---|
+| Of the same series, such as 156.0.34 to 156.0.35 | Signed and published without approval, if the tests pass |
+| The first of another series, such as 156 to 158 | Tested in the same way, and then waits for a maintainer's approval |
+| One that fails the tests | Not published. An issue is opened |
+
+A new series comes about once a month, and the one before soon gets no more updates. So an approval
+that waits is announced in an issue too.
+
+**A key for the engine alone.** Runtimes are only signed after [a maintainer
+approves](releasing.md), and that stays so. The engine gets a key of its own, in an environment of
+its own that only takes the workflow on `main`:
+
+- `rune` and the launcher take this key for engines and nothing else. Whoever gets hold of it cannot
+  sign a runtime.
+- The job that holds it runs nothing that was downloaded: the tests are in other jobs, without the
+  key.
+- As for runtimes there is a second key, kept offline, so that the first can be replaced.
+
+**What it costs**: whoever takes over the repository's CI, or CEF's own server, can give users an
+engine of theirs, and no person looks at it first. CEF's list has only SHA-1 hashes and no
+signatures, so they show a broken download and not a false one. Against that stands an old engine
+with holes that everyone can read about, for as long as nobody approves. That happens more easily.
+
+**When updates stop**: the index has the date of the last time the workflow ran, and the oldest
+version that is still allowed. If that date is more than 14 days ago, or the engine is older than
+what is allowed, the game is not started in it. `rune run` and the launcher then offer the user's
+browser, which updates itself. `--offline` only warns, as the network is then left out on purpose.
 
 ### Codecs
 
@@ -200,7 +241,7 @@ answer.
 1. `rpak_host`, moved out of `rune_cli`. Nothing changes for users.
 2. `rune-html`, and `rune run` with an engine that is linked by hand, as toolchains can be.
 3. The sandbox, on all three systems. Nothing is given to others before.
-4. The engine's archives, its index and the job that updates them.
+4. The engine's archives, its index and key, and [the workflow](#updates) that updates them.
 5. The game as a screen of the launcher, once there is a portal to come back to.
 
 ### What was tried
@@ -216,6 +257,7 @@ In January 2027, on Linux with X11, without a graphics card, and without the san
 | Keys, clicks, fullscreen | Reach the page |
 | Capturing the mouse | Fails by itself. Works with a script as [above](#capturing-the-mouse), on a small page of ours |
 | Sounds in AAC | Not played |
+| The same program with CEF 158 in place of 154, not built again | Starts. Clicks, keys, fullscreen and capturing the mouse work, on the same page |
 
 | Otherwise | |
 |---|---|
@@ -236,13 +278,11 @@ In January 2027, on Linux with X11, without a graphics card, and without the san
 
 ## Open questions
 
-- **Who keeps the engine up to date**, and how fast that can be promised.
 - **How Rune games are shown in the launcher**: [Toolchains](toolchains.md#its-screens-are-an-rpak)
   has the launcher start a runtime as another process, since each game chooses its version. Such a
   game is not inside the launcher's window as one of `html` is.
-- **Whether the launcher's engine has to match**: it is built against one version of CEF's API. CEF
-  keeps some older versions of it working, and how long that lasts decides how often the launcher
-  needs a release.
+- **Which series of CEF to follow**: several get stable builds at a time, and the newest is not
+  always the one that was updated last.
 
 ## Sources
 
