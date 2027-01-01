@@ -8,11 +8,13 @@ use crate::mods::ProjectMods;
 use crate::size;
 use rmod::Compat;
 use rpak::{ARCHIVE_EXTENSION, ASSETS_DIR, DEPENDENCIES_DIR, Excluded, Limits, MODS_DIR, Package};
+use rpak_site::Settings;
 use rune_manifest::{MANIFEST_FILE_NAME, PROJECT_FILES, RUNTIME_NAME, rune_versions};
 use rune_toolchain::ModList;
 use scribe::{ModOrigin, ResolvedMod};
 use semver::Version;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Whether `path` is named as an rpak.
@@ -46,8 +48,14 @@ pub fn pack(
     let project_dir = std::path::absolute(project_dir)
         .map_err(|e| format!("invalid path {}: {e}", project_dir.display()))?;
     let offline = offline || crate::pick::offline_from_env();
-    let mods = crate::mods::resolve(&project_dir, offline, build, Purpose::Pack)?.list;
-    let mods = packages(&project_dir, mods)?;
+    let for_html = crate::html::is_for(&project_dir);
+    let mods = if for_html {
+        crate::html::check_to_pack(&project_dir)?;
+        Vec::new()
+    } else {
+        let mods = crate::mods::resolve(&project_dir, offline, build, Purpose::Pack)?.list;
+        packages(&project_dir, mods)?
+    };
     let (package, excluded) =
         Package::from_project_dir(&project_dir, PROJECT_FILES, mods).map_err(|e| e.to_string())?;
     let archive = package.to_archive();
@@ -56,9 +64,10 @@ pub fn pack(
 
     let manifest = package.manifest();
     let project = &manifest.project;
-    if rune_manifest::project_versions(manifest)
-        .map_err(|e| e.to_string())?
-        .is_none()
+    if !for_html
+        && rune_manifest::project_versions(manifest)
+            .map_err(|e| e.to_string())?
+            .is_none()
     {
         eprintln!(
             "warning: {MANIFEST_FILE_NAME} does not say which Rune versions the project works \
@@ -66,7 +75,9 @@ pub fn pack(
         );
     }
     let runtimes = manifest.compat.runtimes().map(|(name, _)| name);
-    let others: Vec<&str> = runtimes.filter(|name| *name != RUNTIME_NAME).collect();
+    let others: Vec<&str> = runtimes
+        .filter(|name| ![RUNTIME_NAME, rpak_site::RUNTIME_NAME].contains(name))
+        .collect();
     if !others.is_empty() {
         eprintln!(
             "warning: [compat] in {MANIFEST_FILE_NAME} has runtimes that `rune` knows nothing of, \
@@ -139,6 +150,19 @@ pub fn printable(text: &str) -> String {
     text.trim().replace(char::is_control, "?")
 }
 
+/// Whether a web export says that it connects to other sites, by the `files` of its rpak.
+fn goes_online(files: &BTreeMap<String, &[u8]>) -> &'static str {
+    let settings = files
+        .get(rpak::MANIFEST_NAME)
+        .and_then(|toml| std::str::from_utf8(toml).ok())
+        .and_then(|toml| Settings::from_manifest(toml).ok());
+    match settings {
+        Some(settings) if settings.network => "yes",
+        Some(_) => "no",
+        None => "unknown (its settings cannot be read)",
+    }
+}
+
 /// Describes the rpak at `path`, and every file in it if `files`. It is checked as `rune run`
 /// does, but neither unpacked nor run.
 pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
@@ -164,7 +188,15 @@ pub fn inspect(path: &Path, files: bool) -> Result<String, String> {
     if let Some(description) = &project.description {
         lines.push(printable(description));
     }
-    lines.push(format!("rune:    {}", rune(&manifest.compat)));
+    if manifest.compat.is_empty() {
+        lines.push(format!("rune:    {}", rune(&manifest.compat)));
+    }
+    for (runtime, versions) in manifest.compat.runtimes() {
+        lines.push(format!("{:<8} {versions}", format!("{runtime}:")));
+        if runtime == rpak_site::RUNTIME_NAME {
+            lines.push(format!("online:  {}", goes_online(&contents)));
+        }
+    }
     lines.push(format!(
         "size:    {}, {} unpacked",
         size(archive.len() as u64),

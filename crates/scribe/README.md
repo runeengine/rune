@@ -17,6 +17,7 @@ into each project (like Cargo's registry cache rather than `node_modules`):
 ├── mods/<name>/<version>/<id>/   # rmod.toml, the files it names and .rune-store.toml;
 │                                 # never modified in place
 ├── toolchains/                   # Rune runtimes, managed by `rune toolchain`
+├── html/                         # which saves rpaks of web exports have, by `rune run`
 └── credentials.toml              # API tokens saved by `scribe login`, by URL
 ```
 

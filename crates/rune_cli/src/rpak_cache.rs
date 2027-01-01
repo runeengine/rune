@@ -113,7 +113,7 @@ fn unpacked(root: &Path) -> Result<Vec<Unpacked>, String> {
 }
 
 /// The hash `dir` is named after; `None` for a temporary name.
-fn hash(dir: &Path) -> Option<String> {
+pub fn hash(dir: &Path) -> Option<String> {
     let name = dir.file_name()?.to_str()?;
     (!name.starts_with('.')).then(|| name.to_owned())
 }
