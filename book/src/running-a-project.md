@@ -13,6 +13,23 @@ starts it. With `--offline`, nothing is downloaded, and with `--no-build`, nothi
 Building a mod runs code that comes with it, such as a `build.rs`, on your machine and not inside
 the runtime, as `cargo build` does. For a project you do not trust, use `--no-build`.
 
+## Checking a project
+
+`rune check` does all that `rune run` does before the project starts, and then says everything it found wrong with the
+mods, configs and scenes:
+
+```sh
+rune check path/to/project
+```
+
+It exits with 1 if there is something, so it can be used in CI too. Mods are downloaded and built as by `rune run`, but no
+runtime is: what the mods require of one is only checked if one that the project works with is installed.
+
+Programs and coding agents can have the result as data, with `--format json` or `--format toon`.
+[TOON](https://github.com/toon-format/toon) says the same as JSON in fewer tokens. `rune toolchain list`,
+`rune rpak list`, `rune rpak inspect`, `rune config show`, `rune scribe search` and `rune scribe store list` take it as well.
+What they print may still change until the runtime is 1.0.0.
+
 ## `rune.toml`
 
 Every project has a `rune.toml` at its root:

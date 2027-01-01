@@ -1,8 +1,10 @@
 //! The configs a project gives its mods, `config/<alias>.toml`, read and checked by the schemas of the
 //! mods (see `docs/spec/rpak.md`).
 
+use crate::failures::Failures;
 use rmod::{About, ConfigError, ConfigSchema, Configs, Manifest, PassError, Writer};
 use scribe::ResolvedMod;
+use scribe::output::Failure;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,15 +37,13 @@ pub fn read(
     project_dir: &Path,
     mods: &[(String, ResolvedMod)],
     purpose: Purpose,
-) -> Result<BTreeMap<String, Config>, String> {
-    read_all(project_dir, mods, purpose).map_err(|errors| joined(&errors))
+) -> Result<BTreeMap<String, Config>, Failures> {
+    read_all(project_dir, mods, purpose).map_err(Failures)
 }
 
-/// `errors` in one text. They quote files that may come from an rpak, which are not to be read as commands by a
-/// terminal.
-pub fn joined(errors: &[String]) -> String {
-    let is_control = |c: char| c.is_control() && c != '\n';
-    errors.join("\n").replace(is_control, "?")
+/// What is wrong, but not in a file of the project.
+fn invalid(message: impl std::fmt::Display) -> Failure {
+    Failure::new("invalid-config", message)
 }
 
 /// The configs of a project, put together but not checked by the schemas.
@@ -59,24 +59,25 @@ pub struct Composed {
 pub fn compose(
     project_dir: &Path,
     mods: &[(String, ResolvedMod)],
-) -> Result<Composed, Vec<String>> {
+) -> Result<Composed, Vec<Failure>> {
     let takes_config = mods
         .iter()
         .filter_map(|(_, module)| Some((module.alias.as_deref()?, module.config_schema.is_some())))
         .collect();
-    let files = rpak::read_configs(project_dir, &takes_config).map_err(|e| vec![e.to_string()])?;
+    let files = rpak::read_configs(project_dir, &takes_config).map_err(|e| vec![invalid(e)])?;
     let mut errors = Vec::new();
     let mut manifests = Vec::new();
     for (_, module) in mods {
-        let manifest =
-            rmod::Manifest::from_mod_dir(&module.dir).map_err(|e| vec![e.to_string()])?;
+        let manifest = rmod::Manifest::from_mod_dir(&module.dir)
+            .map_err(|e| vec![Failure::new("invalid-mod", e)])?;
         let alias = module.alias.as_deref();
         let file = alias.and_then(|alias| Some((alias, files.get(alias)?)));
         let file = file.and_then(|(alias, text)| match rpak::config_to_json(text) {
             Ok(Value::Object(config)) => Some(config),
             Ok(_) => unreachable!("a TOML file is a table"),
             Err(e) => {
-                errors.push(format!("{}: {e}", rpak::config_path(alias)));
+                let file = rpak::config_path(alias);
+                errors.push(invalid(format!("{file}: {e}")).file(file));
                 None
             }
         });
@@ -108,7 +109,7 @@ fn read_all(
     project_dir: &Path,
     mods: &[(String, ResolvedMod)],
     purpose: Purpose,
-) -> Result<BTreeMap<String, Config>, Vec<String>> {
+) -> Result<BTreeMap<String, Config>, Vec<Failure>> {
     let Composed {
         configs,
         manifests,
@@ -162,13 +163,14 @@ fn check_one(
     check_asset: impl Fn(&str, &str) -> Result<(), String> + Send + Sync + 'static,
     has_values: bool,
     messages: &Messages<'_>,
-) -> Result<(), Vec<String>> {
-    let text =
-        std::fs::read_to_string(path).map_err(|e| vec![format!("{}: {e}", path.display())])?;
-    let invalid = |e| vec![format!("invalid config schema {}: {e}", path.display())];
-    let schema =
-        ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, check_asset).map_err(invalid)?;
-    schema.check_bound(manifest).map_err(invalid)?;
+) -> Result<(), Vec<Failure>> {
+    let invalid_mod = |message: String| vec![Failure::new("invalid-mod", message)];
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| invalid_mod(format!("{}: {e}", path.display())))?;
+    let invalid_schema = |e| invalid_mod(format!("invalid config schema {}: {e}", path.display()));
+    let schema = ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, check_asset)
+        .map_err(invalid_schema)?;
+    schema.check_bound(manifest).map_err(invalid_schema)?;
 
     let name = &manifest.module.name;
     let project_only = schema.project_only();
@@ -176,14 +178,14 @@ fn check_one(
         .configs
         .check_project_only(name, &project_only)
         .iter()
-        .map(ToString::to_string)
+        .map(invalid)
         .collect();
     let mut found = schema.validate(value).err().unwrap_or_default();
     if has_values {
         // Assets are what is refused only when all are.
         let refuse = |_: &str, _: &str| Err(NO_ASSETS.to_owned());
-        let schema =
-            ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, refuse).map_err(invalid)?;
+        let schema = ConfigSchema::parse(&text, rune_manifest::CONFIG_KEYWORDS, refuse)
+            .map_err(invalid_schema)?;
         for mut error in schema.validate(value).err().unwrap_or_default() {
             let origin = messages.configs.origin(name, &error.path);
             if matches!(origin.writer, Some(Writer::Mod(_))) && !found.contains(&error) {
@@ -210,7 +212,7 @@ fn check_one(
     }
 }
 
-fn describe_pass_error(error: &PassError, mods: &[(String, ResolvedMod)]) -> String {
+fn describe_pass_error(error: &PassError, mods: &[(String, ResolvedMod)]) -> Failure {
     if let PassError::TwoWriters {
         name,
         item,
@@ -219,9 +221,9 @@ fn describe_pass_error(error: &PassError, mods: &[(String, ResolvedMod)]) -> Str
         && let Some(alias) = alias(mods, name)
     {
         let file = rpak::config_path(alias);
-        return format!("{file}: `{item}` is already written by `{by}`");
+        return invalid(format!("{file}: `{item}` is already written by `{by}`")).file(file);
     }
-    error.to_string()
+    invalid(error)
 }
 
 /// What the project calls the mod `name`, if it declares it.
@@ -240,7 +242,7 @@ struct Messages<'a> {
 
 impl Messages<'_> {
     /// What to say of `error`, in the config of the mod `name`: a message for each item that it is about.
-    fn describe(&self, name: &str, error: &ConfigError) -> Vec<String> {
+    fn describe(&self, name: &str, error: &ConfigError) -> Vec<Failure> {
         let with = |field: &String| {
             let mut path = error.path.clone();
             path.push(field.clone());
@@ -257,7 +259,7 @@ impl Messages<'_> {
             .collect()
     }
 
-    fn describe_at(&self, name: &str, error: &ConfigError, path: &[String]) -> String {
+    fn describe_at(&self, name: &str, error: &ConfigError, path: &[String]) -> Failure {
         let origin = self.configs.origin(name, path);
         let item = self.configs.show(&origin.name, &origin.path);
         let alias = alias(self.mods, &origin.name);
@@ -277,7 +279,8 @@ impl Messages<'_> {
                 rune_manifest::MANIFEST_FILE_NAME
             )
         };
-        match (&origin.writer, alias.map(rpak::config_path)) {
+        let file = alias.map(rpak::config_path);
+        let message = match (&origin.writer, file.clone()) {
             (Some(Writer::Mod(by)), _) => {
                 format!(
                     "`{by}` sets `{item}` of `{}`: {message}{passed}",
@@ -303,6 +306,12 @@ impl Messages<'_> {
                 "`{name}`, which another mod depends on, needs a config: {error}; {}",
                 add()
             ),
+        };
+        let failure = invalid(message);
+        match file {
+            // That is where to write it, but for what a mod wrote.
+            Some(file) if !matches!(origin.writer, Some(Writer::Mod(_))) => failure.file(file),
+            _ => failure,
         }
     }
 }

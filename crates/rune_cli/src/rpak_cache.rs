@@ -6,6 +6,8 @@ use crate::cli::RpakCommand;
 use crate::rpak::{inspect, printable};
 use crate::size;
 use rune_manifest::MANIFEST_FILE_NAME;
+use scribe::output::Failure;
+use serde::Serialize;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,10 +27,14 @@ pub fn command(command: &RpakCommand) -> ExitCode {
             .map_err(|e| e.to_string())
     };
     let done = match command {
-        RpakCommand::Inspect { file, files } => {
-            inspect(file, *files).map(|text| println!("{text}"))
+        RpakCommand::Inspect {
+            file,
+            files,
+            output,
+        } => {
+            return output.print(inspect(file, *files), |rpak| println!("{rpak}"));
         }
-        RpakCommand::List => root().and_then(|root| list(&root)),
+        RpakCommand::List { output } => return output.print(list(), print_list),
         RpakCommand::Remove { rpaks } => root().and_then(|root| remove(&root, rpaks)),
         RpakCommand::Clean { dry_run } => root().and_then(|root| clean(&root, *dry_run)),
     };
@@ -147,18 +153,58 @@ fn dir_size(dir: &Path) -> io::Result<u64> {
     Ok(size)
 }
 
-fn list(root: &Path) -> Result<(), String> {
-    let rpaks = unpacked(root)?;
-    if rpaks.is_empty() {
+/// The unpacked rpaks, as they are shown.
+#[derive(Serialize)]
+struct List {
+    dir: PathBuf,
+    /// Of all.
+    size: u64,
+    rpaks: Vec<Listed>,
+}
+
+#[derive(Serialize)]
+struct Listed {
+    /// Name and version of the project; `None` when its `rune.toml` cannot be read.
+    name: Option<String>,
+    version: Option<String>,
+    hash: String,
+    size: u64,
+    #[serde(skip)]
+    description: String,
+}
+
+fn list() -> Result<List, Failure> {
+    let dir = scribe::RuneHome::from_env()?.rpaks_dir();
+    let rpaks = unpacked(&dir).map_err(|e| Failure::new("io", e))?;
+    Ok(List {
+        dir,
+        size: rpaks.iter().map(|rpak| rpak.size).sum(),
+        rpaks: rpaks
+            .into_iter()
+            .map(|rpak| {
+                let description = rpak.describe();
+                let (name, version) = rpak.project.unzip();
+                Listed {
+                    name: name.as_deref().map(printable),
+                    version,
+                    hash: rpak.hash,
+                    size: rpak.size,
+                    description,
+                }
+            })
+            .collect(),
+    })
+}
+
+fn print_list(list: &List) {
+    if list.rpaks.is_empty() {
         println!("no rpaks unpacked");
-        return Ok(());
+        return;
     }
-    for rpak in &rpaks {
-        println!("{}  {}", rpak.describe(), size(rpak.size));
+    for rpak in &list.rpaks {
+        println!("{}  {}", rpak.description, size(rpak.size));
     }
-    let total = rpaks.iter().map(|rpak| rpak.size).sum();
-    println!("total: {} in {}", size(total), root.display());
-    Ok(())
+    println!("total: {} in {}", size(list.size), list.dir.display());
 }
 
 fn remove(root: &Path, wanted: &[String]) -> Result<(), String> {
