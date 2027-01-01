@@ -277,8 +277,8 @@ is in it. A registry should say so where games are published.
 Later, since [the launcher](../../crates/rpak_launcher) and [the registry](../../crates/rpak_registry) do not run
 or serve anything yet. They keep to the same contract.
 
-**The launcher** can show the page in a web view of its own window. That takes a separate data directory
-for each game, and the engine is that of the system, which differs between systems.
+**The launcher** is to show the page in a window of its own, with a separate store for the saves of each
+game: see [Web exports in the launcher](launcher-web-exports.md).
 
 **A site** needs an origin for each game too:
 
@@ -325,7 +325,7 @@ differ. It has no dependencies that a Worker cannot have.
 2. Done: `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
 3. Done: [a page in the book](../../book/src/games-of-other-engines.md) for authors: export to `assets`,
    write `rune.toml`, pack.
-4. The launcher and the registry, with their own designs.
+4. [The launcher](launcher-web-exports.md), which is designed, and the registry, which is not.
 
 Nothing should be published with `html = "1"` before [the rest is tried](#to-be-tried): until then the
 contract can still change.
@@ -352,7 +352,7 @@ GDevelop's was exported with its own library, through `gdcore-tools`, and not wi
 
 | | If not |
 |---|---|
-| `<id>.localhost` in Firefox and Safari, also as a secure context | `127.0.0.1` with only the port to tell games apart |
+| `<id>.localhost` in Firefox and Safari, also as a secure context. macOS before 26 [may not find such names](https://bugs.webkit.org/show_bug.cgi?id=160504) | `127.0.0.1` with only the port to tell games apart |
 | Brotli over HTTP in Firefox and Safari, which may only take it over HTTPS | Unpack it before sending |
 | Exports of Unity, with gzip, Brotli and the fallback, and whether `PlayerPrefs` are kept | |
 | `rune run` on Windows and macOS | |
@@ -362,8 +362,8 @@ Known already: projects in C# cannot be exported for the web with Godot 4.
 
 ## Open questions
 
-- **Removing a game's saves**: they are in the user's browser, where `rune` cannot reach them.
-- **Knowing when a game is closed**: `rune run` stays until Ctrl+C. A web view would solve it.
+- **Removing a game's saves**, and **knowing when a game is closed**: `rune run` cannot, as the browser is the
+  user's. [The launcher](launcher-web-exports.md) is to do both.
 - **`network` by site**: a list of sites in place of `true` tells people more, but authors have to know
   what the engine and its extensions connect to.
 
