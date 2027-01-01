@@ -10,6 +10,11 @@ entry = "{{file}}.wasm"
 # Rune versions the mod works with.
 rune = "0.0.2"
 
+[runtime.rune]
+# What the mod cannot do without, such as "render2d" for sprites and text, "input" or "audio".
+# `rune run` starts nothing where it is missing.
+requires = []
+
 [dependencies]
 # Other mods this one depends on, from a registry:
 # physics = "@alice/physics@1.2"
