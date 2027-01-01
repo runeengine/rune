@@ -612,8 +612,9 @@ The workflows rely on settings made by hand, once:
   [`CONTRIBUTING.md`](../../CONTRIBUTING.md#branches) allows: creating blocked, with an empty
   bypass list. Matching names by regular expression takes GitHub Enterprise, so the allowed
   ones are listed as exclusions: `<type>/*` for each type, `revert/*`, `revert-*/**/*`,
-  `dependabot/**/*`, `main`, `release/*`, and `dist-index`. A new type, or a tool that makes branches, has to be added there. The rest of a name is
-  checked by the `pre-push` hook alone.
+  `dependabot/**/*`, `main`, `release/*`, and `dist-index`. A new type, or a tool
+  that makes branches, has to be added there. The rest of a name is checked by the `pre-push` hook
+  alone.
 - **Pull requests** created by collaborators only (Settings, General, Features): people with
   write access. To be opened to everyone once outside contributions are wanted.
 - **Merging** by squash only: a pull request becomes one commit on its branch, which a fix can
