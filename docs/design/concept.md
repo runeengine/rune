@@ -1,0 +1,88 @@
+# The concept: buildless game development
+
+Status: a direction, not a specification. It says what making a game with Rune should be like, what that is called and
+why. What a project can do without code today is in [how far it is](#how-far-it-is).
+
+**Buildless game development: compose mods, not builds.**
+
+## In short
+
+1. Whoever makes a **mod** writes code and builds it, once, for every game that uses it.
+2. Whoever makes a **game** chooses mods, configures them, places what they define and adds assets. The game has no
+   build.
+3. A game has code of its own only where a mod asks for some.
+
+| | Makes | Writes | Builds |
+|---|---|---|---|
+| Author of a mod | An [rmod](../../spec/rmod.md) | Code, and the schemas of what others can fill in | The mod |
+| Author of a game | An [rpak](../../spec/rpak.md) | `rune.toml`, configs, scenes | Nothing |
+
+One person can be both. A game may have mods of its own in its directory, by `path`. Writing one is making a mod, with
+its code and its build, and the game around it still has none.
+
+`rune pack` is not a build in this sense: it puts files that are there into one, and compiles nothing.
+
+## What buildless means
+
+As with "serverless", the thing has not gone away: it is someone else's. There are servers behind a serverless
+application, and there are builds behind a buildless game. Its author does not have to run or know about them.
+
+It says nothing about code. A game with a few lines that a mod asked for is as buildless as one without any.
+
+### Prebuilt and buildless
+
+Mods are prebuilt, so games are buildless. The first is about a file, the second about how one works, and the first
+alone is not enough:
+
+| | Who builds | What is left for whoever uses it |
+|---|---|---|
+| A prebuilt tool, as from `cargo binstall` | The author of the tool | To run it. Nothing new is made of it |
+| A prebuilt library | The author of the library | To build their own program with it |
+| An rmod | The author of the mod | To compose it with others into a game, without a build |
+
+No build is left because mods are WebAssembly components, which the runtime loads when the game starts. Nothing links
+them into a program first. To run them, the runtime compiles them for the machine, or [in browsers](web.md) to
+JavaScript. That happens by itself where the game is played, and is no step of making one.
+
+The closest relative is Docker Compose with images that others built: `rune.toml` is like `compose.yaml`, and mods are
+like the images.
+
+## What follows for the design
+
+- **What a game needs from a mod has to be in the mod's contract.** A value that is only in the mod's code can only be
+  changed with a build. This is why mods [say what they expose](mod-config.md).
+- **Mistakes have to be found without a compiler.** `rune` checks what a project fills in against the schemas of its
+  mods, before anything runs.
+- **A build that the author of a game has to run is a last resort.** Where a feature seems to need one, it should first be
+  tried as a mod, or as a part of the runtime.
+
+## How far it is
+
+| A game can | |
+|---|---|
+| Choose mods, from a registry or a directory | Yes |
+| [Configure them and give them assets](mod-config.md) | Yes |
+| [Place what they define](placing.md) in scenes | Designed. Mods can name their components, projects cannot place them yet |
+| [Connect](placing.md#connecting) what is placed | Not designed |
+| Have code that a mod asks for | Not designed |
+
+Until the last three are there, many games need a mod of their own, and so a build of that mod.
+
+## Names not taken
+
+- **Mod-first**: can be read as "write a mod first", which is about the other author.
+- **Mod-native**: sounds like mods in native code, and they are WebAssembly.
+- **Composable**: true, but said of much else, and it leaves out that there is no build.
+- **No-code**: wrong, as a mod may ask for code.
+- **Low-code**: makes one think of a visual editor, which is not what this is about.
+- **Runecrafting**: says nothing to those who do not know Rune, and is the name of a skill in RuneScape.
+
+"Buildless" has a weakness too: it says what is missing, not what one does instead. So it goes with "compose mods, not
+builds" wherever it is introduced.
+
+## Open questions
+
+- **What code that a mod asks for looks like.** It must not need a build, or the game is no longer buildless. A script
+  that the mod interprets would do, and could come as an asset.
+- **Whether apps are named apart.** Rune is for interactive apps too, and all of this holds for them, but the name says
+  "game".
