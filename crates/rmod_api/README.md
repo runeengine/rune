@@ -18,6 +18,7 @@ server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/r
 | `DELETE` | `/api/v1/scopes/{scope}/members`                  | `Members` → `Success`    |
 | `GET`    | `/api/v1/me`                                      | → `User`                 |
 | `GET`    | `/api/v1/info`                                    | → `RegistryInfo`         |
+| `POST`   | `/api/v1/tokens`                                  | `TokenExchange` → `NewToken` |
 
 - Bodies are JSON, except archives, sent and received as raw bytes.
 - The index lists every version of a mod with its dependencies, the runtimes it works with,
@@ -35,6 +36,9 @@ server and [`rmod_client`](https://github.com/runeengine/rune/tree/main/crates/r
 - Changing scopes needs a token of its own, which starts with `account_`. A registry may leave its
   accounts and scopes to an accounts server, which its `RegistryInfo` names: scopes are then changed
   with the same requests there, where the registry's tokens are refused.
+- A program gets a token by opening the page `/account/tokens/request` in a browser, with a
+  `TokenRequest` as its query. Once the person allows it, the browser takes a code to the program, on
+  `127.0.0.1`, and `/api/v1/tokens` gives it the token for the code and a PKCE verifier.
 - Failures answer with `ErrorBody { code, message }`; clients act on `code`.
 
 The `paths` module builds request paths for clients and holds the same paths as route
@@ -43,4 +47,4 @@ patterns for the server.
 ## Status
 
 Implemented by `rmod_registry` and `rmod_client`, every endpoint above. `accounts_server` has those
-of scopes, and `/api/v1/me`.
+of scopes, of tokens, and `/api/v1/me`.

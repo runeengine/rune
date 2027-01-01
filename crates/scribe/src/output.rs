@@ -147,7 +147,7 @@ impl From<Error> for Failure {
             Error::Build { .. } => "build-failed",
             Error::NoCargo { .. } => "no-cargo",
             Error::Registry(_) => "registry",
-            Error::NoAccountToken { .. } => "no-token",
+            Error::NoAccountToken { .. } | Error::NoTokenFromBrowser { .. } => "no-token",
             Error::Unresolved(_) | Error::TooHard => "unresolved-mods",
             Error::Configs(_) | Error::Passed(_) => "invalid-config",
             Error::Incompatible { .. } => "incompatible-mods",

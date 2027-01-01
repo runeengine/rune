@@ -10,6 +10,8 @@
 //! | `GET /account` | the account and its API tokens |
 //! | `POST /account/tokens` | creates a token, shown once |
 //! | `POST /account/tokens/{id}/revoke` | revokes a token |
+//! | `GET`, `POST /account/tokens/request` | allows a program, such as `scribe`, to have a token |
+//! | `POST /api/v1/tokens` | gives the program the token, for the code it was sent |
 //! | `POST /logout` | signs out, of the provider too if its sign-in belongs to the registries |
 //!
 //! A signed-in browser holds a session cookie, whose hash is stored as a [`Session`]. Forms
@@ -28,6 +30,7 @@
 
 mod at_server;
 mod scopes;
+mod token_request;
 
 pub use at_server::{AccountsServer, SignInAtServer, sign_in_at_server_router};
 pub use scopes::scope_router;
@@ -271,7 +274,8 @@ pub fn token_router<S: TokenPages>(state: Arc<S>) -> Router {
         .route("/account", get(account_page::<S>))
         .route("/account/tokens", post(create_token::<S>))
         .route("/account/tokens/{id}/revoke", post(revoke_token::<S>))
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(token_request::router(state))
 }
 
 /// The routes to sign in with a provider, to choose a login, and to sign out.
@@ -944,7 +948,7 @@ async fn render_account<S: TokenPages>(
             h2 { "New token \u{201c}" (name) "\u{201d}" }
             p { "Copy it now: it is not shown again." }
             p { code #token { (secret) } }
-            p { "To use it from the command line: " code { "scribe login" } ", then paste it." }
+            p { "To use it from the command line: " code { "scribe login --paste" } "." }
         }
         p { a href=(scopes_url(config)) { "Scopes" } ", which packages are named in" }
         h2 { "API tokens" }
@@ -952,7 +956,7 @@ async fn render_account<S: TokenPages>(
             p.muted { "You have no tokens." }
         } @else {
             table {
-                tr { th { "Name" } th { "For" } th { "Can" } th { "Created" } th { "Last used" } th {} }
+                tr { th { "Name" } th { "For" } th { "Can" } th { "Created" } th { "Last used" } th { "Expires" } th {} }
                 @for token in &tokens {
                     @let permissions: Vec<&str> = PERMISSIONS
                         .iter()
@@ -965,6 +969,7 @@ async fn render_account<S: TokenPages>(
                         td { (permissions.join(", ")) }
                         td { (date(token.created_at)) }
                         td { (token.last_used_at.map(date).unwrap_or_else(|| "never".to_owned())) }
+                        td { (token.expires_at.map(date).unwrap_or_else(|| "never".to_owned())) }
                         td {
                             form method="post" action=(format!("/account/tokens/{}/revoke", token.id.0)) {
                                 (csrf)
@@ -1010,6 +1015,17 @@ async fn account_page<S: TokenPages>(State(state): State<Arc<S>>, headers: Heade
     render_account(&*state, &user, None).await
 }
 
+/// The name of a token, as a form `sent` it.
+fn token_name(sent: &str) -> WebResult<&str> {
+    let name = sent.trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(WebError::bad_request(
+            "A token needs a name of at most 64 characters.",
+        ));
+    }
+    Ok(name)
+}
+
 #[derive(Deserialize)]
 struct TokenForm {
     csrf: String,
@@ -1031,12 +1047,7 @@ async fn create_token<S: TokenPages>(
         Err(redirect) => return Ok(redirect),
     };
     check_csrf(&user, &form.csrf)?;
-    let name = form.name.trim();
-    if name.is_empty() || name.chars().count() > 64 {
-        return Err(WebError::bad_request(
-            "A token needs a name of at most 64 characters.",
-        ));
-    }
+    let name = token_name(&form.name)?;
     let kind = token_kinds(&*state)
         .into_iter()
         .find(|kind| kind.name() == form.kind)

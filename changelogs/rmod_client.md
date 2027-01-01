@@ -10,6 +10,7 @@
 - `Client::scope`, `Client::create_scope`, `Client::add_members` and `Client::remove_members`.
 - `Client::info`, and `Client::accounts_url`, which says where the scopes of a registry are changed: at
   the registry itself, or at an accounts server.
+- `Client::token_request_url` and `Client::exchange_token`, to get a token that a person allows in the browser.
 - `Error::InvalidScope`.
 
 ### Changed

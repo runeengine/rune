@@ -77,6 +77,8 @@ made on the server (`token create`) need no provider at all.
 | `GET`, `POST /signup` | choosing a login on the first sign-in |
 | `GET /account` | the account and its tokens |
 | `POST /account/tokens`, `/account/tokens/{id}/revoke` | creating (shown once) and revoking tokens |
+| `GET`, `POST /account/tokens/request` | allowing a program, such as `scribe`, to have a token |
+| `POST /api/v1/tokens` | the program gets the token, for the code it was sent |
 | `POST /logout` | signing out, then `/` |
 | `GET`, `POST /scopes` | the account's scopes, and creating one |
 | `GET /scopes/{scope}` | the scope and its members |
@@ -86,6 +88,8 @@ With an accounts server, `GET /login` goes there, and it sends the browser back 
 `/auth/accounts/callback` with a code. `/account` and `/logout` are the same, but signing out also
 ends the session at the accounts server. `/scopes` is only there.
 
+- A program that asks for a token is sent a code on `127.0.0.1`, and no other address. The code works
+  once, for a minute, with the PKCE verifier of the program. The token expires after 90 days.
 - Providers send the browser back to `<public URL>/auth/<provider>/callback`; register that
   URL with the provider.
 - Signing out also ends the WorkOS session, whose sign-in page belongs to the registries:
