@@ -1,7 +1,7 @@
 # Running web exports of other engines
 
-Status: a prototype. `rune run` runs project directories, and not rpaks yet; `rune pack` does not make
-rpaks of them. What is said here of other engines and hosts is from [their documentation](#sources),
+Status: a prototype. `rune run` and `rune pack` do what is said here; the app and the registry do
+nothing of it yet. What is said here of other engines and hosts is from [their documentation](#sources),
 read in December 2026, or was [tried](#what-was-tried).
 
 How an rpak can hold a game that another engine exported for the web, such as Godot, Unity or
@@ -221,8 +221,8 @@ http://<id>.localhost:<port>/index.html
 The name in a file is [only a claim](rpak-format.md#names). An rpak from anywhere can call itself
 `@alice/platformer`, and must not get at the saves of the one a registry has checked. Between files of
 the same name nothing can tell an update from a fake, so the user is asked, but only when the file has
-changed. `rune` remembers in the Rune home, by the name, the hash of each file that was run and which
-saves it has:
+changed. `rune` remembers in `~/.rune/html/saves.toml`, by the name, the hash of each file that was run and
+which saves it has:
 
 | The file | |
 |---|---|
@@ -240,6 +240,7 @@ Continue with the saves? [y/n]
 - **No** gives it new ones, at an address of their own. Those of the other file stay as they are.
 - **There is no default**: a wrong yes gives saves away, and a wrong no makes them seem lost.
 - **Without a terminal to ask in, it is not run**, and says why.
+- **If what was remembered is lost**, the next file of each name gets the first saves of it again.
 
 ## `rune pack` and `rune rpak inspect`
 
@@ -249,11 +250,10 @@ Continue with the saves? [y/n]
 - `entry` is in what is packed, and is an `.html` file,
 - `[runtime.html]` has only fields that are known, of the right types.
 
-It no longer warns that it does not know the runtime `html`. Hidden files stay
-[left out](../../spec/rpak.md#assets), and it lists them as today.
+Hidden files stay [left out](../../spec/rpak.md#assets), and it lists them as for other projects.
 
-`rune rpak inspect` has a line `rune:` for the versions that will do. It would show each runtime of
-`[compat]` instead, and for `html` whether the game goes online.
+`rune rpak inspect` shows each runtime of `[compat]` and its versions, and for `html` whether the game
+goes online.
 
 The archive format does not change. Its limit of 1 GiB unpacked is above what itch.io takes, which
 is 500 MB and 1,000 files.
@@ -296,7 +296,8 @@ for each game, and the engine is that of the system, which differs between syste
 | Where | What |
 |---|---|
 | [`rpak_site`](../../crates/rpak_site) | The contract, without a server: from a path and `[runtime.html]`, which it reads itself, to a file, a status and headers |
-| `rune_cli`, `html.rs` | Choosing the runtime, and the server (`tiny_http`, as in `rune_web_server`). The checks when packing are to come |
+| `rune_cli`, `html.rs` | Choosing the runtime, the server (`tiny_http`, as in `rune_web_server`), the checks when packing |
+| `rune_cli`, `html_saves.rs` | [Which saves](#saves-of-files) a file has |
 
 The contract is a crate of its own so that `rune`, the app and a registry on Workers cannot come to
 differ. It has no dependencies that a Worker cannot have.
@@ -321,12 +322,12 @@ differ. It has no dependencies that a Worker cannot have.
 ## Steps
 
 1. Done: `rpak_site`, and `rune run` for a project directory.
-2. `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
+2. Done: `rune pack`, and running the rpak, with [the question about saves](#saves-of-files).
 3. A page in the book for authors: export to `assets`, write `rune.toml`, pack.
 4. The app and the registry, with their own designs.
 
-Nothing should be published with `html = "1"` before the first two are done and
-[the rest is tried](#to-be-tried): until then the contract can still change.
+Nothing should be published with `html = "1"` before [the rest is tried](#to-be-tried): until then the
+contract can still change.
 
 ### What was tried
 
@@ -338,6 +339,7 @@ In December 2026, with `rune run` on Linux and Chromium without a window:
 | The same as a progressive web app | Starts too. That its service worker is refused is only an error in the console |
 | GDevelop 5.7.290, its example "Platformer" | Starts |
 | `user://` of Godot, and the storage of GDevelop | Kept after `rune` and the browser were started again |
+| Rpaks of Godot's | Keep the saves in an update if told to, and otherwise start with their own |
 | `<id>.localhost` | Leads to this machine, and is a secure context |
 | wasm compressed with gzip and Brotli, as Unity does | Compiled while it downloads |
 | Going to another place in a long sound, and workers from `blob:` | Work |

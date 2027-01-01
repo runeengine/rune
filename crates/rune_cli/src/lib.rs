@@ -3,6 +3,7 @@ mod config;
 mod config_file;
 mod config_show;
 mod html;
+mod html_saves;
 mod mods;
 mod package_manager;
 mod pick;
@@ -80,7 +81,11 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
     };
 
     if html::is_for(&project_dir) {
-        return html_command(args, toolchain, bundled, &project_dir);
+        let source = match rpak_cache::hash(&project_dir).filter(|_| bundled) {
+            Some(sha256) => html::Source::File { sha256 },
+            None => html::Source::Directory,
+        };
+        return html_command(args, toolchain, &project_dir, &source);
     }
 
     let launch = Launch {
@@ -102,8 +107,8 @@ fn run_command(global: &GlobalOptions, args: &RunArgs, toolchain: Option<&Overri
 fn html_command(
     args: &RunArgs,
     toolchain: Option<&Override>,
-    bundled: bool,
     project_dir: &Path,
+    source: &html::Source,
 ) -> ExitCode {
     // None of these could have an effect.
     let refused = if toolchain.is_some() {
@@ -120,13 +125,7 @@ fn html_command(
             "a project for `{}` runs in the browser, and cannot be run with {option}",
             rpak_site::RUNTIME_NAME
         )),
-        // Its saves are to be told apart by more than where it was unpacked (see
-        // docs/design/web-exports.md, "Identity").
-        None if bundled => Err(format!(
-            "`rune` cannot run rpaks for `{}` yet, only project directories",
-            rpak_site::RUNTIME_NAME
-        )),
-        None => html::run(project_dir),
+        None => html::run(project_dir, source),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

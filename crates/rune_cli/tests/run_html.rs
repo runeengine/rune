@@ -52,10 +52,15 @@ impl Drop for Game {
 }
 
 fn start(dir: &Path) -> Game {
+    start_path(dir, dir)
+}
+
+/// Runs the project or rpak at `path`, with the Rune home in `dir`.
+fn start_path(dir: &Path, path: &Path) -> Game {
     let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     let mut process = rune(dir)
         .arg("run")
-        .arg(dir)
+        .arg(path)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -228,5 +233,99 @@ fn what_cannot_be_run_is_refused() {
     ] {
         let error = of(&manifest, args);
         assert!(error.contains(expected), "{expected}: {error}");
+    }
+}
+
+/// Packs the project in `dir` into `name` there.
+fn pack(dir: &Path, name: &str) -> Output {
+    rune(dir)
+        .arg("pack")
+        .arg(dir)
+        .arg("--output")
+        .arg(dir.join(name))
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn an_rpak_is_packed_and_run() {
+    let dir = project(MANIFEST);
+    let dir = dir.path();
+    fs::write(dir.join(".rpakignore"), "!/assets/.env\nsong.ogg\n").unwrap();
+    let output = pack(dir, "a.rpak");
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+
+    let game = start_path(dir, &dir.join("a.rpak"));
+    assert_eq!(game.get("/index.html").1, b"<p>game</p>");
+    // All that was packed is there, and nothing else.
+    assert_eq!(game.get("/.env").1, b"secret");
+    assert!(game.get("/song.ogg").0.starts_with("http/1.1 404"));
+    let host = game.host.clone();
+    drop(game);
+
+    // The same file, wherever it is, has the same saves, which are not those of the directory.
+    fs::rename(dir.join("a.rpak"), dir.join("b.rpak")).unwrap();
+    let game = start_path(dir, &dir.join("b.rpak"));
+    assert_eq!(game.host, host);
+    drop(game);
+    assert_ne!(start(dir).host, host);
+}
+
+#[test]
+fn another_file_of_the_name_is_not_run_without_asking() {
+    let dir = project(MANIFEST);
+    let dir = dir.path();
+    assert!(pack(dir, "a.rpak").status.success());
+    fs::write(dir.join("assets/index.html"), "other").unwrap();
+    assert!(pack(dir, "b.rpak").status.success());
+
+    let first = start_path(dir, &dir.join("a.rpak")).host.clone();
+    let output = rune(dir)
+        .arg("run")
+        .arg(dir.join("b.rpak"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("no terminal to ask in"), "{stderr}");
+    assert_eq!(start_path(dir, &dir.join("a.rpak")).host, first);
+}
+
+#[test]
+fn what_could_not_be_run_is_not_packed() {
+    for (table, expected) in [
+        ("[mods]\na = \"1\"", "cannot have mods"),
+        ("[runtime.html]\nentry = \"a.html\"", "is not in assets"),
+        (
+            "[runtime.html]\nentry = \"song.ogg\"",
+            "is not an .html file",
+        ),
+        ("[runtime.html]\nnetwrok = true", "`netwrok`"),
+    ] {
+        let dir = project(&format!("{MANIFEST}{table}\n"));
+        let output = pack(dir.path(), "a.rpak");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{table}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+        assert!(!dir.path().join("a.rpak").exists());
+    }
+}
+
+#[test]
+fn inspecting_says_whether_a_game_goes_online() {
+    for (table, expected) in [("", "no"), ("[runtime.html]\nnetwork = true\n", "yes")] {
+        let dir = project(&format!("{MANIFEST}{table}"));
+        assert!(pack(dir.path(), "a.rpak").status.success());
+        let output = rune(dir.path())
+            .args(["rpak", "inspect"])
+            .arg(dir.path().join("a.rpak"))
+            .output()
+            .unwrap();
+        let shown = String::from_utf8(output.stdout).unwrap();
+        let lines = format!("\nhtml:    ^1\nonline:  {expected}\n");
+        assert!(shown.contains(&lines), "{shown}");
+        assert!(!shown.contains("\nrune:"), "{shown}");
     }
 }

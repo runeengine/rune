@@ -17,6 +17,7 @@ const DEFAULT_DIR_NAME: &str = ".rune";
 /// ├── toolchains/                  runtimes of each Rune version (see `rune_toolchain`)
 /// ├── cache/runs/<project>/         what `rune run` last gave the runtime for each project
 /// ├── cache/rpaks/<hash>/           rpaks `rune run` ran, unpacked
+/// ├── html/                        which saves the rpaks of web exports have
 /// └── credentials.toml             API tokens of registries, written by `scribe login`
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +69,12 @@ impl RuneHome {
     /// while none is running.
     pub fn rpaks_dir(&self) -> PathBuf {
         self.root.join("cache").join("rpaks")
+    }
+
+    /// Directory where `rune run` remembers which saves it gave to rpaks that are web exports of other
+    /// engines. The saves themselves are in the user's browser.
+    pub fn html_dir(&self) -> PathBuf {
+        self.root.join("html")
     }
 
     /// The API tokens saved by `scribe login`.

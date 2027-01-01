@@ -1,6 +1,7 @@
 //! `rune run` for projects of the runtime `html`: web exports of other engines, which are served to
 //! the user's browser (see `docs/design/web-exports.md`). It takes no toolchain.
 
+use crate::html_saves;
 use rpak::ASSETS_DIR;
 use rpak_site::{RUNTIME_NAME, Range, Request, Settings, Site, VERSION};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
@@ -32,18 +33,39 @@ pub fn is_for(dir: &Path) -> bool {
     })
 }
 
+/// Where a project that is run comes from.
+pub enum Source {
+    /// A project directory.
+    Directory,
+    /// An rpak file, whose archive has the hash `sha256`, and which is unpacked.
+    File { sha256: String },
+}
+
 /// Serves the project in `dir`, and opens it, until the process is stopped.
-pub fn run(dir: &Path) -> Result<(), String> {
+pub fn run(dir: &Path, source: &Source) -> Result<(), String> {
     // Links and `..` out of the way: the address follows from the path, and saves from that.
     let dir = dir
         .canonicalize()
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    let (site, excluded) = load(&dir)?;
-    if excluded > 0 {
-        println!("Left out of assets, as `rune pack` does: {excluded} file(s)");
-    }
-
-    let address = Address::of("directory", dir.as_os_str().as_encoded_bytes());
+    let (site, address) = match source {
+        Source::Directory => {
+            let project = load(&dir)?;
+            if project.excluded > 0 {
+                let excluded = project.excluded;
+                println!("Left out of assets, as `rune pack` does: {excluded} file(s)");
+            }
+            let address = Address::of("directory", dir.as_os_str().as_encoded_bytes());
+            (project.site, address)
+        }
+        Source::File { sha256 } => {
+            let (site, name) = load_unpacked(&dir)?;
+            let home = scribe::RuneHome::from_env().map_err(|e| e.to_string())?;
+            let saves = html_saves::choose(&home.html_dir(), &name, sha256)?;
+            // No name has a zero byte.
+            let address = Address::of("file", format!("{name}\0{saves}").as_bytes());
+            (site, address)
+        }
+    };
     let server = Server::http((Ipv4Addr::LOCALHOST, address.port)).map_err(|e| {
         format!(
             "cannot serve the game at port {}: {e}\nIt is always at this port, since browsers keep \
@@ -53,7 +75,12 @@ pub fn run(dir: &Path) -> Result<(), String> {
     })?;
     let url = format!("http://{}{}", address.host(), site.entry());
     println!("Open {url}");
-    println!("Reload the page to see changes; press Ctrl+C to stop.");
+    let changes = matches!(source, Source::Directory);
+    if changes {
+        println!("Reload the page to see changes; press Ctrl+C to stop.");
+    } else {
+        println!("Press Ctrl+C to stop.");
+    }
     if std::env::var(OPEN_ENV).as_deref() != Ok("0") {
         open(&url);
     }
@@ -61,6 +88,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
     let host = Arc::new(Host {
         assets: dir.join(ASSETS_DIR),
         dir,
+        changes,
         address: address.host(),
         site: RwLock::new(site),
     });
@@ -73,18 +101,74 @@ pub fn run(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// What the project in `dir` is served as, and how many of its assets are left out.
-fn load(dir: &Path) -> Result<(Site, usize), String> {
+/// A project directory.
+struct Project {
+    site: Site,
+    /// How many of its assets are left out.
+    excluded: usize,
+}
+
+fn load(dir: &Path) -> Result<Project, String> {
+    let (_, settings) = read(dir)?;
+    let (files, excluded) = rpak::list_assets(dir).map_err(|e| e.to_string())?;
+    let site = Site::new(settings, files).map_err(|e| e.to_string())?;
+    Ok(Project {
+        site,
+        excluded: excluded.len(),
+    })
+}
+
+/// What the rpak unpacked in `dir` is served as, and the name of its project.
+fn load_unpacked(dir: &Path) -> Result<(Site, String), String> {
+    let (manifest, settings) = read(dir)?;
+    let (mut files, hidden) = rpak::list_assets(dir).map_err(|e| e.to_string())?;
+    // What was to be left out is not in it: all that is there was packed on purpose.
+    let in_assets = |file: &rpak::Excluded| {
+        let path = file.path.strip_prefix(ASSETS_DIR)?.strip_prefix('/')?;
+        Some(path.to_owned())
+    };
+    files.extend(hidden.iter().filter_map(in_assets));
+    let site = Site::new(settings, files).map_err(|e| e.to_string())?;
+    Ok((site, manifest.project.name))
+}
+
+/// Checks the project in `dir` before it is packed, by what only matters to whoever makes it and by
+/// what [`run`] does.
+pub fn check_to_pack(dir: &Path) -> Result<(), String> {
+    let (_, settings) = read(dir)?;
+    load(dir)?;
+    let entry = Path::new(&settings.entry).extension();
+    if !entry.is_some_and(|extension| extension.eq_ignore_ascii_case("html")) {
+        return Err(format!(
+            "the page to open, {:?}, is not an .html file",
+            settings.entry
+        ));
+    }
+    let toml = read_toml(dir)?;
+    let unknown = Settings::unknown_fields(&toml).map_err(|e| e.to_string())?;
+    if !unknown.is_empty() {
+        return Err(format!(
+            "[runtime.{RUNTIME_NAME}] in {MANIFEST_FILE_NAME} has fields that are not known, so \
+             check how they are spelled: `{}`",
+            unknown.join("`, `")
+        ));
+    }
+    Ok(())
+}
+
+fn read_toml(dir: &Path) -> Result<String, String> {
     let path = dir.join(MANIFEST_FILE_NAME);
-    let toml = std::fs::read_to_string(&path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+}
+
+/// The manifest of the project in `dir`, if it can be run here, and its settings.
+fn read(dir: &Path) -> Result<(Manifest, Settings), String> {
+    let toml = read_toml(dir)?;
     let manifest: Manifest = toml.parse().map_err(|e| format!("{e}"))?;
     check(&manifest)?;
     let settings =
         Settings::from_manifest(&toml).map_err(|e| format!("failed to parse manifest: {e}"))?;
-    let (files, excluded) = rpak::list_assets(dir).map_err(|e| e.to_string())?;
-    let site = Site::new(settings, files).map_err(|e| e.to_string())?;
-    Ok((site, excluded.len()))
+    Ok((manifest, settings))
 }
 
 fn check(manifest: &Manifest) -> Result<(), String> {
@@ -136,6 +220,8 @@ impl Address {
 struct Host {
     dir: PathBuf,
     assets: PathBuf,
+    /// Whether what is in `dir` may change while it is served.
+    changes: bool,
     address: String,
     site: RwLock<Site>,
 }
@@ -151,9 +237,11 @@ impl Host {
             return request.respond(Response::empty(403));
         }
         // The engine may have exported other files since.
-        if self.site().is_entry(request.url()) {
+        if self.changes && self.site().is_entry(request.url()) {
             match load(&self.dir) {
-                Ok((site, _)) => *self.site.write().unwrap_or_else(|e| e.into_inner()) = site,
+                Ok(project) => {
+                    *self.site.write().unwrap_or_else(|e| e.into_inner()) = project.site;
+                }
                 Err(e) => {
                     eprintln!("error: {e}");
                     return request.respond(Response::from_string(e).with_status_code(500));

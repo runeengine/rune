@@ -35,16 +35,17 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune pack` packs a project with its mods and assets into one file, an rpak, and
   `rune run game.rpak` runs it. The format is a draft: a later `rune` may not run an rpak made
   now.
-- `rune rpak inspect game.rpak` shows what is in an rpak without running it.
+- `rune rpak inspect game.rpak` shows what is in an rpak, and the runtimes it is for, without running it.
 - `rune rpak list`, `remove` and `clean`, for the rpaks that `rune run` unpacked.
 - `.rpakignore`, written as a `.gitignore`, leaves assets out of an rpak. Hidden files are left out
   without it. Assets whose paths not every system can have, such as two that differ only in case, are
   refused.
 - `rune run --web`, to run a project in a browser. Experimental: it needs a local build of the web
   runtime, which no release has yet.
-- `rune run` runs games that other engines, such as Godot and GDevelop, exported for the web: in a project
-  directory, with the export in `assets` and `html = "1"` in `[compat]`. It opens them in the browser.
-  Experimental: `rune pack` does not pack them yet, and what `html = "1"` means may change.
+- `rune run` and `rune pack` take games that other engines, such as Godot and GDevelop, exported for the web:
+  projects with the export in `assets` and `html = "1"` in `[compat]`. They run in the browser. An rpak that is
+  not the one of its name that was run before only gets the saves of that one if the user says so.
+  Experimental: what `html = "1"` means may change.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
 - Mods that other mods depend on need not be in `rune.toml`: `rune run`, `rune pack` and
