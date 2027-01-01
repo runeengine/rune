@@ -4,7 +4,7 @@ Status: draft. It can change without notice until Rune 0.1.0.
 
 An rpak is a packaged project, such as a game: its manifest, every mod it uses, their configs and its
 assets. This says what an rpak has to be, for whoever writes a project or a tool that makes or reads
-them. It is for any runtime. Why it is so is in the [design documents](../docs/design).
+them. It is for any runtime. Why it is so is in the [design documents](../design).
 
 The mods in it are as in [the rmod format](rmod.md), which also defines [names](rmod.md#names),
 [versions](rmod.md#versions) and [runtimes](rmod.md#runtimes). "Must", "must not", "should" and "may"

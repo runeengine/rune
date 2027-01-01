@@ -14,8 +14,8 @@ why. What a project can do without code today is in [how far it is](#how-far-it-
 
 | | Makes | Writes | Builds |
 |---|---|---|---|
-| Author of a mod | An [rmod](../../spec/rmod.md) | Code, and the schemas of what others can fill in | The mod |
-| Author of a game | An [rpak](../../spec/rpak.md) | `rune.toml`, configs, scenes | Nothing |
+| Author of a mod | An [rmod](../spec/rmod.md) | Code, and the schemas of what others can fill in | The mod |
+| Author of a game | An [rpak](../spec/rpak.md) | `rune.toml`, configs, scenes | Nothing |
 
 One person can be both. A game may have mods of its own in its directory, by `path`. Writing one is making a mod, with
 its code and its build, and the game around it still has none.

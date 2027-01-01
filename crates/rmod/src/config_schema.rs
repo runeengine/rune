@@ -92,7 +92,7 @@ impl fmt::Display for ConfigError {
 
 impl ConfigSchema {
     /// Reads a schema, or says why it is not
-    /// [one that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas).
+    /// [one that can be published](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas).
     ///
     /// `keywords` are those of a runtime. `check_asset` is given what
     /// [the one for assets](Keywords::asset) says, and the string in a config that it is about. It

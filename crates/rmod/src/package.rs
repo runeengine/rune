@@ -273,7 +273,7 @@ impl Package {
     }
 
     /// Checks that the schemas of the mod are
-    /// [ones that can be published](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas),
+    /// [ones that can be published](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas),
     /// by the `keywords` of a runtime, and that of its config has the items that the mod passes on. What publishes a
     /// mod does this, so that no version with others is ever published.
     #[cfg(feature = "config")]

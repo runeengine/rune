@@ -84,8 +84,8 @@ A simple solution may take more work now. The terms are those of Rich Hickey's t
 
 ## Specifications
 
-[`spec`](spec) says what has to be followed to make or read a [mod](spec/rmod.md) or an
-[rpak](spec/rpak.md), as it is implemented. A pull request that changes a format changes its
+[`docs/spec`](docs/spec) says what has to be followed to make or read a [mod](docs/spec/rmod.md) or an
+[rpak](docs/spec/rpak.md), as it is implemented. A pull request that changes a format changes its
 specification too. Why it is so, and what is only planned, goes in [`docs/design`](docs/design), which
 links to the rules instead of repeating them, as do the READMEs of crates.
 
