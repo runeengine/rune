@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 /// The releases whose crates share a version.
-const RELEASES: [&str; 4] = ["runtime", "front", "rpak_app", "registries"];
+const RELEASES: [&str; 4] = ["runtime", "front", "rpak_launcher", "registries"];
 
 /// What crates with a version of their own name instead.
 const OWN: &str = "own";

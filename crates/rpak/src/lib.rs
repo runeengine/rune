@@ -1,7 +1,7 @@
 //! The rpak package format.
 //!
 //! An rpak is a packaged project (a game or an application) of a runtime, such as Rune, that can
-//! be published to the rpak registry, downloaded and run by the rpak app. It bundles the project's
+//! be published to the rpak registry, downloaded and run by the rpak launcher. It bundles the project's
 //! manifest and lockfile, called [`MANIFEST_NAME`] and [`LOCK_NAME`] there, its assets, every mod
 //! it declares, the configs it gives them and its scenes, so that running it needs neither a registry
 //! nor a mod store.

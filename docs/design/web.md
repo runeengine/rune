@@ -8,7 +8,7 @@ Its crates are with the others, in `crates`: `rpak_web`, `rune_runtime_web`, `ru
 behind its feature `web`, with the mods that are measured in its `mods/bench`. The demo is
 [`examples/projects/hello_web`](../../examples/projects/hello_web).
 
-It is not the rpak app: choosing, downloading and isolating the games of others is up to the
+It is not the rpak launcher: choosing, downloading and isolating the games of others is up to the
 page that uses it. As with `rune run`, the rpak is trusted.
 
 ```sh

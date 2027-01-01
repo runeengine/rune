@@ -1,12 +1,7 @@
 # rpak_app (`runeengine_rpak_app`)
 
-Application that downloads [rpak](https://github.com/runeengine/rune/tree/main/crates/rpak) packages from the registry and runs them locally —
-a "game in a game" that hosts other Rune games and applications. It is planned to live
-at the rpak.app domain.
+Nothing yet: this crate keeps the name, that of the domain rpak.app, in this repository. It is not
+published.
 
-It browses the registry through [`rpak_client`](https://github.com/runeengine/rune/tree/main/crates/rpak_client), keeps a local library of
-downloaded rpaks and runs them with the Rune runtime.
-
-## Status
-
-Not implemented yet.
+The application that downloads and runs rpaks, which had this name before, is
+[`rpak_launcher`](https://github.com/runeengine/rune/tree/main/crates/rpak_launcher).

@@ -5,7 +5,7 @@ Rune version (see [`rune_toolchain`](https://github.com/runeengine/rune/tree/mai
 [`docs/design/toolchains.md`](https://github.com/runeengine/rune/blob/main/docs/design/toolchains.md)).
 
 It is a thin wrapper around the [`rune`](https://github.com/runeengine/rune/tree/main/crates/rune) library: it reads how the front started it
-and runs the project. The library stays a library, so that the rpak app can embed it where
+and runs the project. The library stays a library, so that the rpak launcher can embed it where
 starting another executable is not possible (iOS, consoles).
 
 ## Starting it
