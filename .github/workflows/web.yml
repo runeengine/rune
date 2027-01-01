@@ -13,6 +13,7 @@ on:
       # What it is built from, or tested with.
       - "crates/bevy_rune/**"
       - "crates/mod_host/**"
+      - "crates/rune_mod/**"
       - "crates/rmod/**"
       - "crates/rmod_manifest/**"
       - "crates/rpak/**"

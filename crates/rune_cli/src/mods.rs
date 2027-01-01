@@ -193,7 +193,6 @@ pub fn list(
                 .expect("a mod's entry is inside its directory")
                 .to_path_buf(),
             id,
-            name: None,
             version: module.version,
             dir: module.dir,
             config: None,
@@ -252,7 +251,6 @@ fn write_to(mods: ProjectMods, dir: &Path) -> Result<PathBuf, String> {
         let path = config_dir.join(format!("{}.json", module.id));
         rune_toolchain::write_atomic(&path, config.value.to_string().as_bytes())
             .map_err(|e| format!("{}: {e}", path.display()))?;
-        module.name = Some(config.name.clone());
         module.config = Some(path);
     }
     // As with configs, runtimes that know no scenes refuse a list with them.
@@ -296,7 +294,6 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let module = |id: &str| LaunchMod {
             id: id.to_owned(),
-            name: None,
             version: Version::new(1, 0, 0),
             dir: temp.path().join(id),
             entry: "mod.wasm".into(),
@@ -321,7 +318,6 @@ mod tests {
             let path = write_to(config(speed), &dir).unwrap();
             let list = ModList::read(&path).unwrap();
             assert_eq!(list.mods[0], module("plain"));
-            assert_eq!(list.mods[1].name.as_deref(), Some("@alice/ui"));
             let json = std::fs::read_to_string(list.mods[1].config.as_ref().unwrap()).unwrap();
             assert_eq!(json, format!("{{\"speed\":{speed}}}"));
             assert_eq!(list.scenes, None);

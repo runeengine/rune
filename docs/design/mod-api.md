@@ -1,8 +1,9 @@
 # The interface of mods
 
-Status: draft design, nothing of it is implemented. Mods use the interface of wasvy, `wasvy:ecs@0.0.11`, today. This
-is what is to replace it. It adds what that lacks, configs, resources, events and assets, and most of it is not bound
-to Rune or Bevy.
+Status: draft. The [first step](#steps) is implemented: `rmod:api` with entities, queries, commands and configs, in
+[`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library [`rune_mod`](../../crates/rune_mod). It took the
+place of wasvy's interface, `wasvy:ecs@0.0.11`. Resources, events and assets are designed here, and not there yet.
+Most of it is not bound to Rune or Bevy.
 
 What is said of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code. [What was tried](#what-was-tried) has been
 run.
@@ -138,13 +139,14 @@ starts with says whose it is:
 | Type of Bevy | `rune:bevy/bevy_sprite::sprite::Sprite` | Rune only |
 | Anything else | `marker` | Mods among themselves |
 
-- **Components of mods are called `rune:component/` today.** They and their schemas are part of an rmod, which is not
-  Rune's, so the name changes with the first step.
+- **Components of mods were called `rune:component/` before.** They and their schemas are part of an rmod, which is not
+  Rune's.
 - **Types of Bevy stay within reach**, as the common names will not have everything. Their prefix is new. It makes a
   mod that needs Rune easy to recognise, and lets another runtime refuse it with an error that says why.
 - **A name cannot be seen in the imports**, so a mod that imports only the base can still need Rune by a name. Its
   `[compat]` has to say so. Whether tools can find it is an [open question](#open-questions).
-- **A name that starts with `rmod:` or `rune:` and is not known is refused**, so that more can be added.
+- **A name that starts with `rmod:` or `rune:` and is not known is refused**, so that more can be added. So is the
+  path of a type of Bevy without `rune:bevy/`, which would else be a component that nothing has.
 
 ### Common names
 
@@ -176,18 +178,16 @@ interface config {
 }
 ```
 
-The [design of configs](mod-config.md#other-ways-not-taken) left this out because wasvy does not tell a function which
-mod calls it. `mod_host` is Rune's, and makes the state that functions work on for each run. So that can hold the mod,
-without a linker for each.
+Configs were a component [at first](mod-config.md#passing-them-to-the-mod), because wasvy does not tell a function
+which mod calls it. `mod_host` is Rune's, and makes the state that functions work on for each run. So that can hold
+the mod, without a linker for each.
 
 - **`setup` can read it.** Which systems a mod has can depend on its config, and one that is turned off costs nothing.
-- **No mod can change it, nor read that of another.** That was an [open question of
-  configs](mod-config.md#open-questions), and this answers it. What another mod should know is in `bind`, or in a
-  resource.
+- **No mod can change it, nor read that of another.** What another mod should know is in `bind`, or in a resource.
 - **No param is needed**, since nothing writes configs while systems run.
-- **An editor can still replace it** between two frames. Systems see it the next time they run. `setup` does not run
-  again.
-- **The component `rune:config/<mod>` goes away.** With it, a mod would depend on how Rune passes configs.
+- **An editor could still replace it** between two frames, and systems see it the next time they run. `setup` does not
+  run again. There is nothing for that yet: configs are fixed when the app starts.
+- **The component `rune:config/<mod>` is gone.** With it, a mod depended on how Rune passes configs.
 
 The name of the mod is no longer in its code, so renaming one does not silently leave it without a config.
 
@@ -522,7 +522,8 @@ has values of its own under them, and nothing was changed to types of Bevy. It h
 
 ## Steps
 
-Each is of use without the next. Each comes with a mod that is run both natively and in a browser.
+Each is of use without the next. Each comes with a mod that is run both natively and in a browser. The first is
+done.
 
 1. **The base, with config and `rmod:transform`, and the library**: `rmod:api` in place of `wasvy:ecs`, for the
    template of `scribe new`, the examples and the book too. This changes the code of every mod. The later steps add

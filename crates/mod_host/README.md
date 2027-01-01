@@ -1,9 +1,9 @@
 # mod_host
 
-Runs the mods of the Rune engine, which are WebAssembly components made with
-[wasvy](https://github.com/wasvy-org/wasvy), and gives them wasvy's interface (`wit`). It takes the place of the
-crate `wasvy_wasm`. [`bevy_rune`](https://github.com/runeengine/rune/tree/main/crates/bevy_rune) adds its
-`ModHostPlugin`, after the one of `wasvy_runtime`, which manages the mods that this loads.
+Runs the mods of the Rune engine, which are WebAssembly components, and gives them the interface `rmod:api` (`wit`).
+Mods in Rust use it through [`rune_mod`](https://github.com/runeengine/rune/tree/main/crates/rune_mod).
+[`bevy_rune`](https://github.com/runeengine/rune/tree/main/crates/bevy_rune) adds the `ModHostPlugin` of this crate,
+after the one of `wasvy_runtime`, which manages the mods that this loads.
 
 What mods can do to the world is the same code everywhere. Only what runs them differs:
 

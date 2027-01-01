@@ -21,31 +21,35 @@ fn minimal_mode_runs_mods() {
     let project_dir = example("projects/hello_world");
     let module = LaunchMod {
         id: "minimal_mod".into(),
-        name: None,
         version: "0.1.0".parse().unwrap(),
         dir: example("mods/minimal_mod"),
         entry: "minimal_mod.wasm".into(),
         config: None,
     };
-    runs(project_dir, module, None, "Hello from minimal_mod!");
+    runs(project_dir, vec![module], None, "Hello from minimal_mod!");
 }
 
+/// Two of the same mod, which would say the same if one got what is for the other.
 #[test]
 fn mods_get_their_configs() {
     let temp = tempfile::tempdir().unwrap();
-    let config = temp.path().join("spinner.json");
-    std::fs::write(&config, r#"{"speed":0.5}"#).unwrap();
-    let module = LaunchMod {
-        name: Some("spinner".into()),
-        config: Some(config),
-        ..spinner()
+    let module = |id: &str, speed: f32| {
+        let config = temp.path().join(format!("{id}.json"));
+        std::fs::write(&config, format!(r#"{{"speed":{speed}}}"#)).unwrap();
+        LaunchMod {
+            id: id.into(),
+            config: Some(config),
+            ..spinner()
+        }
     };
-    runs(
-        example("projects/hello_web"),
-        module,
-        None,
-        "It turns by 0.5",
-    );
+    for greeting in ["It turns by 0.5", "It turns by 0.25"] {
+        runs(
+            example("projects/hello_web"),
+            vec![module("slow", 0.25), module("fast", 0.5)],
+            None,
+            greeting,
+        );
+    }
 }
 
 #[test]
@@ -54,19 +58,24 @@ fn mods_find_what_a_scene_places() {
     let scenes = temp.path().join("scenes.json");
     let json = r#"{ "main": [
         { "rune": { "camera": {} } },
-        { "components": { "rune:component/spinner/text": { "text": "Hello from a test" } } }
+        { "components": { "rmod:component/spinner/text": { "text": "Hello from a test" } } }
     ] }"#;
     std::fs::write(&scenes, json).unwrap();
     let project_dir = example("projects/hello_web");
     let greeting = "It shows: Hello from a test";
-    runs(project_dir, spinner(), Some(scenes), greeting);
+    runs(project_dir, vec![spinner()], Some(scenes), greeting);
 }
 
 /// As `interface_works` in `crates/xtask/src/web/test.rs`, in a browser.
 #[test]
 fn mods_use_the_interface() {
     let project_dir = example("projects/hello_world");
-    let said = runs(project_dir, bench("interface"), None, "interface: found 2");
+    let said = runs(
+        project_dir,
+        vec![bench("interface")],
+        None,
+        "interface: found 2",
+    );
     assert_eq!(said, ["interface: changed"]);
 }
 
@@ -75,7 +84,7 @@ fn mods_use_the_interface() {
 fn mods_use_the_standard_library() {
     let project_dir = example("projects/hello_world");
     // Written without the end of a line, just before it exits.
-    let said = runs(project_dir, bench("std"), None, "std: exits");
+    let said = runs(project_dir, vec![bench("std")], None, "std: exits");
     let expected = [
         "std: in parts, \u{3042}",
         "std: args 0",
@@ -112,7 +121,6 @@ fn images_end_it_with_an_error() {
     let of_mod = ModList {
         scenes: None,
         mods: vec![LaunchMod {
-            name: Some("spinner".into()),
             config: Some(file("config.json", r#"{ "image": "mark.png" }"#)),
             ..spinner()
         }],
@@ -168,9 +176,8 @@ fn start(project_dir: PathBuf, mods: PathBuf) -> Child {
 /// The mod of `hello_web`, without a config.
 fn spinner() -> LaunchMod {
     LaunchMod {
-        // Not what the mod calls itself, by which it finds its config.
+        // Not what the mod calls itself.
         id: "text".into(),
-        name: None,
         version: "0.1.0".parse().unwrap(),
         dir: example("projects/hello_web/mods/spinner"),
         entry: "spinner.wasm".into(),
@@ -195,7 +202,6 @@ fn bench(feature: &str) -> LaunchMod {
     assert!(status.success(), "the mod was not built: {status}");
     LaunchMod {
         id: "bench".into(),
-        name: None,
         version: "0.1.0".parse().unwrap(),
         dir: target.join("wasm32-wasip2/release"),
         entry: "bench.wasm".into(),
@@ -209,22 +215,18 @@ fn example(path: &str) -> PathBuf {
     std::path::absolute(examples.join(path)).unwrap()
 }
 
-/// Runs the project in `project_dir` with `module`, and the scenes in the file `scenes`, until that prints a line with `greeting`.
+/// Runs the project in `project_dir` with `mods`, and the scenes in the file `scenes`, until that prints a line with `greeting`.
 /// Returns the lines before it.
 fn runs(
     project_dir: PathBuf,
-    module: LaunchMod,
+    mods: Vec<LaunchMod>,
     scenes: Option<PathBuf>,
     greeting: &str,
 ) -> Vec<String> {
     let temp = tempfile::tempdir().unwrap();
-    let mods = temp.path().join("mods.toml");
-    let list = ModList {
-        scenes,
-        mods: vec![module],
-    };
-    list.write(&mods).unwrap();
-    let mut child = start(project_dir, mods);
+    let path = temp.path().join("mods.toml");
+    ModList { scenes, mods }.write(&path).unwrap();
+    let mut child = start(project_dir, path);
 
     // `Some(line)` for each line of stdout, then `None` once it closes, which happens when
     // the runtime exits.

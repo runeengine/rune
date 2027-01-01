@@ -40,8 +40,16 @@ fn assert_fails(output: &Output, message: &str) {
 }
 
 /// Gives the crate `name` in `dir` the versions the example is locked to, so that its build does
-/// not depend on what was released since.
+/// not depend on what was released since, and the `rune_mod` of this repository.
 fn lock_as_example(dir: &Path, name: &str) {
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rune_mod");
+    let library = library.canonicalize().unwrap();
+    let config = format!(
+        "patch.crates-io.runeengine_mod.path = '{}'\n",
+        library.display()
+    );
+    fs::create_dir_all(dir.join(".cargo")).unwrap();
+    fs::write(dir.join(".cargo/config.toml"), config).unwrap();
     let lock = fs::read_to_string(Path::new(EXAMPLE).join("Cargo.lock")).unwrap();
     let lock = lock.replace("name = \"minimal_mod\"", &format!("name = \"{name}\""));
     fs::write(dir.join("Cargo.lock"), lock).unwrap();
@@ -128,18 +136,13 @@ fn new_mods_are_kept_like_the_example() {
     let module = dir.path().join("minimal_mod");
     let example = Path::new(EXAMPLE);
 
-    for file in ["wit/deps/bevy-ecs.wit", "wit/deps/wasvy-ecs.wit"] {
-        let read = |dir: &Path| fs::read_to_string(dir.join(file)).unwrap();
-        assert_eq!(read(&module), read(example), "{file}");
-    }
     let compat = |dir: &Path| rmod::Manifest::from_mod_dir(dir).unwrap().compat;
     assert_eq!(compat(&module), compat(example));
     let dependency = |dir: &Path| {
         let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
-        let line = manifest
-            .lines()
-            .find(|line| line.starts_with("wit-bindgen"));
-        line.unwrap().to_owned()
+        let line = manifest.lines().find(|line| line.starts_with("rune_mod"));
+        let (_, version) = line.unwrap().split_once("version = \"").unwrap();
+        version.split_once('"').unwrap().0.to_owned()
     };
     assert_eq!(dependency(&module), dependency(example));
 }

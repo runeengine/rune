@@ -1,157 +1,114 @@
 //! Mods that `cargo xtask-web` measures and tests, one for each feature.
 
-use serde_json::{Value, json};
+use rune_mod::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::io::{IsTerminal, Write};
 use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-wit_bindgen::generate!({
-    inline: "
-        package rune:bench;
-
-        world bench {
-            use wasvy:ecs/app@0.0.11.{commands, query};
-            export spawn: func(commands: commands);
-            export idle: func(commands: commands);
-            export move-all: func(query: query);
-            export prepare: func(commands: commands);
-            export change-ALL: func(query: query, commands: commands);
-            export check: func(commands: commands, query: query);
-            include wasvy:ecs/guest@0.0.11;
-        }
-    ",
-    path: [
-        "../../../../examples/projects/hello_web/mods/spinner/wit/deps/bevy-ecs.wit",
-        "../../../../examples/projects/hello_web/mods/spinner/wit/deps/wasvy-ecs.wit",
-    ],
-    world: "rune:bench/bench",
-    generate_all,
-});
-
-use wasvy::ecs::app::{QueryFor, Schedule, System};
-
 /// A component only mods know.
-const MARKER: &str = "bench::Marker";
-const STATE: &str = "bench::State";
-const TRANSFORM: &str = "bevy_transform::components::transform::Transform";
+#[derive(Serialize)]
+struct Marker;
+
+impl Component for Marker {
+    const NAME: &'static str = "bench::Marker";
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct State(u32);
+
+impl Component for State {
+    const NAME: &'static str = "bench::State";
+}
+
+/// That of Bevy, which is the same as `rmod:transform`.
+#[derive(Deserialize)]
+struct BevyTransform {
+    translation: [f32; 3],
+}
+
+impl Component for BevyTransform {
+    const NAME: &'static str = "rune:bevy/bevy_transform::components::transform::Transform";
+}
+
 const ENTITIES: usize = 200;
 const STEPS: u32 = 1_000_000;
 
-struct Bench;
+rune_mod::export!(setup);
 
-impl Guest for Bench {
-    fn setup(app: App) {
-        if cfg!(feature = "interface") {
-            return setup_interface(app);
-        }
-        let spawn = System::new("spawn");
-        spawn.add_commands();
-        app.add_systems(&Schedule::ModStartup, &[&spawn]);
-
-        if cfg!(feature = "entities") {
-            let system = System::new("move-all");
-            system.add_query(&[
-                QueryFor::Mut(TRANSFORM.to_owned()),
-                QueryFor::With(MARKER.to_owned()),
-            ]);
-            app.add_systems(&Schedule::Update, &[&system]);
-        } else {
-            let system = System::new("idle");
-            system.add_commands();
-            app.add_systems(&Schedule::Update, &[&system]);
-        }
+fn setup(app: &mut App) {
+    if cfg!(feature = "interface") {
+        return setup_interface(app);
     }
-
-    fn spawn(commands: Commands) {
-        if cfg!(feature = "std") {
-            return use_std();
-        }
-        println!("Hello from bench!");
-        let transform = json!({
-            "translation": [0.0, 0.0, 0.0],
-            "rotation": [0.0, 0.0, 0.0, 1.0],
-            "scale": [1.0, 1.0, 1.0],
-        });
-        for _ in 0..ENTITIES {
-            commands.spawn(&[
-                (TRANSFORM.to_owned(), transform.to_string().into_bytes()),
-                (MARKER.to_owned(), b"null".to_vec()),
-            ]);
-        }
-    }
-
-    fn idle(_: Commands) {
-        if cfg!(feature = "compute") {
-            std::hint::black_box(compute(STEPS));
-        }
-    }
-
-    fn prepare(commands: Commands) {
-        let kept = commands.spawn_empty();
-        kept.insert(&[state("1")]);
-        commands
-            .entity(&kept.id())
-            .insert(&[(MARKER.to_owned(), b"null".to_vec())]);
-        commands.spawn(&[state("10")]).despawn();
-        commands.spawn(&[state("20")]).try_despawn();
-    }
-
-    fn change_all(query: Query, commands: Commands) {
-        while let Some(result) = query.iter() {
-            let component = result.component(0);
-            assert_eq!(component.get(), b"1");
-            component.set(b"2");
-            assert_eq!(component.get(), b"2");
-            commands
-                .entity(&result.entity())
-                .remove(&[MARKER.to_owned()]);
-            println!("interface: changed");
-        }
-    }
-
-    fn check(commands: Commands, query: Query) {
-        while let Some(result) = query.iter() {
-            let value = result.component(0).get();
-            println!("interface: found {}", String::from_utf8_lossy(&value));
-            commands.entity(&result.entity()).despawn();
-        }
-    }
-
-    fn move_all(query: Query) {
-        while let Some(result) = query.iter() {
-            let transform = result.component(0);
-            let mut value: Value =
-                serde_json::from_slice(&transform.get()).expect("a transform is JSON");
-            let x = value["translation"][0].as_f64().unwrap_or_default();
-            value["translation"][0] = json!(x + 1.0);
-            transform.set(&value.to_string().into_bytes());
-        }
+    app.add_systems(Schedule::Startup, spawn);
+    if cfg!(feature = "entities") {
+        app.add_systems(Schedule::Update, move_all);
+    } else {
+        app.add_systems(Schedule::Update, idle);
     }
 }
 
-/// Uses what the others do not: the rest of the interface, but for `invoke` and `serialize`.
-fn setup_interface(app: App) {
-    let prepare = System::new("prepare");
-    prepare.add_commands();
-    app.add_systems(&Schedule::ModStartup, &[&prepare]);
+fn spawn(commands: Commands) {
+    if cfg!(feature = "std") {
+        return use_std();
+    }
+    println!("Hello from bench!");
+    for _ in 0..ENTITIES {
+        commands.spawn((Transform::default(), Marker));
+    }
+}
 
-    // Names can have words in capitals, which jco itself fails on.
-    let change = System::new("change-ALL");
-    change.add_query(&[
-        QueryFor::With(MARKER.to_owned()),
-        QueryFor::Mut(STATE.to_owned()),
-    ]);
-    change.add_commands();
-    let check = System::new("check");
-    check.add_commands();
-    check.add_query(&[
-        QueryFor::Ref(STATE.to_owned()),
-        QueryFor::Without(MARKER.to_owned()),
-    ]);
-    check.after(&change);
-    app.add_systems(&Schedule::Update, &[&check, &change]);
+fn idle() {
+    if cfg!(feature = "compute") {
+        std::hint::black_box(compute(STEPS));
+    }
+}
+
+fn move_all(query: Query<Mut<Transform>, With<Marker>>) {
+    for mut transform in query {
+        transform.position[0] += 1.0;
+    }
+}
+
+/// Uses what the others do not: the rest of the interface.
+fn setup_interface(app: &mut App) {
+    // Each finds what the one before it did, so it also says whether they run in order.
+    app.add_systems(Schedule::Startup, prepare);
+    app.add_systems(Schedule::Update, (change, check).chain());
+}
+
+fn prepare(commands: Commands) {
+    let kept = commands.spawn_empty();
+    kept.insert(State(1));
+    let position = [1.0, 2.0, 3.0];
+    commands
+        .entity(&kept.id())
+        .insert((Marker, Transform::from_position(position)));
+    commands.spawn(State(10)).despawn();
+    commands.spawn(State(20)).try_despawn();
+}
+
+fn change(query: Query<(Entity, Mut<State>, Mut<Transform>), With<Marker>>, commands: Commands) {
+    for (entity, mut state, mut transform) in query {
+        assert_eq!(*state, State(1));
+        *state = State(2);
+        transform.position[0] += 1.0;
+        commands.entity(&entity).remove::<Marker>();
+        println!("interface: changed");
+    }
+}
+
+fn check(
+    commands: Commands,
+    query: Query<(Entity, Ref<State>, Ref<BevyTransform>), Without<Marker>>,
+) {
+    for (entity, state, transform) in query {
+        assert_eq!(transform.translation, [2.0, 2.0, 3.0]);
+        println!("interface: found {}", state.0);
+        commands.entity(&entity).despawn();
+    }
 }
 
 /// Uses what the standard library needs WASI for, and says what it got.
@@ -191,10 +148,6 @@ fn use_std() {
     std::process::exit(3);
 }
 
-fn state(value: &str) -> (String, Vec<u8>) {
-    (STATE.to_owned(), value.as_bytes().to_vec())
-}
-
 /// Reads and writes memory at random.
 fn compute(steps: u32) -> u32 {
     let mut memory = vec![0u32; 1 << 14];
@@ -209,5 +162,3 @@ fn compute(steps: u32) -> u32 {
     }
     x
 }
-
-export!(Bench);

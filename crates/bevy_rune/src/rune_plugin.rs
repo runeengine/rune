@@ -6,7 +6,7 @@ mod scene;
 
 pub use builder::RunePluginBuilder;
 pub use codec::RefusedImage;
-pub use mods::{ModConfig, ModSource};
+pub use mods::ModSource;
 pub use reader::DirReader;
 pub use scene::Scenes;
 
@@ -131,7 +131,10 @@ impl Plugin for RunePlugin {
             server: app.world().resource::<AssetServer>().clone(),
             refused_image,
         };
-        app.add_plugins((ModRuntimePlugin::default().with_codec(codec), ModHostPlugin));
+        let host = ModHostPlugin {
+            configs: mods::configs(&self.mods),
+        };
+        app.add_plugins((ModRuntimePlugin::default().with_codec(codec), host));
         mods::load_mods_at_startup(app, &self.mods, &self.scenes);
     }
 }
@@ -168,50 +171,6 @@ mod tests {
         assert!(transform.data::<ReflectComponent>().is_some());
         assert!(transform.data::<ReflectSerialize>().is_some());
         assert!(transform.data::<ReflectDeserialize>().is_some());
-    }
-
-    #[test]
-    fn configs_are_components_that_mods_find_by_name() {
-        use bevy::ecs::query::QueryBuilder;
-        use bevy::ecs::world::FilteredEntityRef;
-        use wasvy_runtime::component::{ComponentRef, get_component};
-        use wasvy_runtime::serialize::CodecResource;
-
-        let module = |name: &str, config| ModSource {
-            name: name.to_owned(),
-            dir: std::env::temp_dir().join(name),
-            entry: "mod.wasm".into(),
-            config,
-        };
-        let json = r#"{ "speed": 2 }"#;
-        let config = ModConfig {
-            name: "@alice/ui".to_owned(),
-            json: json.to_owned(),
-        };
-        let mods = vec![module("plain", None), module("ui", Some(config))];
-        let mut app = App::new();
-        app.add_plugins(RunePlugin::builder().minimal(true).mods(mods).build());
-        app.finish();
-        app.cleanup();
-        app.update();
-
-        // As wasvy finds and reads them for a mod.
-        let world = app.world_mut();
-        let mut found = |name: &str| -> Vec<String> {
-            let config = ComponentRef::new(&format!("rune:config/{name}"), world).unwrap();
-            let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
-                .ref_id(config.component_id())
-                .build();
-            let types = world.resource::<AppTypeRegistry>();
-            let codec = world.resource::<CodecResource>();
-            let get = |entity| get_component(&entity, &config, types, codec).unwrap();
-            query
-                .iter(world)
-                .map(|entity| String::from_utf8(get(entity)).unwrap())
-                .collect()
-        };
-        assert_eq!(found("@alice/ui"), [json]);
-        assert!(found("ui").is_empty() && found("plain").is_empty());
     }
 
     /// Reads `<dir>/<path>` as text that says both, and remembers what it was asked for.

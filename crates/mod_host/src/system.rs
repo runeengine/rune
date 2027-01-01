@@ -16,6 +16,9 @@ use wasvy_runtime::system::{ModSystemBuild, ModSystemContext, ModSystemDefinitio
 /// A system, as the `setup` of a mod declared it.
 #[derive(Default, Deserialize)]
 pub struct Declaration {
+    /// What the mod is given to run it.
+    pub id: u32,
+    /// For logs. Others may have the same.
     pub name: String,
     /// The items of a query, or `None` for commands.
     pub params: Vec<Option<Vec<QueryFor>>>,
@@ -33,31 +36,29 @@ pub enum Param {
     Query(usize),
 }
 
-/// The `schedule` of wasvy's interface.
-#[derive(Clone, Deserialize)]
-#[serde(tag = "tag", content = "val", rename_all = "kebab-case")]
+/// The `schedule` of the interface.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Schedule {
-    ModStartup,
+    Startup,
     PreUpdate,
     Update,
     PostUpdate,
     FixedPreUpdate,
     FixedUpdate,
     FixedPostUpdate,
-    Custom(String),
 }
 
 impl From<Schedule> for ModScheduleName {
     fn from(schedule: Schedule) -> Self {
         match schedule {
-            Schedule::ModStartup => Self::ModStartup,
+            Schedule::Startup => Self::ModStartup,
             Schedule::PreUpdate => Self::PreUpdate,
             Schedule::Update => Self::Update,
             Schedule::PostUpdate => Self::PostUpdate,
             Schedule::FixedPreUpdate => Self::FixedPreUpdate,
             Schedule::FixedUpdate => Self::FixedUpdate,
             Schedule::FixedPostUpdate => Self::FixedPostUpdate,
-            Schedule::Custom(name) => Self::Custom(name),
         }
     }
 }
@@ -75,19 +76,22 @@ pub fn discover(module: Module) -> ModDiscovery {
     let names = |indices: &[usize]| {
         indices
             .iter()
-            .map(|index| &systems[*index])
-            .filter(|system| !system.schedules.is_empty())
-            .map(|system| ModSystemName::from(system.name.clone()))
+            .filter(|index| !systems[**index].schedules.is_empty())
+            .map(|index| unique_name(&systems, *index))
             .collect()
     };
-    for system in systems.iter().filter(|s| !s.schedules.is_empty()) {
+    for (index, system) in systems.iter().enumerate() {
+        if system.schedules.is_empty() {
+            continue;
+        }
         let factory = Factory {
             module: module.clone(),
+            id: system.id,
             name: system.name.clone(),
             params: system.params.clone(),
         };
-        let mut definition = ModSystemDefinition::new(system.name.clone(), factory)
-            .in_schedules(system.schedules.iter().cloned().map(Into::into));
+        let mut definition = ModSystemDefinition::new(unique_name(&systems, index), factory)
+            .in_schedules(system.schedules.iter().copied().map(Into::into));
         definition.before = names(&system.before);
         definition.after = names(&system.after);
         discovery.systems.push(definition);
@@ -95,8 +99,14 @@ pub fn discover(module: Module) -> ModDiscovery {
     discovery
 }
 
+/// `wasvy_runtime` refuses two systems of a mod with the same name.
+fn unique_name(systems: &[Declaration], index: usize) -> ModSystemName {
+    ModSystemName::from(format!("{}#{index}", systems[index].name))
+}
+
 struct Factory {
     module: Arc<Module>,
+    id: u32,
     name: String,
     params: Vec<Option<Vec<QueryFor>>>,
 }
@@ -104,6 +114,7 @@ struct Factory {
 /// What a system keeps between its runs.
 struct Input {
     module: Arc<Module>,
+    id: u32,
     name: String,
     params: Vec<Param>,
     queries: Vec<Vec<Fetched>>,
@@ -137,6 +148,7 @@ impl ModSystemBuild for Factory {
         }
         let input = Input {
             module: self.module.clone(),
+            id: self.id,
             name: self.name.clone(),
             params,
             queries,
@@ -152,7 +164,7 @@ impl ModSystemBuild for Factory {
 fn run(input: Local<Input>, mut params: Params) -> bevy::ecs::error::Result {
     trace!("Running system \"{}\"", input.name);
     let result = running(&mut params, &input.queries, || {
-        input.module.run(&input.name, &input.params)
+        input.module.run(input.id, &input.params)
     });
     result.map_err(|e| e.context(format!("mod system `{}` failed", input.name)))?;
     Ok(())

@@ -1,7 +1,7 @@
 # Writing a mod
 
-Mods are written in Rust for now, with [wasvy](https://github.com/wasvy-org/wasvy). Besides
-[`rune`](installing.md), this takes [Rust](https://rustup.rs) and its target for WebAssembly
+Mods are written in Rust for now, with the library
+[`rune_mod`](https://github.com/runeengine/rune/tree/main/crates/rune_mod). Besides [`rune`](installing.md), this takes [Rust](https://rustup.rs) and its target for WebAssembly
 components:
 
 ```sh
@@ -25,8 +25,6 @@ It makes a mod that logs a message and spawns an entity when it is loaded:
   Its first line, `#:schema`, lets text editors with support for TOML, such as Taplo (Even Better TOML) and Tombi,
   complete and check it. To have that in another `rmod.toml`, copy the line.
 - `Cargo.toml` and `src/lib.rs`, the crate it is built from.
-- `wit/world.wit`, which names the systems the mod exports, and `wit/deps`, the interfaces of
-  wasvy.
 
 The mod is named as its directory, or by `--name`. Names have only lowercase letters, digits, `_`
 and `-`. To start a mod in a directory that is there, use `rune scribe init` in it: it keeps the
@@ -66,6 +64,52 @@ version = { from = "Cargo.toml" }
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
 `[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.
 
+## Systems and components
+
+A mod is made of systems: functions that run when the mod is loaded, or in every frame. `setup` says which there are
+and when they run. What a function takes says what it needs:
+
+```rust
+use rune_mod::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Enemy {
+    speed: f32,
+}
+
+impl Component for Enemy {
+    const NAME: &'static str = "rmod:component/my_mod/enemy";
+}
+
+rune_mod::export!(setup);
+
+fn setup(app: &mut App) {
+    app.add_systems(Schedule::Startup, spawn);
+    app.add_systems(Schedule::Update, walk);
+}
+
+fn spawn(commands: Commands) {
+    commands.spawn((Enemy { speed: 2.0 }, Transform::default()));
+}
+
+fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
+    for (mut transform, enemy) in enemies {
+        transform.position[0] += enemy.speed;
+    }
+}
+```
+
+- **`Commands`** spawn and change entities, once the system has run.
+- **`Query`** goes through the entities that have some components: `Ref` to read one, `Mut` to change it too, and
+  `Entity` for the entity itself. A second type narrows it down, such as `Query<Ref<Enemy>, Without<Transform>>`.
+- **Nothing in memory stays** from one run to the next, not even a `static`. Keep it in components.
+- **Systems run in any order** in a frame, unless they are chained: `(walk, attack).chain()`.
+
+The name of a component says whose it is. `Transform` comes with the library, and every runtime has it. Your own are
+called `rmod:component/<name of the mod>/<component>`. Those of Bevy are `rune:bevy/` and the path of the type. A mod
+with such a one runs only with Rune, and may have to change with Bevy.
+
 ## Using other mods
 
 A mod that needs others names them in `rmod.toml`, with the versions that will do:
@@ -100,39 +144,33 @@ schema = "config.schema.json"
 ```
 
 The project then [writes the values](running-a-project.md#configs-of-mods), which are checked by the
-schema. The mod gets them as JSON, in a component of its own that is named after `name` in
-`rmod.toml`. A system asks for it as for any other, and gets it as a `query`, which `wit/world.wit` has to
-say too:
+schema. A system takes them as a `Config`:
 
 ```rust
-const CONFIG: &str = "rune:config/my_mod";
-
 #[derive(serde::Deserialize)]
 #[serde(default)]
-struct Config {
-    speed: f64,
+struct Settings {
+    speed: f32,
 }
 
-impl Default for Config {
+impl Default for Settings {
     fn default() -> Self {
         Self { speed: 0.02 }
     }
 }
 
-// In `setup`:
-spin.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
-
-// In the system, whose parameter `config` is that query:
-if let Some(found) = config.iter() {
-    let config: Config = serde_json::from_slice(&found.component(0).get()).unwrap();
+fn spin(settings: Config<Settings>, transforms: Query<Mut<Transform>>) {
+    for mut transform in transforms {
+        transform.rotate_z(settings.speed);
+    }
 }
 ```
 
 - Values that the project leaves out are missing, even those with a `default` in the schema. That is
   only for people to read, so the mod has to have the same.
-- `setup` cannot read the config, only systems can.
-- A system that asks for a large config in every frame reads all of it each time. Read such a one once, in
-  `ModStartup`.
+- In `setup`, `config::<Settings>()` gives the same. So a mod can leave out a system that is turned off.
+- A system that takes a large config in every frame reads all of it each time. Read such a one once, in
+  `Schedule::Startup`, and keep what you need in components.
 
 ### What only the project may decide
 
@@ -190,11 +228,27 @@ the path of an image:
 ```
 
 `rune run` and `rune pack` then check that the file is there. `"file"` in place of `"image"` takes any
-file. In a component, an asset is its path, so this shows the image:
+file. In a component of Bevy, an asset is its path, so this shows the image:
 
 ```rust
-let sprite = serde_json::json!({ "image": { "Path": config.image } });
-commands.spawn(&[("bevy_sprite::sprite::Sprite".to_owned(), serde_json::to_vec(&sprite).unwrap())]);
+#[derive(serde::Serialize)]
+struct Sprite {
+    image: Asset,
+}
+
+#[derive(serde::Serialize)]
+enum Asset {
+    Path(String),
+}
+
+impl Component for Sprite {
+    const NAME: &'static str = "rune:bevy/bevy_sprite::sprite::Sprite";
+}
+
+fn show(commands: Commands, settings: Config<Settings>) {
+    let image = Asset::Path(settings.image.clone());
+    commands.spawn(Sprite { image });
+}
 ```
 
 The runtime has to have been built with what draws it, as those of the toolchains are. Fonts cannot be used

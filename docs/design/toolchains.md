@@ -345,13 +345,12 @@ store.
   entry = "physics.wasm"                          # the component, relative to `dir`
 
   # Only for a mod that takes a config:
-  name = "@alice/physics"                         # the mod's own name
   config = "/home/me/.rune/cache/runs/.../config/physics.json"   # absolute
   ```
 
   The front reads, checks and converts the [configs](mod-config.md#passing-them-to-the-mod), and
   the runtime gives each mod its JSON as it is. It does the same with the [scenes](placing.md#passing-them-to-the-runtime),
-  of which the runtime spawns `main`. `scenes`, `name` and `config` came after the first runtimes, which refuse a
+  of which the runtime spawns `main`. `scenes` and `config` came after the first runtimes, which refuse a
   list with them.
 
   Mods are loaded in the order listed. The front writes it to a fixed path per project,
@@ -675,7 +674,7 @@ registries move at different speeds:
 | Front | `runeengine_cli` | Auto-updated; released often |
 | rpak app | `runeengine_rpak_app` | Updated on players' machines, at the pace of the app |
 | Registries | `runeengine_rmod_registry`, `runeengine_rpak_registry`, `runeengine_accounts_server`, `runeengine_accounts_api`, `runeengine_registry_core` | Upgraded by each self-hoster at their own pace |
-| Each on its own | `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_rpak_site`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
+| Each on its own | `runeengine_mod`, `runeengine_manifest`, `runeengine_rmod_manifest`, `runeengine_rpak_manifest`, `runeengine_rmod_api`, `runeengine_toolchain`, `runeengine_rmod`, `runeengine_rpak`, `runeengine_rpak_site`, `runeengine_scribe*`, `runeengine_rmod_client`, `runeengine_rpak_client` | Whenever they change; see [Shared crates](#shared-crates) |
 
 - Crates within a release share its version and move in lockstep.
 - **The rpak app is a release of its own**, although it is a front too (see
@@ -938,6 +937,7 @@ or re-export:
 | `bevy_rune` | `bevy` (`RunePlugin` implements `Plugin`) |
 | `runeengine_mod_host` | `bevy` (`ModHostPlugin` implements `Plugin`) |
 | `runeengine` | `bevy` (`Rune::run` returns `AppExit`) |
+| `runeengine_mod` | `serde`, `wit-bindgen` (through `rune_mod::api`) |
 | `runeengine_rmod_api` | `semver`, `jiff`, `serde` |
 | `runeengine_rmod_manifest` | `semver`, `serde`, `serde_json` |
 | `runeengine_rpak_manifest`, `runeengine_manifest`, `runeengine_toolchain` | `semver`, `serde` |
@@ -950,8 +950,8 @@ or re-export:
 - Crates not published yet and not in the table (`rpak_client`) join the table when they are.
 - The workspace crates a crate exposes are left out: they follow the same rule through
   their own versions.
-- `wasvy_runtime` is not in the API of `bevy_rune` or `runeengine_mod_host` today; raising it changes what mods can call,
-  which the mod host API's own version says. It joins the table if a type of it is
+- `wasvy_runtime` is not in the API of `bevy_rune` or `runeengine_mod_host` today; mods only see `rmod:api`, which
+  has a version of its own. It joins the table if a type of it is
   exposed.
 - The list is kept by hand, in the pull request that exposes a dependency or stops
   exposing it. Should it drift, `cargo public-api` can list what each crate exposes.

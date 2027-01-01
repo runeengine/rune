@@ -10,7 +10,7 @@ import type * as Compiler from "compiler";
 import type { Build } from "./pkg/build.js";
 import type { Request, Response } from "./messages.js";
 import type { Prepared } from "./prepared.js";
-import initRpak, { open, type Config, type Project } from "./rpak.js";
+import initRpak, { open, type Project } from "./rpak.js";
 
 /** In every browser that has OPFS, but not in TypeScript's types. */
 declare global {
@@ -25,7 +25,7 @@ interface Info {
   checked: string;
   name: string;
   title: string;
-  mods: { name: string; hash: string; config?: Config }[];
+  mods: { name: string; hash: string; config?: string }[];
   scenes?: string;
   assets: string[];
 }
@@ -88,7 +88,7 @@ async function prepare(rpak: Blob, development: boolean): Promise<Prepared> {
         file = await keptFile(compiled, [hash]);
       }
       mods.push([name, file]);
-      if (config) configs.push([name, config.mod, config.json]);
+      if (config) configs.push([name, config]);
     }
 
     const dir = await rpaks.getDirectoryHandle(id);

@@ -18,8 +18,8 @@ interface = []
 std = []
 
 [dependencies]
-serde_json = "1"
-wit-bindgen = "0.64.1"
+rune_mod = { package = "runeengine_mod", version = "0.1.0", path = "../../../rune_mod" }
+serde = { version = "1", features = ["derive"] }
 
 # A mod is a standalone crate.
 [workspace]

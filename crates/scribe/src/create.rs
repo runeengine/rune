@@ -6,23 +6,14 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-/// The files of a new mod, a crate written with wasvy, by their paths in the mod directory.
+/// The files of a new mod, a crate written with `rune_mod`, by their paths in the mod directory.
 ///
 /// `rmod.toml` is the last: if writing one before it fails, the directory is not a mod, and can
 /// be tried again.
-const TEMPLATE: [(&str, &str); 7] = [
+const TEMPLATE: [(&str, &str); 4] = [
     (".gitignore", include_str!("../template/gitignore.in")),
     ("Cargo.toml", include_str!("../template/Cargo.toml.in")),
     ("src/lib.rs", include_str!("../template/lib.rs.in")),
-    ("wit/world.wit", include_str!("../template/wit/world.wit")),
-    (
-        "wit/deps/bevy-ecs.wit",
-        include_str!("../template/wit/deps/bevy-ecs.wit"),
-    ),
-    (
-        "wit/deps/wasvy-ecs.wit",
-        include_str!("../template/wit/deps/wasvy-ecs.wit"),
-    ),
     (MANIFEST_FILE_NAME, include_str!("../template/rmod.toml.in")),
 ];
 

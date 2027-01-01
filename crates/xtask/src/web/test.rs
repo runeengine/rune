@@ -231,7 +231,7 @@ async fn std_works(browser: &Browser, site: &Site, rpak: &[u8]) -> Result<()> {
     page.choose_contents("input", rpak).await?;
     // Written without the end of a line, just before it exits.
     page.wait_for_log("std: exits").await?;
-    page.wait_for_log("system `spawn` failed").await?;
+    page.wait_for_log("system `bench::spawn` failed").await?;
     let expected = [
         "std: in parts, \u{3042}",
         "std: to stderr",

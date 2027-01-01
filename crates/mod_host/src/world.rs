@@ -1,7 +1,8 @@
 //! What mods can do to the world while one of their systems runs. The engines call this for the
 //! functions that mods import.
 
-use crate::query::{BoxedBuilder, Fetched, Queries};
+use crate::names::{Named, transform_from_json, transform_to_json};
+use crate::query::{BoxedBuilder, Component, Fetched, Queries};
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::system::{ParamBuilder, ParamSetBuilder, SystemParam, SystemParamBuilder};
 use bevy::prelude::*;
@@ -10,10 +11,7 @@ use std::ptr::NonNull;
 use wasvy_runtime::commands::RuntimeCommands;
 use wasvy_runtime::component::{
     WasmComponentRegistry, get_component, insert_component, remove_component, set_component,
-    with_component_mut, with_component_ref,
 };
-use wasvy_runtime::methods::MethodTarget;
-use wasvy_runtime::prelude::FunctionIndex;
 use wasvy_runtime::serialize::CodecResource;
 
 /// The params of every mod's system.
@@ -24,7 +22,6 @@ pub struct Params<'w, 's> {
     pub type_registry: Res<'w, AppTypeRegistry>,
     pub codec: Res<'w, CodecResource>,
     pub wasm_registry: Res<'w, WasmComponentRegistry>,
-    pub function_index: Res<'w, FunctionIndex>,
     pub queries: Queries<'w, 's>,
 }
 
@@ -35,7 +32,6 @@ pub fn params(queries: Vec<BoxedBuilder>) -> impl SystemParamBuilder<Params<'sta
         type_registry: ParamBuilder,
         codec: ParamBuilder,
         wasm_registry: ParamBuilder,
-        function_index: ParamBuilder,
         queries: ParamSetBuilder(queries),
     }
 }
@@ -93,27 +89,38 @@ pub fn spawn() -> Result<Entity> {
     access(|r| Ok(r.params.commands.spawn_empty().id()))
 }
 
-pub fn insert(entity: Entity, type_path: String, value: Vec<u8>) -> Result<()> {
+pub fn insert(entity: Entity, name: String, value: Vec<u8>) -> Result<()> {
     access(|r| {
-        insert_component(
-            &mut r.params.commands,
-            &r.params.type_registry,
-            &r.params.codec,
-            entity,
-            type_path,
-            value,
-        )
+        let params = &mut r.params;
+        match Named::parse(name, &params.type_registry)? {
+            Named::Transform => {
+                let transform = transform_from_json(&value)?;
+                params.commands.entity(entity).insert(transform);
+                Ok(())
+            }
+            Named::Path(path) => insert_component(
+                &mut params.commands,
+                &params.type_registry,
+                &params.codec,
+                entity,
+                path,
+                value,
+            ),
+        }
     })
 }
 
-pub fn remove(entity: Entity, type_path: String) -> Result<()> {
+pub fn remove(entity: Entity, name: String) -> Result<()> {
     access(|r| {
-        remove_component(
-            &mut r.params.commands,
-            &r.params.wasm_registry,
-            entity,
-            type_path,
-        );
+        let params = &mut r.params;
+        match Named::parse(name, &params.type_registry)? {
+            Named::Transform => {
+                params.commands.entity(entity).remove::<Transform>();
+            }
+            Named::Path(path) => {
+                remove_component(&mut params.commands, &params.wasm_registry, entity, path);
+            }
+        }
         Ok(())
     })
 }
@@ -144,12 +151,16 @@ pub fn get(query: usize, entity: Entity, index: usize) -> Result<Vec<u8>> {
     access(|r| {
         let component = r.fetched(query, index)?.component.clone();
         let query = r.params.queries.get_mut(query);
-        get_component(
-            &query.get(entity)?,
-            &component,
-            &r.params.type_registry,
-            &r.params.codec,
-        )
+        let entity = query.get(entity)?;
+        match component {
+            Component::Transform => transform_to_json(entity.get().expect("the query asks for it")),
+            Component::Other(component) => get_component(
+                &entity,
+                &component,
+                &r.params.type_registry,
+                &r.params.codec,
+            ),
+        }
     })
 }
 
@@ -157,54 +168,24 @@ pub fn set(query: usize, entity: Entity, index: usize, value: Vec<u8>) -> Result
     access(|r| {
         let fetched = r.fetched(query, index)?;
         if !fetched.mutable {
-            bail!("Component is not mutable!");
+            bail!("the system did not ask to change this component");
         }
         let component = fetched.component.clone();
         let mut query = r.params.queries.get_mut(query);
-        set_component(
-            &mut query.get_mut(entity)?,
-            &component,
-            value,
-            &r.params.type_registry,
-            &r.params.codec,
-        )
-    })
-}
-
-/// Calls a method that Bevy's reflection knows, with its arguments as JSON.
-pub fn invoke(
-    query: usize,
-    entity: Entity,
-    index: usize,
-    method: &str,
-    params: &[u8],
-) -> Result<Vec<u8>> {
-    access(|r| {
-        let fetched = r.fetched(query, index)?;
-        let (component, mutable) = (fetched.component.clone(), fetched.mutable);
-        let registry = &r.params.type_registry;
-        let call = |target: MethodTarget<'_>| {
-            let (path, codec) = (component.type_path(), &r.params.codec);
-            r.params
-                .function_index
-                .invoke(path, method, target, params, registry, codec)
-        };
-        let mut query = r.params.queries.get_mut(query);
-        if mutable {
-            let mut entity = query.get_mut(entity)?;
-            with_component_mut(&mut entity, &component, registry, |value| {
-                call(MethodTarget::Write(value))
-            })
-        } else {
-            let entity = query.get(entity)?;
-            with_component_ref(&entity, &component, registry, |value| {
-                call(MethodTarget::Read(value))
-            })
+        let mut entity = query.get_mut(entity)?;
+        match component {
+            Component::Transform => {
+                let transform = transform_from_json(&value)?;
+                *entity.get_mut().expect("the query asks for it") = transform;
+                Ok(())
+            }
+            Component::Other(component) => set_component(
+                &mut entity,
+                &component,
+                value,
+                &r.params.type_registry,
+                &r.params.codec,
+            ),
         }
     })
-}
-
-/// The name of the format that components are passed in.
-pub fn codec() -> Result<String> {
-    access(|r| Ok(r.params.codec.get_type()))
 }

@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-wit-bindgen = "0.64.1"
+rune_mod = { package = "runeengine_mod", version = "0.1.0" }
 
 # Not a member of a workspace in a directory above this one.
 [workspace]

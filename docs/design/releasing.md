@@ -254,7 +254,7 @@ dependencies, the test mod's lockfile included; CI tests them like any other. It
 release only once it has been out for a week, so that a compromised one is more likely to
 have been pulled first. Dependabot does not update the actionlint image (named by digest in
 `ci.yml`), the zizmor version given to its action, or cargo-deny: those are raised by hand.
-Nor does it raise wasmparser and oxc, which are kept at the versions jco uses, and raised with it.
+Nor does it raise oxc, which is kept at the version jco uses, and raised with it.
 
 ### Dependabot
 
@@ -534,6 +534,9 @@ runtime's with 0.0.1. The steps, for a new crate:
    `runeengine_mod_host`, has to be there before that release instead: the job
    [`crates`](#crates) could not publish the one that depends on it. Since the workflow refuses a
    version that is already published, publish a pre-release by hand (`0.0.3-alpha.1` for 0.0.3).
+
+   `runeengine_mod` has to be there before the next release of the front: the mods that `scribe new` starts depend on
+   it, and do not build without it. Nor do they run before the next release of the runtime, the first with `rmod:api`.
 2. **Token**: signed in to crates.io as the maintainer, create an API token with the
    `publish-new` scope alone, limited to the crate names `runeengine*` and `bevy_rune`, that
    expires the next day. It is never stored: not in GitHub, and not with `cargo login`, which

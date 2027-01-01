@@ -11,8 +11,8 @@
 
 ### Changed
 
-- Breaking: `LaunchMod` has new fields, `name` and `config`, for a mod that takes a config. Lists with
-  such a mod cannot be read by earlier versions.
+- Breaking: `LaunchMod` has a new field, `config`, for a mod that takes one. Lists with such a mod cannot be read by
+  earlier versions.
 - Breaking: `ModList` has a new field, `scenes`, for a project that has any. Lists with it cannot be read by earlier
   versions.
 

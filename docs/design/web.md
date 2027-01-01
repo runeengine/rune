@@ -117,7 +117,7 @@ The runtime trusts compiled mods as it does its own code. They are never taken f
 only from the compiler here. They are JavaScript, run as a module from a `blob:` URL, which
 a content security policy has to allow.
 
-[jco](https://github.com/bytecodealliance/jco) needs a host for the interface of wasvy: the
+[jco](https://github.com/bytecodealliance/jco) needs a host for the [interface of mods](mod-api.md): the
 `mod_host` crate, with its `ts/host.ts`. Natively the same crate runs mods with wasmtime, in place of
 `wasvy_wasm`. What mods do to the world is the same code for both; only how a mod is loaded and called, and how it
 gets its handles and WASI, is written twice. It is written against the public API of `wasvy_runtime`, so that no
@@ -163,8 +163,4 @@ and mods have to work alike. With many small
 systems it would add up: keeping the instance took a run from 0.36 ms to 0.07 ms in a test outside
 Bevy. But a mod could then keep state between runs, which it cannot natively.
 
-What `mod_host` does not do, natively either: methods that a host adds to wasvy's interface are not supported, only
-the interface itself.
-
-Not tried: browsers other than Chromium, a real GPU, input, sound, large projects, and calling
-methods of components (`invoke`).
+Not tried: browsers other than Chromium, a real GPU, input, sound, and large projects.

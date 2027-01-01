@@ -1,7 +1,7 @@
 // Runs the mods that ../../wasvy_jco_compiler compiled, for the runtime: ../src/browser.rs has the other
 // half.
 //
-// The classes are the resources of the wasvy:ecs/app interface. A mod only gets handles of
+// The classes are the resources of the rmod:api interfaces. A mod only gets handles of
 // them, so it cannot make up an entity or a query.
 
 import type { Host } from "runtime";
@@ -17,27 +17,33 @@ type Instantiate = (
   ) => WebAssembly.Instance,
 ) => Exports;
 
-/** What a mod exports: `setup`, and its systems. */
-type Exports = Record<string, (...params: (App | Commands | Query)[]) => void>;
+/** What a mod exports. */
+interface Exports {
+  setup(app: App): void;
+  run(system: number, params: Param[]): void;
+}
+
+type Param = { tag: "commands"; val: Commands } | { tag: "query"; val: Query };
 
 interface Mod {
   instantiate: Instantiate;
   modules: Map<string, WebAssembly.Module>;
+  /** JSON in UTF-8. */
+  config: Uint8Array;
 }
 
-/** The `schedule` of wasvy's interface. */
-type Schedule = { tag: string; val?: string };
-/** Its `query-for`. */
+/** The `query-for` of the interface. */
 type QueryFor = { tag: "ref" | "mut" | "with" | "without"; val: string };
-/** Its `bundle`: components by the path of their type. */
-type Bundle = [type: string, value: Uint8Array][];
+/** Its `components`, by name. */
+type Components = [name: string, value: Uint8Array][];
 
 /** `Declaration` in ../src/system.rs. */
 interface Declaration {
+  id: number;
   name: string;
   /** The items of a query, or `null` for commands. */
   params: (QueryFor[] | null)[];
-  schedules: Schedule[];
+  schedules: string[];
   before: number[];
   after: number[];
 }
@@ -46,6 +52,8 @@ interface Declaration {
 let host: Host;
 /** The systems the mod declares, while its `setup` runs. */
 let declared: Declaration[] | undefined;
+/** The mod of which something runs. */
+let running: Mod | undefined;
 /** Compiled mods by id. */
 const mods = new Map<number, Mod>();
 let nextId = 0;
@@ -54,8 +62,8 @@ export function init(runtime: Host): void {
   host = runtime;
 }
 
-/** Loads what `compile` in ../../wasvy_jco_compiler gave, and returns its id. */
-export async function load(packed: Uint8Array<ArrayBuffer>): Promise<number> {
+/** Loads what `compile` in ../../wasvy_jco_compiler gave, and returns its id. `json` is its config. */
+export async function load(packed: Uint8Array<ArrayBuffer>, json: string): Promise<number> {
   const files = unpack(packed);
   const js = URL.createObjectURL(new Blob([files.get("mod.js")!], { type: "text/javascript" }));
   files.delete("mod.js");
@@ -63,7 +71,7 @@ export async function load(packed: Uint8Array<ArrayBuffer>): Promise<number> {
     const { instantiate }: { instantiate: Instantiate } = await import(js);
     const modules = new Map<string, WebAssembly.Module>();
     for (const [name, wasm] of files) modules.set(name, await WebAssembly.compile(wasm));
-    mods.set(nextId, { instantiate, modules });
+    mods.set(nextId, { instantiate, modules, config: new TextEncoder().encode(json) });
     return nextId++;
   } finally {
     URL.revokeObjectURL(js);
@@ -87,40 +95,32 @@ export function setup(id: number): string {
     flush();
   }
   declared = undefined;
+  running = undefined;
   return JSON.stringify({ systems, error });
 }
 
-/** Runs a system in a new instance of the mod, as wasvy does. `params`: a query, or -1 for commands. */
-export function run(id: number, system: string, params: Int32Array): void {
-  const name = exportName(system);
-  const exports = instance(id);
-  if (!Object.hasOwn(exports, name) || name.startsWith("_")) {
-    throw new Error(`Missing ${system} function`);
-  }
+/** Runs the system that the mod calls `system`, in a new instance. `params`: a query, or -1 for commands. */
+export function run(id: number, system: number, params: Int32Array): void {
+  const param = (query: number): Param =>
+    query < 0 ? { tag: "commands", val: new Commands() } : { tag: "query", val: new Query(query) };
   try {
-    exports[name](...Array.from(params, (id) => (id < 0 ? new Commands() : new Query(id))));
+    instance(id).run(system, Array.from(params, param));
   } catch (e) {
     throw new Error(message(e));
   } finally {
     flush();
+    running = undefined;
   }
 }
 
 function instance(id: number): Exports {
-  const { instantiate, modules } = mods.get(id)!;
+  running = mods.get(id)!;
+  const { instantiate, modules } = running;
   return instantiate(
     (name) => modules.get(name)!,
     imports,
     (module, imports) => new WebAssembly.Instance(module, imports),
   );
-}
-
-/**
- * The name jco gives the export `name`: `my-system` is `mySystem`. The compiler makes names
- * lowercase before jco gets them, so `my-HTTP-system` is `myHttpSystem`.
- */
-function exportName(name: string): string {
-  return name.toLowerCase().replace(/-(.)/g, (_, letter: string) => letter.toUpperCase());
 }
 
 function message(e: unknown): string {
@@ -135,25 +135,26 @@ function unpack(packed: Uint8Array<ArrayBuffer>): Map<string, Uint8Array<ArrayBu
 }
 
 function declaring(): Declaration[] {
-  if (declared === undefined) throw new Error("Systems can only be modified in a setup function");
+  if (declared === undefined) throw new Error("systems can only be declared in `setup`");
   return declared;
 }
 
 class App {
-  addSystems(schedule: Schedule, systems: System[]): void {
+  addSystems(schedule: string, systems: System[]): void {
     declaring();
     for (const system of systems) system.declaration.schedules.push(schedule);
   }
 }
 
 class System {
-  readonly id: number;
+  /** Its place among those declared. */
+  readonly index: number;
   readonly declaration: Declaration;
 
-  constructor(name: string) {
+  constructor(id: number, name: string) {
     const systems = declaring();
-    this.id = systems.length;
-    this.declaration = { name, params: [], schedules: [], before: [], after: [] };
+    this.index = systems.length;
+    this.declaration = { id, name, params: [], schedules: [], before: [], after: [] };
     systems.push(this.declaration);
   }
   addCommands(): void {
@@ -163,10 +164,10 @@ class System {
     this.declaration.params.push(items);
   }
   before(other: System): void {
-    this.declaration.before.push(other.id);
+    this.declaration.before.push(other.index);
   }
   after(other: System): void {
-    this.declaration.after.push(other.id);
+    this.declaration.after.push(other.index);
   }
 }
 
@@ -182,9 +183,9 @@ class Commands {
   spawnEmpty(): EntityCommands {
     return new EntityCommands(host.spawn());
   }
-  spawn(bundle: Bundle): EntityCommands {
+  spawn(components: Components): EntityCommands {
     const commands = this.spawnEmpty();
-    commands.insert(bundle);
+    commands.insert(components);
     return commands;
   }
   entity({ entity }: Entity): EntityCommands {
@@ -201,11 +202,11 @@ class EntityCommands {
   id(): Entity {
     return new Entity(this.entity);
   }
-  insert(bundle: Bundle): void {
-    for (const [type, value] of bundle) host.insert(this.entity, type, value);
+  insert(components: Components): void {
+    for (const [name, value] of components) host.insert(this.entity, name, value);
   }
-  remove(types: string[]): void {
-    for (const type of types) host.remove(this.entity, type);
+  remove(names: string[]): void {
+    for (const name of names) host.remove(this.entity, name);
   }
   despawn(): void {
     host.despawn(this.entity);
@@ -263,30 +264,13 @@ class Component {
   set(value: Uint8Array): void {
     host.set(this.query, this.entity, this.index, value);
   }
-  invoke(method: string, params: Uint8Array): Uint8Array {
-    return host.invoke(this.query, this.entity, this.index, method, params);
-  }
-}
-
-class Serialize {
-  getType(): string {
-    return host.codec();
-  }
 }
 
 const interfaces: Record<string, object> = {
   ...wasi,
-  "wasvy:ecs/app": {
-    App,
-    Commands,
-    Component,
-    Entity,
-    EntityCommands,
-    Query,
-    QueryResult,
-    Serialize,
-    System,
-  },
+  "rmod:api/app": { App, System },
+  "rmod:api/config": { get: () => running!.config },
+  "rmod:api/ecs": { Commands, Component, Entity, EntityCommands, Query, QueryResult },
 };
 
 /** What mods import. One that needs anything else cannot run, as natively. */

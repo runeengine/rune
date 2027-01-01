@@ -1,0 +1,128 @@
+/// What mods can use of a runtime, whatever that is made with. See docs/design/mod-api.md in the
+/// repository of Rune.
+package rmod:api@0.1.0;
+
+world guest {
+	import config;
+	use app.{app, param};
+
+	/// Runs once when the mod is loaded, to declare its systems.
+	export setup: func(app: app);
+
+	/// Runs the system that was declared with this `id`. `params` are what it asked for, in that order.
+	///
+	/// Each run has a new instance of the mod, so nothing that the mod keeps in its memory stays.
+	export run: func(id: u32, params: list<param>);
+}
+
+interface types {
+	/// A value as JSON, in UTF-8.
+	type json = list<u8>;
+
+	/// What a component is called:
+	///
+	/// - `rmod:transform` is one that every runtime has.
+	/// - `rmod:component/<mod>/<name>` is one that the mod describes in its `rmod.toml`.
+	/// - `rune:bevy/<type path>` is a type of Bevy, which only Rune has.
+	/// - Any other without `rmod:` or `rune:` before it is one that mods have among themselves.
+	type name = string;
+}
+
+interface app {
+	use ecs.{commands, query, query-for};
+
+	/// Takes the systems of the mod. Only there during `setup`.
+	resource app {
+		add-systems: func(schedule: schedule, systems: list<borrow<system>>);
+	}
+
+	/// A system that is being declared. Only works during `setup`.
+	resource system {
+		/// `id` is what `run` is called with, and `name` is for logs.
+		constructor(id: u32, name: string);
+
+		/// Runs this one after `other`, in the schedules that both are in.
+		after: func(other: borrow<system>);
+		before: func(other: borrow<system>);
+
+		// What it is called with, in this order.
+		add-commands: func();
+		add-query: func(query: list<query-for>);
+	}
+
+	variant param {
+		commands(commands),
+		query(query),
+	}
+
+	enum schedule {
+		/// Once, when the mod is loaded.
+		startup,
+		pre-update,
+		/// Every frame.
+		update,
+		post-update,
+		fixed-pre-update,
+		/// In steps of a fixed time, so none or several times in a frame.
+		fixed-update,
+		fixed-post-update,
+	}
+}
+
+interface ecs {
+	use types.{json, name};
+
+	/// Changes what is in the world, after the system has run.
+	resource commands {
+		spawn-empty: func() -> entity-commands;
+		spawn: func(components: components) -> entity-commands;
+		entity: func(entity: borrow<entity>) -> entity-commands;
+	}
+
+	resource entity-commands {
+		id: func() -> entity;
+		/// Replaces those that are there already.
+		insert: func(components: components);
+		remove: func(names: list<name>);
+		/// Warns if the entity is gone.
+		despawn: func();
+		try-despawn: func();
+	}
+
+	resource entity {}
+
+	/// The entities that have what was asked for.
+	resource query {
+		/// The next one, or `none` after the last.
+		iter: func() -> option<query-result>;
+	}
+
+	resource query-result {
+		entity: func() -> entity;
+		/// By its place among the `ref` and `mut` that were asked for. Traps if there is none.
+		component: func(index: u8) -> component;
+	}
+
+	resource component {
+		get: func() -> json;
+		/// At once. Traps if it was not asked for with `mut`.
+		set: func(value: json);
+	}
+
+	type components = list<tuple<name, json>>;
+
+	variant query-for {
+		ref(name),
+		mut(name),
+		%with(name),
+		without(name),
+	}
+}
+
+interface config {
+	use types.{json};
+
+	/// The config the project gives this mod, by its schema. `{}` if there is none.
+	/// Also works in `setup`.
+	get: func() -> json;
+}

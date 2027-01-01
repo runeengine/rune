@@ -14,14 +14,14 @@ pub const COMPONENTS: [(&str, &str); 3] = [
 
 /// What the runtime calls `component` of the mod whose own name is `name`: mods find entities by it.
 pub fn component_name(name: &str, component: &str) -> String {
-    format!("rune:component/{name}/{component}")
+    format!("rmod:component/{name}/{component}")
 }
 
 /// What the runtime gets of `scenes`, which are by their names. `mod_name` gives the own name of a mod by the alias
 /// that the project has for it. Nothing else is checked.
 ///
 /// ```json
-/// { "main": [{ "name": "boss", "rune": { "camera": {} }, "components": { "rune:component/a/b": {} } }] }
+/// { "main": [{ "name": "boss", "rune": { "camera": {} }, "components": { "rmod:component/a/b": {} } }] }
 /// ```
 pub fn scenes_to_json<'a>(
     scenes: &BTreeMap<String, Scene>,
@@ -76,7 +76,7 @@ mod tests {
                 {
                     "name": "boss",
                     "rune": { "transform": { "position": [1, 2] } },
-                    "components": { "rune:component/@alice/enemies/enemy": { "speed": 5 } }
+                    "components": { "rmod:component/@alice/enemies/enemy": { "speed": 5 } }
                 },
                 {}
             ] })

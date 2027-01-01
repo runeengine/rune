@@ -75,12 +75,14 @@ schema = "enemy.schema.json"
   name in its code.
 - **Taking a component away, or a value from it, is a breaking change**, as for configs.
 
-The mod finds it by a query, as it finds its config. The name is made of the mod's own name and the key:
+The mod finds it by a query. The name is made of the mod's own name and the key:
 
 ```rust
-const ENEMY: &str = "rune:component/@alice/enemies/enemy";
+impl Component for Enemy {
+    const NAME: &'static str = "rmod:component/@alice/enemies/enemy";
+}
 
-move_enemies.add_query(&[QueryFor::Mut(TRANSFORM.to_owned()), QueryFor::Ref(ENEMY.to_owned())]);
+fn move_enemies(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
 ```
 
 - **It is given by Rune, not chosen**, so that two mods never mean different things by one name.
@@ -88,7 +90,7 @@ move_enemies.add_query(&[QueryFor::Mut(TRANSFORM.to_owned()), QueryFor::Ref(ENEM
   `pathfinding`](mod-config.md#what-belongs-in-a-config) which grid an entity is on, now with a schema that says what
   can be written. Nothing checks what a mod spawns by it, as nothing does now.
 - **An entity can be there before the mod or come later.** A mod gives each what it needs, such as a `Sprite`, with
-  a query for entities that have the component `Without` a mark of its own, in `Update`. One in `ModStartup` alone
+  a query for entities that have the component `Without` a mark of its own, in `Update`. One in `Startup` alone
   would miss those that come later. This is for the book, and for what `scribe new` writes.
 
 ## Scenes
@@ -172,14 +174,14 @@ in the list of mods as `scenes`:
     {
       "name": "boss",
       "rune": { "transform": { "position": [10, 0], "scale": 2 } },
-      "components": { "rune:component/@alice/enemies/enemy": { "speed": 5 } }
+      "components": { "rmod:component/@alice/enemies/enemy": { "speed": 5 } }
     }
   ]
 }
 ```
 
 - **Aliases are gone from it**: the runtime knows them no more than it does now.
-- **The runtime spawns `main` before it loads any mod**, after the configs, so mods find it in `ModStartup` too.
+- **The runtime spawns `main` before it loads any mod**, so mods find it in `Startup` too.
 - **Nothing changes in the interface of mods, nor in wasvy**, which already has a function to insert a component by its
   name and JSON.
 - **Runtimes from before refuse the list**, as they do not know the field. It is written only for projects that have
@@ -212,7 +214,7 @@ Bevy's hierarchy does the rest, and mods get no new functions.
 Not designed, but it needs to say which button opens which door. **`name` is for that**: `gate` in a scene is one
 entity. What is known so far:
 
-- A mod cannot get at another entity by what is written in a component: in wasvy's interface an entity is a handle,
+- A mod cannot get at another entity by what is written in a component: in the interface of mods an entity is a handle,
   which cannot be in JSON. By `Name` it can find one with a query.
 - With a scene that is there ten times, a name is in the project ten times too. It has to be looked for in the same
   scene first.

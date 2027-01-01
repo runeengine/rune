@@ -1,35 +1,21 @@
-//! Minimal Rune mod built with [wasvy](https://github.com/wasvy-org/wasvy).
+//! Minimal Rune mod, made with [`rune_mod`](https://github.com/runeengine/rune/tree/main/crates/rune_mod).
 //!
-//! Compiles to a wasm component that logs a message and spawns an empty entity when it is
-//! loaded. In a clone of Rune, build it with:
+//! Compiles to a wasm component that logs a message and spawns an entity when it is loaded. In a
+//! clone of Rune, build it with:
 //!
 //! ```sh
 //! cargo xtask build-mod examples/mods/minimal_mod
 //! ```
 
-wit_bindgen::generate!({
-    path: "wit",
-    world: "rune:minimal-mod/minimal-mod",
-    generate_all,
-});
+use rune_mod::prelude::*;
 
-// `App` and `Commands` are brought into scope by the `use` and `include` in `world.wit`.
-use wasvy::ecs::app::{Schedule, System};
+rune_mod::export!(setup);
 
-struct MinimalMod;
-
-impl Guest for MinimalMod {
-    fn setup(app: App) {
-        // The name must match the function exported in `world.wit`.
-        let hello = System::new("hello");
-        hello.add_commands();
-        app.add_systems(&Schedule::ModStartup, &[&hello]);
-    }
-
-    fn hello(commands: Commands) {
-        println!("Hello from minimal_mod!");
-        commands.spawn_empty();
-    }
+fn setup(app: &mut App) {
+    app.add_systems(Schedule::Startup, hello);
 }
 
-export!(MinimalMod);
+fn hello(commands: Commands) {
+    println!("Hello from minimal_mod!");
+    commands.spawn(Transform::default());
+}

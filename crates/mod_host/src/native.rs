@@ -3,31 +3,35 @@
 use crate::query::QueryFor;
 use crate::system::{Declaration, Param, Schedule};
 use crate::world;
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use bevy::ecs::entity::Entity;
-use bindings::wasvy::ecs::app;
+use bindings::rmod::api::{app, config, ecs, types};
+use bindings::{Guest, GuestPre};
+use std::sync::Arc;
 use wasmtime::Store;
-use wasmtime::component::{Component, InstancePre, Linker, Resource, ResourceAny, Val};
+use wasmtime::component::{Component, HasSelf, Linker, Resource};
 use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxView, WasiView};
 
 mod bindings {
     wasmtime::component::bindgen!({
         path: "wit",
-        world: "host",
+        world: "guest",
         imports: { default: trappable },
         with: {
-            "wasvy:ecs/app.app": super::App,
-            "wasvy:ecs/app.commands": super::Commands,
-            "wasvy:ecs/app.component": super::ComponentOf,
-            "wasvy:ecs/app.entity": super::EntityId,
-            "wasvy:ecs/app.entity-commands": super::EntityCommands,
-            "wasvy:ecs/app.query": super::Query,
-            "wasvy:ecs/app.query-result": super::QueryResult,
-            "wasvy:ecs/app.serialize": super::Serialize,
-            "wasvy:ecs/app.system": super::System,
+            "rmod:api/app.app": super::App,
+            "rmod:api/app.system": super::System,
+            "rmod:api/ecs.commands": super::Commands,
+            "rmod:api/ecs.component": super::ComponentOf,
+            "rmod:api/ecs.entity": super::EntityId,
+            "rmod:api/ecs.entity-commands": super::EntityCommands,
+            "rmod:api/ecs.query": super::Query,
+            "rmod:api/ecs.query-result": super::QueryResult,
         },
     });
 }
+
+/// The version of the interface, as in `wit`.
+const API: &str = "0.1.0";
 
 /// What mods import, and the compiler for them.
 pub struct Engine(Linker<Host>);
@@ -36,39 +40,82 @@ impl Engine {
     pub fn new() -> Self {
         let mut linker = Linker::new(&wasmtime::Engine::default());
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).expect("nothing else is there yet");
-        app::add_to_linker::<_, wasmtime::component::HasSelf<Host>>(&mut linker, |host| host)
-            .expect("WASI has no such interface");
+        Guest::add_to_linker::<_, HasSelf<Host>>(&mut linker, |host| host)
+            .expect("WASI has no such interfaces");
         Self(linker)
     }
 
-    pub async fn load(&self, bytes: &[u8]) -> Result<Module> {
-        let component = Component::from_binary(self.0.engine(), bytes)?;
-        Ok(Module(self.0.instantiate_pre(&component)?))
+    /// `config` is the JSON that the mod gets.
+    pub async fn load(&self, bytes: &[u8], config: Arc<str>) -> Result<Module> {
+        let engine = self.0.engine();
+        let component = Component::from_binary(engine, bytes)?;
+        check_imports(
+            component
+                .component_type()
+                .imports(engine)
+                .map(|(name, _)| name),
+        )?;
+        let pre = self.0.instantiate_pre(&component)?;
+        let pre = GuestPre::new(pre)
+            .map_err(|e| anyhow!("it does not export what a mod has to: {e:#}"))?;
+        Ok(Module { pre, config })
     }
 }
 
-pub struct Module(InstancePre<Host>);
+/// Refuses mods made for another version of the interface, or for wasvy's, with an error that says so.
+fn check_imports<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
+    for name in names {
+        if let Some(version) = name
+            .strip_prefix("rmod:api/")
+            .and_then(|name| name.split_once('@'))
+            .map(|(_, version)| version)
+            .filter(|version| *version != API)
+        {
+            bail!("it needs rmod:api {version}, and this runtime has {API}: build it again");
+        }
+        if name.starts_with("wasvy:ecs/") {
+            bail!(
+                "it was made for an earlier runtime, with wasvy, and this one has rmod:api {API}"
+            );
+        }
+    }
+    Ok(())
+}
+
+pub struct Module {
+    pre: GuestPre<Host>,
+    config: Arc<str>,
+}
 
 impl Module {
     /// The systems the mod declared, up to where its `setup` failed if it did.
     pub fn setup(&self) -> (Vec<Declaration>, Result<()>) {
         let mut store = self.store(Some(Vec::new()));
-        let result =
-            resource(&mut store, App).and_then(|app| self.call(&mut store, "setup", &[app]));
+        let result = self.call_setup(&mut store);
         (store.into_data().declared.unwrap_or_default(), result)
     }
 
-    /// Runs a system in a new instance of the mod.
-    pub fn run(&self, system: &str, params: &[Param]) -> Result<()> {
+    fn call_setup(&self, store: &mut Store<Host>) -> Result<()> {
+        let app = store.data_mut().table.push(App)?;
+        let guest = self.pre.instantiate(&mut *store)?;
+        Ok(guest.call_setup(store, app)?)
+    }
+
+    /// Runs the system that the mod calls `id`, in a new instance of the mod.
+    pub fn run(&self, id: u32, params: &[Param]) -> Result<()> {
         let mut store = self.store(None);
+        let table = &mut store.data_mut().table;
         let params = params
             .iter()
-            .map(|param| match param {
-                Param::Commands => resource(&mut store, Commands),
-                Param::Query(index) => resource(&mut store, Query::new(*index)),
+            .map(|param| {
+                Ok(match param {
+                    Param::Commands => app::Param::Commands(table.push(Commands)?),
+                    Param::Query(index) => app::Param::Query(table.push(Query::new(*index))?),
+                })
             })
             .collect::<Result<Vec<_>>>()?;
-        self.call(&mut store, system, &params)
+        let guest = self.pre.instantiate(&mut store)?;
+        Ok(guest.call_run(&mut store, id, &params)?)
     }
 
     fn store(&self, declared: Option<Vec<Declaration>>) -> Store<Host> {
@@ -76,33 +123,19 @@ impl Module {
         let wasi = WasiCtx::builder().inherit_stdio().build();
         let host = Host {
             declared,
+            config: self.config.clone(),
             table: ResourceTable::new(),
             wasi,
         };
-        Store::new(self.0.engine(), host)
+        Store::new(self.pre.engine(), host)
     }
-
-    fn call(&self, store: &mut Store<Host>, name: &str, params: &[Val]) -> Result<()> {
-        let instance = self.0.instantiate(&mut *store)?;
-        let function = instance
-            .get_func(&mut *store, name)
-            .ok_or_else(|| anyhow!("Missing {name} function"))?;
-        Ok(function.call(store, params, &mut [])?)
-    }
-}
-
-/// Gives the mod `value`, as a parameter.
-fn resource<T: Send + 'static>(store: &mut Store<Host>, value: T) -> Result<Val> {
-    let resource = store.data_mut().table.push(value)?;
-    Ok(Val::Resource(ResourceAny::try_from_resource(
-        resource, store,
-    )?))
 }
 
 /// What an instance of a mod has of its own.
 struct Host {
     /// The systems the mod declares, while its `setup` runs.
     declared: Option<Vec<Declaration>>,
+    config: Arc<str>,
     /// The values behind the handles the mod has.
     table: ResourceTable,
     wasi: WasiCtx,
@@ -112,7 +145,7 @@ impl Host {
     fn declaring(&mut self) -> Result<&mut Vec<Declaration>> {
         self.declared
             .as_mut()
-            .ok_or_else(|| anyhow!("Systems can only be modified in a setup function"))
+            .ok_or_else(|| anyhow!("systems can only be declared in `setup`"))
     }
 
     fn declaration(&mut self, system: &Resource<System>) -> wasmtime::Result<&mut Declaration> {
@@ -142,7 +175,6 @@ pub struct App;
 pub struct Commands;
 pub struct EntityCommands(Entity);
 pub struct EntityId(Entity);
-pub struct Serialize;
 /// By its index among those declared.
 pub struct System(usize);
 
@@ -173,7 +205,15 @@ pub struct ComponentOf {
     index: usize,
 }
 
+impl types::Host for Host {}
 impl app::Host for Host {}
+impl ecs::Host for Host {}
+
+impl config::Host for Host {
+    fn get(&mut self) -> wasmtime::Result<types::Json> {
+        Ok(self.config.as_bytes().to_vec())
+    }
+}
 
 impl app::HostApp for Host {
     fn add_systems(
@@ -184,7 +224,7 @@ impl app::HostApp for Host {
     ) -> wasmtime::Result<()> {
         let schedule = Schedule::from(schedule);
         for system in &systems {
-            self.declaration(system)?.schedules.push(schedule.clone());
+            self.declaration(system)?.schedules.push(schedule);
         }
         Ok(())
     }
@@ -196,10 +236,11 @@ impl app::HostApp for Host {
 }
 
 impl app::HostSystem for Host {
-    fn new(&mut self, name: String) -> wasmtime::Result<Resource<System>> {
+    fn new(&mut self, id: u32, name: String) -> wasmtime::Result<Resource<System>> {
         let declared = trap(self.declaring())?;
         let system = System(declared.len());
         declared.push(Declaration {
+            id,
             name,
             ..Default::default()
         });
@@ -214,7 +255,7 @@ impl app::HostSystem for Host {
     fn add_query(
         &mut self,
         system: Resource<System>,
-        query: Vec<app::QueryFor>,
+        query: Vec<ecs::QueryFor>,
     ) -> wasmtime::Result<()> {
         let items = query.into_iter().map(QueryFor::from).collect();
         self.declaration(&system)?.params.push(Some(items));
@@ -243,7 +284,7 @@ impl app::HostSystem for Host {
     }
 }
 
-impl app::HostCommands for Host {
+impl ecs::HostCommands for Host {
     fn spawn_empty(&mut self, _: Resource<Commands>) -> wasmtime::Result<Resource<EntityCommands>> {
         Ok(self.table.push(EntityCommands(trap(world::spawn())?))?)
     }
@@ -251,11 +292,11 @@ impl app::HostCommands for Host {
     fn spawn(
         &mut self,
         commands: Resource<Commands>,
-        bundle: app::Bundle,
+        components: ecs::Components,
     ) -> wasmtime::Result<Resource<EntityCommands>> {
         let spawned = self.spawn_empty(commands)?;
         let EntityCommands(entity) = *self.table.get(&spawned)?;
-        trap(insert(entity, bundle))?;
+        trap(insert(entity, components))?;
         Ok(spawned)
     }
 
@@ -274,14 +315,14 @@ impl app::HostCommands for Host {
     }
 }
 
-fn insert(entity: Entity, bundle: app::Bundle) -> Result<()> {
-    for (type_path, value) in bundle {
-        world::insert(entity, type_path, value)?;
+fn insert(entity: Entity, components: ecs::Components) -> Result<()> {
+    for (name, value) in components {
+        world::insert(entity, name, value)?;
     }
     Ok(())
 }
 
-impl app::HostEntityCommands for Host {
+impl ecs::HostEntityCommands for Host {
     fn id(&mut self, commands: Resource<EntityCommands>) -> wasmtime::Result<Resource<EntityId>> {
         let EntityCommands(entity) = *self.table.get(&commands)?;
         Ok(self.table.push(EntityId(entity))?)
@@ -290,20 +331,20 @@ impl app::HostEntityCommands for Host {
     fn insert(
         &mut self,
         commands: Resource<EntityCommands>,
-        bundle: app::Bundle,
+        components: ecs::Components,
     ) -> wasmtime::Result<()> {
         let EntityCommands(entity) = *self.table.get(&commands)?;
-        trap(insert(entity, bundle))
+        trap(insert(entity, components))
     }
 
     fn remove(
         &mut self,
         commands: Resource<EntityCommands>,
-        types: app::BundleTypes,
+        names: Vec<types::Name>,
     ) -> wasmtime::Result<()> {
         let EntityCommands(entity) = *self.table.get(&commands)?;
-        for type_path in types {
-            trap(world::remove(entity, type_path))?;
+        for name in names {
+            trap(world::remove(entity, name))?;
         }
         Ok(())
     }
@@ -324,14 +365,14 @@ impl app::HostEntityCommands for Host {
     }
 }
 
-impl app::HostEntity for Host {
+impl ecs::HostEntity for Host {
     fn drop(&mut self, entity: Resource<EntityId>) -> wasmtime::Result<()> {
         self.table.delete(entity)?;
         Ok(())
     }
 }
 
-impl app::HostQuery for Host {
+impl ecs::HostQuery for Host {
     fn iter(&mut self, query: Resource<Query>) -> wasmtime::Result<Option<Resource<QueryResult>>> {
         let Query { index, entities } = self.table.get_mut(&query)?;
         let query = *index;
@@ -351,7 +392,7 @@ impl app::HostQuery for Host {
     }
 }
 
-impl app::HostQueryResult for Host {
+impl ecs::HostQueryResult for Host {
     fn entity(&mut self, result: Resource<QueryResult>) -> wasmtime::Result<Resource<EntityId>> {
         let QueryResult { entity, .. } = *self.table.get(&result)?;
         Ok(self.table.push(EntityId(entity))?)
@@ -360,7 +401,7 @@ impl app::HostQueryResult for Host {
     fn component(
         &mut self,
         result: Resource<QueryResult>,
-        index: app::ComponentIndex,
+        index: u8,
     ) -> wasmtime::Result<Resource<ComponentOf>> {
         let of = *self.table.get(&result)?;
         let index = index.into();
@@ -373,11 +414,8 @@ impl app::HostQueryResult for Host {
     }
 }
 
-impl app::HostComponent for Host {
-    fn get(
-        &mut self,
-        component: Resource<ComponentOf>,
-    ) -> wasmtime::Result<app::SerializedComponent> {
+impl ecs::HostComponent for Host {
+    fn get(&mut self, component: Resource<ComponentOf>) -> wasmtime::Result<types::Json> {
         let ComponentOf { of, index } = *self.table.get(&component)?;
         trap(world::get(of.query, of.entity, index))
     }
@@ -385,20 +423,10 @@ impl app::HostComponent for Host {
     fn set(
         &mut self,
         component: Resource<ComponentOf>,
-        value: app::SerializedComponent,
+        value: types::Json,
     ) -> wasmtime::Result<()> {
         let ComponentOf { of, index } = *self.table.get(&component)?;
         trap(world::set(of.query, of.entity, index, value))
-    }
-
-    fn invoke(
-        &mut self,
-        component: Resource<ComponentOf>,
-        method: String,
-        params: app::SerializedComponent,
-    ) -> wasmtime::Result<app::SerializedComponent> {
-        let ComponentOf { of, index } = *self.table.get(&component)?;
-        trap(world::invoke(of.query, of.entity, index, &method, &params))
     }
 
     fn drop(&mut self, component: Resource<ComponentOf>) -> wasmtime::Result<()> {
@@ -407,28 +435,13 @@ impl app::HostComponent for Host {
     }
 }
 
-impl app::HostSerialize for Host {
-    fn new(&mut self) -> wasmtime::Result<Resource<Serialize>> {
-        Ok(self.table.push(Serialize)?)
-    }
-
-    fn get_type(&mut self, _: Resource<Serialize>) -> wasmtime::Result<String> {
-        trap(world::codec())
-    }
-
-    fn drop(&mut self, serialize: Resource<Serialize>) -> wasmtime::Result<()> {
-        self.table.delete(serialize)?;
-        Ok(())
-    }
-}
-
-impl From<app::QueryFor> for QueryFor {
-    fn from(item: app::QueryFor) -> Self {
+impl From<ecs::QueryFor> for QueryFor {
+    fn from(item: ecs::QueryFor) -> Self {
         match item {
-            app::QueryFor::Ref(path) => Self::Ref(path),
-            app::QueryFor::Mut(path) => Self::Mut(path),
-            app::QueryFor::With(path) => Self::With(path),
-            app::QueryFor::Without(path) => Self::Without(path),
+            ecs::QueryFor::Ref(path) => Self::Ref(path),
+            ecs::QueryFor::Mut(path) => Self::Mut(path),
+            ecs::QueryFor::With(path) => Self::With(path),
+            ecs::QueryFor::Without(path) => Self::Without(path),
         }
     }
 }
@@ -436,14 +449,30 @@ impl From<app::QueryFor> for QueryFor {
 impl From<app::Schedule> for Schedule {
     fn from(schedule: app::Schedule) -> Self {
         match schedule {
-            app::Schedule::ModStartup => Self::ModStartup,
+            app::Schedule::Startup => Self::Startup,
             app::Schedule::PreUpdate => Self::PreUpdate,
             app::Schedule::Update => Self::Update,
             app::Schedule::PostUpdate => Self::PostUpdate,
             app::Schedule::FixedPreUpdate => Self::FixedPreUpdate,
             app::Schedule::FixedUpdate => Self::FixedUpdate,
             app::Schedule::FixedPostUpdate => Self::FixedPostUpdate,
-            app::Schedule::Custom(name) => Self::Custom(name),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mods_for_another_interface_are_told_so() {
+        let check = |names: &[&str]| check_imports(names.iter().copied());
+        check(&["wasi:cli/environment@0.2.6", "rmod:api/app@0.1.0"]).unwrap();
+        let newer = check(&["rmod:api/app@0.2.0"]).unwrap_err().to_string();
+        assert!(
+            newer.contains("0.2.0") && newer.contains("0.1.0"),
+            "{newer}"
+        );
+        assert!(check(&["wasvy:ecs/app@0.0.11"]).is_err());
     }
 }

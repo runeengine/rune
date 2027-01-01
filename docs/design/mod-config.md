@@ -547,9 +547,9 @@ their `pattern`s take need limits, as unpacking archives has.
 - **A start**: `rune config new <alias>` writes a mod's file with every value of its schema, its description
   and default as comments. It leaves all of them out, as a default that is written down no longer changes with
   the mod.
-- **A form**, which is not there yet: an editor for people who do not write text makes a field for each value of the common
-  kinds, and shows the rest as text. JSON Schema can say more than any form can show, so authors who
-  want a good form have to keep to the simple parts.
+- **A form**, which is not there yet: an editor for people who do not write text makes a field for each value of the
+  common kinds, and shows the rest as text. JSON Schema can say more than any form can show, so authors who want a
+  good form have to keep to the simple parts.
 
 ### Editing `rmod.toml`
 
@@ -558,8 +558,8 @@ check it by, as they do configs. `scribe new` writes the first line that names i
 
 - **At an address**, <https://dist.runeengine.org/schemas/rmod.schema.json>, not copied into the project as those of
   configs are: it is the same for every mod, and an editor finds it in a clone in which nothing was run yet. The
-  address [redirects](releasing.md#the-domain) to the file on `main`, and stays if that moves. An editor that has never been
-  online does without.
+  address [redirects](releasing.md#the-domain) to the file on `main`, and stays if that moves. An editor that has
+  never been online does without.
 - **It never refuses what `rmod_manifest` reads**, which a test checks. It lets some mistakes pass that this refuses.
 - **It knows no runtime**, as the format does not, so it does not complete `rune` in `[compat]`.
 - **It is that of `main`**, so it can be ahead of the `scribe` someone has. Once the format has versions, each can
@@ -573,13 +573,11 @@ server could say so earlier, by the same code, and show what a `true` stands for
 
 The front reads the files, works out the config of each mod, checks it and writes it as JSON, next to
 the list of mods. The runtime only passes those on, so it knows neither schemas nor TOML configs. The
-list of mods in the [contract](toolchains.md#front-to-runtime-contract) gets the mod's own name and
-that file:
+list of mods in the [contract](toolchains.md#front-to-runtime-contract) gets that file:
 
 ```toml
 [[mod]]
 id = "spinner"
-name = "@alice/spinner"
 version = "1.2.0"
 dir = "/home/me/.rune/mods/..."
 entry = "spinner.wasm"
@@ -591,23 +589,20 @@ config = "/home/me/.rune/cache/runs/.../config/spinner.json"
   would run on without what the project says.
 - **Files next to the list**, not in it, so that the list stays short and one to read.
 
-The runtime then spawns, before it loads any mod, one entity for each mod that has a schema. It has
-one component, that no Rust type stands behind and that wasvy keeps as JSON, named
-`rune:config/<the mod's own name>`. The mod asks for it as for any component:
+The mod asks for it with a [function of the interface](mod-api.md#config), `get` of `rmod:api/config`. With the
+library for Rust, that is a param:
 
 ```rust
-const CONFIG: &str = "rune:config/@alice/spinner";
-
-spawn.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
+fn spawn(commands: Commands, settings: Config<Settings>) {
 ```
 
-- **Nothing changes in the interface of mods**, nor in wasvy. The browser runs mods with the same
-  components, so it needs only the same entities. There the worker makes the JSON, of the files in the
-  rpak, by the same code as the front.
-- **By the mod's own name**, since it cannot know its alias. A project has each mod once, so the
-  name is enough.
-- **It can change while running**: an editor that replaces the component changes what the mod sees
-  the next time its system runs.
+- **Only its own**, and only to read. The runtime knows which mod it runs, so there is no name to ask by.
+- **`setup` can read it** too, so which systems a mod has can depend on it.
+- **In a browser** it is the same. There the worker makes the JSON, of the files in the rpak, by the same code as the
+  front.
+
+At first it was a component named `rune:config/<the mod's own name>`, since wasvy's interface had nothing for it. Any
+mod could then change the config of any other, and `setup` could not read it.
 
 ### Large configs
 
@@ -615,26 +610,14 @@ spawn.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
 parsed. A system that asks for it in `Update` parses all of it every frame, which is fine for ten
 values and not for thousands.
 
-Such a mod should read it once, in `ModStartup`, and put what its systems need in components of the
+Such a mod should read it once, in `Schedule::Startup`, and put what its systems need in components of the
 entities they work on. It then misses changes made while running, unless it looks for them.
-
-### Other limits
-
-- **`setup` cannot read a config**, since it has no queries. Which systems a mod has cannot depend
-  on it; a system can return early instead.
-- **Any mod can change it while running**, by asking for the component with `Mut`, also that of a mod
-  it does not depend on. What is hidden before the start is not protected after it (see
-  [open questions](#open-questions)).
 
 ### Other ways, not taken
 
-- **A function of the host**, `config.get()`: nicer to call, but `mod_host` links all mods with one linker
-  and does not tell a function which mod calls it. It would take a change there. A mod that imports
-  it also fails to load in a runtime without it. `mod_host` is Rune's own, so [the interface
-  that is to replace wasvy's](mod-api.md#config) has it.
 - **Environment variables or files**, through WASI: `mod_host` makes the WASI context, with neither,
   and takes no other.
-- **An argument of `setup`**: its signature is wasvy's, and what it keeps is gone by the next run.
+- **An argument of `setup`**: what it keeps is gone by the next run.
 
 ## Assets
 
@@ -649,10 +632,10 @@ keyword of ours, whose value says what the file has to be:
 | `"image"` | What the runtime's `image_formats` reads: PNG, BMP, GIF, JPEG and WebP |
 | `"file"` | Any |
 
-Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by
-its ending only. `rune pack` also checks that the file is not left out of the rpak. It works at any depth, so a list of enemies can have an image for each. More
-kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet. The exact
-rules are in the [specification](../spec/rmod.md#keywords-of-runtimes).
+Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by its ending only.
+`rune pack` also checks that the file is not left out of the rpak. It works at any depth, so a list of enemies can
+have an image for each. More kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet.
+The exact rules are in the [specification](../spec/rmod.md#keywords-of-runtimes).
 
 ### Using it
 
@@ -740,7 +723,7 @@ Each is of use without the next.
    hash, checked by `scribe publish` and the registry.
 3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
-4. **Pass** (done): the list of mods, the entities, and `hello_web` with its speed in a config.
+4. **Pass** (done): the list of mods, the interface, and `hello_web` with its speed in a config.
 5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
 6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
 7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
@@ -754,9 +737,6 @@ Each is of use without the next.
 
 ## Open questions
 
-- **Configs that mods cannot change**: a mod should only read its config, and no other's. Whether
-  that can be had without a change to wasvy has not been looked into. With [the interface
-  that is to replace wasvy's](mod-api.md#config), it can.
 - **Several files for one mod**, should one get too long. `config/<alias>/` is free for that.
 - **Equal values from two writers**: whether refusing them gets in the way in practice.
 - **Settings for the player**, such as volume, changed while playing and kept between runs. They

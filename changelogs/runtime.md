@@ -10,15 +10,18 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 - `runeengine` and `bevy_rune` build for browsers (`wasm32-unknown-unknown`). `Rune::with_dir_reader` reads
   assets and mods from elsewhere than the file system, and `Rune::app` gives the app before it runs.
 - `runeengine_mod_host`, a crate that runs mods, natively and in browsers, in place of `wasvy_wasm`.
-- Mods get the config that the project gives them, as the JSON of a component named
-  `rune:config/<the mod's own name>`. In the library, it is `ModConfig`.
+- Mods get the config that the project gives them, also in `setup`. In the library, it is `ModSource::config`.
 - Mods can give components assets by path: `{ "image": { "Path": "player.png" } }` is a `Sprite` with
   that image.
+- `rmod:transform`, a component that mods can use without depending on Bevy.
 - The entities that a project places in its scene `main` are there before any mod is loaded, with the components of
-  mods as JSON under `rune:component/<the mod's own name>/<component>`. In the library, it is `Scenes`.
+  mods as JSON under `rmod:component/<the mod's own name>/<component>`. In the library, it is `Scenes`.
 
 ### Changed
 
+- Breaking: the interface of mods is Rune's own, `rmod:api`, and no longer that of wasvy. Every mod has to be changed,
+  and built again. Those in Rust use the library `runeengine_mod`. Types of Bevy are called `rune:bevy/<type path>`,
+  and mods cannot call methods of components any more.
 - Breaking: mods have no network any more, as they never had files. They could connect to anything.
 - Mods go through queries with thousands of results a little faster: a system that changes 5000 `Transform`s
   takes about a tenth less time.
@@ -34,7 +37,8 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 
 ### Removed
 
-- Without the feature `dev`, debug builds no longer serve Bevy's remote protocol over HTTP, and no build contains the code for it.
+- Without the feature `dev`, debug builds no longer serve Bevy's remote protocol over HTTP, and no build contains the
+  code for it.
 - Archives for macOS, for now: 0.0.2 stays the newest runtime there.
 
 ## 0.0.2 - 2026-12-26

@@ -205,9 +205,9 @@ mod tests {
                     {
                         "name": "boss",
                         "rune": { "transform": { "position": [1, 2] } },
-                        "components": { "rune:component/@alice/a/enemy": { "speed": 5 } }
+                        "components": { "rmod:component/@alice/a/enemy": { "speed": 5 } }
                     },
-                    { "components": { "rune:component/@alice/a/enemy": {} } }
+                    { "components": { "rmod:component/@alice/a/enemy": {} } }
                 ],
                 "other": [{ "name": "not there" }]
             }"#,
@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(named[0].1.translation, Vec3::new(1.0, 2.0, 0.0));
 
         // As wasvy finds and reads them for a mod.
-        let enemy = ComponentRef::new("rune:component/@alice/a/enemy", world).unwrap();
+        let enemy = ComponentRef::new("rmod:component/@alice/a/enemy", world).unwrap();
         let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
             .ref_id(enemy.component_id())
             .build();
