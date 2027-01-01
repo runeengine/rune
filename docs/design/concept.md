@@ -108,6 +108,17 @@ This is apart from being buildless. A game in plain JavaScript is buildless, and
 
 Until the last three are there, many games need a mod of their own, and so a build of that mod.
 
+## The name Rune
+
+"Rune" can be read as an acronym, in two ways:
+
+- **Runtime Uniting Nimble Extensions**: the formal one. The extensions are mods, and the runtime is what brings them
+  together into a game.
+- **Rune Unites, Never rEbuilds**: the playful one, which contains itself as that of GNU does. It is "compose mods, not
+  builds" once more.
+
+The name is still written "Rune", not "RUNE".
+
 ## Names not taken
 
 - **Mod-first**: can be read as "write a mod first", which is about the other author.
