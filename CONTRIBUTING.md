@@ -84,17 +84,19 @@ A simple solution may take more work now. The terms are those of Rich Hickey's t
 
 ## Specifications
 
-[`spec`](spec) says what has to be followed to make or read a [mod](spec/rmod.md) or an
-[rpak](spec/rpak.md), as it is implemented. A pull request that changes a format changes its
+[`docs/spec`](docs/spec) says what has to be followed to make or read a [mod](docs/spec/rmod.md) or an
+[rpak](docs/spec/rpak.md), as it is implemented. A pull request that changes a format changes its
 specification too. Why it is so, and what is only planned, goes in [`docs/design`](docs/design), which
 links to the rules instead of repeating them, as do the READMEs of crates.
 
 ## Compatibility
 
-While the runtime is at 0.0.x, nothing has to stay backward compatible, the `rune` command and the
-registries included: remove old forms instead of supporting them beside new ones. Breaking changes
-are still [marked](#commit-messages) and written in changelogs. See
-[While the runtime is at 0.0.x](docs/design/toolchains.md#while-the-runtime-is-at-00x).
+Until the Rune runtime is 1.0.0, backward compatibility is not supported anywhere, and breaking
+changes go on. This holds for all code, documentation and database schemas, whatever the version of
+the crate they are in, the `rune` command and the registries included. Remove old forms instead of
+supporting them beside new ones, and do not write migrations. Breaking changes are still
+[marked](#commit-messages) and written in changelogs. See
+[Until the runtime is 1.0.0](docs/design/toolchains.md#until-the-runtime-is-100).
 
 ## Branches
 

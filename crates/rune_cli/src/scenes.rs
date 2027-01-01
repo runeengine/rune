@@ -1,5 +1,5 @@
 //! The scenes of a project, `scenes/<name>.toml`, read and checked by the schemas of what is in them (see
-//! `spec/rpak.md`).
+//! `docs/spec/rpak.md`).
 
 use crate::config::{Assets, Purpose, joined};
 use rmod::{ConfigSchema, item_key};

@@ -1,5 +1,5 @@
 //! The tables that name runtimes, which the manifests of mods and of projects share: `[compat]` and
-//! `[runtime.<name>]` (see `spec/rmod.md`).
+//! `[runtime.<name>]` (see `docs/spec/rmod.md`).
 
 use semver::VersionReq;
 use serde::de::IgnoredAny;

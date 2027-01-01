@@ -2,8 +2,8 @@
 
 Status: draft design. Implemented, but for what needs a registry for rpaks:
 [checking scopes](#names) when one is published. This is why the format is as it is. What it is, and what
-has to be followed, is in the specifications of [rpaks](../../spec/rpak.md) and
-[rmods](../../spec/rmod.md) alone.
+has to be followed, is in the specifications of [rpaks](../spec/rpak.md) and
+[rmods](../spec/rmod.md) alone.
 
 How the manifest of an rpak can be a format of its own, that other runtimes than Rune's could read,
 of which `rune.toml` is the form in a Rune project.
@@ -25,7 +25,7 @@ is in archives is hard to change later.
 
 ## The manifest
 
-It has [four tables](../../spec/rpak.md#the-manifest), told apart by who reads them:
+It has [four tables](../spec/rpak.md#the-manifest), told apart by who reads them:
 
 | Table | Holds | Read by |
 |---|---|---|
@@ -36,7 +36,7 @@ It has [four tables](../../spec/rpak.md#the-manifest), told apart by who reads t
 
 ## Names
 
-`[project] name` is written [as the name of a mod is](../../spec/rmod.md#names), so that it says which
+`[project] name` is written [as the name of a mod is](../spec/rmod.md#names), so that it says which
 project it is, and one rule serves both (see [Scopes](registries.md#scopes)).
 
 - **A scope is only needed to publish** to a registry. A project that is not published can be called
@@ -55,7 +55,7 @@ project it is, and one rule serves both (see [Scopes](registries.md#scopes)).
 
 The comparison ends there. A `Dockerfile` is only read to build an image, while this manifest is
 shipped, and read by registries, apps and runtimes. If archives could use any runtime's name for it,
-all of those would have to know every name. So an archive has [one](../../spec/rpak.md#the-project-directory).
+all of those would have to know every name. So an archive has [one](../spec/rpak.md#the-project-directory).
 
 - **Packing renames, and changes nothing else**: the manifest stays as its author wrote it.
 - **Unpacking to run names them back**: `rune run game.rpak` runs a project directory, and
@@ -65,7 +65,7 @@ all of those would have to know every name. So an archive has [one](../../spec/r
 
 ## `[compat]`
 
-[The rules](../../spec/rmod.md#runtimes) are the same for projects and mods.
+[The rules](../spec/rmod.md#runtimes) are the same for projects and mods.
 
 - **Any one of the runtimes is enough**, since a project runs on one at a time. Conditions that must
   all hold, such as an operating system or a GPU, do not belong here, and would get a table of their own.
@@ -101,8 +101,8 @@ Rune has nothing to put in `[runtime.rune]` yet. Only the name and these rules a
 ## Replacing `[project] rune`
 
 `[project] rune` is removed, not deprecated: nothing reads it or warns about it. Nobody relies on it
-yet, and [nothing has to stay compatible](toolchains.md#while-the-runtime-is-at-00x) while the
-runtime is at 0.0.x. The changelog says what to write instead.
+yet, and [nothing has to stay compatible](toolchains.md#until-the-runtime-is-100) until the
+runtime is 1.0.0. The changelog says what to write instead.
 
 A project that still has it is then taken to work with any version, as an unknown field is ignored.
 
@@ -142,5 +142,5 @@ more of this neutral can wait until there is such a runtime.
 
 - **Newer rpaks in older readers**: whether a reader refuses or ignores a top-level table it does not
   know, and whether the manifest needs a version of its format to tell. It has to be settled before
-  0.1.0, when formats begin to be kept.
+  the runtime is 1.0.0, when formats begin to be kept.
 - **The same name twice**: who makes sure that two runtimes do not take the same one.

@@ -1,10 +1,11 @@
 # The rmod format
 
-Status: draft. It can change without notice until Rune 0.1.0.
+Status: draft. Until the Rune runtime is 1.0.0, it can change without notice, and old forms
+are not supported.
 
 An rmod is a packaged mod: a WebAssembly component, with a manifest that says what it is. This says what
 an rmod has to be, for whoever writes a mod or a tool that makes or reads them. It is for any runtime
-that runs mods. Why it is so is in the [design documents](../docs/design).
+that runs mods. Why it is so is in the [design documents](../design).
 
 "Must", "must not", "should" and "may" are meant as in
 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119). A reader must refuse what breaks a "must", unless
@@ -65,7 +66,7 @@ bind = { color = "grid_color" }
 
 A table or key that is not described here must be refused, except inside `[runtime.<name>]`.
 
-For text editors there is a [JSON Schema](rmod.schema.json) of this file, at
+For text editors there is a [JSON Schema](../../crates/rmod_manifest/rmod.schema.json) of this file, at
 <https://dist.runeengine.org/schemas/rmod.schema.json>. It cannot say all that is said here, which is what counts.
 
 ### `[mod]`

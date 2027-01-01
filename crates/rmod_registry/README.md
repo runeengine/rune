@@ -138,7 +138,7 @@ Built with the feature `embedded`, the server embeds its database by default
 (`surrealkv://<dir>`), so a self-hosted registry needs nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead, and
 `--db-username` and `--db-password` at a user of the database there
 (`DEFINE USER ... ON DATABASE`). The schema is made on the first start, or by `migrate`, for the
-[registry on Cloudflare Workers](https://github.com/runeengine/rune/tree/main/crates/rmod_registry_worker). Until the registry is 1.0.0, databases are not migrated: a
+[registry on Cloudflare Workers](https://github.com/runeengine/rune/tree/main/crates/rmod_registry_worker). Until the Rune runtime is 1.0.0, databases are not migrated: a
 version that changes the schema refuses to start on an old one, and needs a new one, without
 what was in the old one.
 
@@ -167,10 +167,10 @@ cargo test -p runeengine_rmod_registry --features embedded
   same ways. A scope always keeps at least one.
 - The name, version and dependencies are read from the `rmod.toml` in the archive.
   Dependencies must already be published in this registry.
-- The [schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of a mod's config, if it takes one,
+- The [schema](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas) of a mod's config, if it takes one,
   is checked, and that it has what the mod passes on to others. Whether that fits their schemas is only checked by
   `scribe publish`. So are the schemas of its
-  [components](https://github.com/runeengine/rune/blob/main/spec/rmod.md#schemas-of-components). The page of the mod
+  [components](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#schemas-of-components). The page of the mod
   shows what the config and the components can have.
 - Versions are never replaced, even with other build metadata; they can only be yanked.
   Yanked versions stay in the index and can still be downloaded, so lockfiles keep working.

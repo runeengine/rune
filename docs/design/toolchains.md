@@ -149,19 +149,24 @@ games are never updated to follow them:
 - Before 0.1 there are no patch releases: any **0.0.x** may break any of these. Cargo's reading
   of requirements already has it so: `"0.0.1"` matches 0.0.1 alone. A project should not ask
   for `"0.0"`, which matches every 0.0.x.
-  [Nothing else](#while-the-runtime-is-at-00x) has to stay compatible until then either.
 
 A release that breaks this by mistake is yanked (see [Keeping versions](#keeping-versions))
 and fixed in a new patch release.
 
-### While the runtime is at 0.0.x
+### Until the runtime is 1.0.0
 
-Nothing has to stay backward compatible: not the runtime, the front, scribe, the registries and
-their API, the formats of files, nor the contract between front and runtime. This goes before what
-the rest of this document asks for, such as reading old formats or working with older registries,
-which holds from 0.1.0 of the runtime on.
+Backward compatibility is not supported, and breaking changes go on, in all code, documentation and
+database schemas: the runtime, the front, scribe, the registries and their API, the formats of files,
+and the contract between front and runtime. What counts is the version of the runtime, not that of
+the crate or program changed. This goes before what the rest of this document asks for, such as
+reading old formats or working with older registries, which holds from 1.0.0 of the runtime on.
 
 - **Old forms are removed, not deprecated**: no code to read, migrate or warn about them.
+- **Databases are not migrated**: the schema is edited in place, and a database made with an older
+  one has to be made anew.
+- **Patch releases stay patches**: from 0.1 on, a breaking change goes in a new minor version, not
+  in a patch release, as [above](#compatibility-between-releases). Nothing is kept for the sake of
+  an older minor version.
 - **Breaking changes are still marked**, in commits and changelogs, and in the versions of crates:
   Cargo picks those by their numbers, so a breaking change published as a compatible version would
   break the build of what is already released.
@@ -361,8 +366,8 @@ store.
 
 ### Before 1.0
 
-Until the workspace reaches 1.0, the contract stays at version 1 and may change
-incompatibly; resolving mods in the front is such a change. From 1.0, any incompatible
+Until the [runtime is 1.0.0](#until-the-runtime-is-100), the contract stays at version 1 and may change
+incompatibly; resolving mods in the front is such a change. From then on, any incompatible
 change makes a new contract version, and fronts keep speaking the old ones for the runtimes
 already released.
 
@@ -640,6 +645,8 @@ only let desktop machines run releases side by side.
 
 ## Compatibility with registries
 
+This holds from 1.0.0 of the runtime on, [not before](#until-the-runtime-is-100).
+
 The front is auto-updated, so registries may drop support for old clients on their write
 endpoints (publish, yank, scopes, tokens) after a breaking change. This needs, from the
 first version of the API:
@@ -732,7 +739,8 @@ semantic versioning:
 - **Checked in CI**: `cargo-semver-checks` runs on pull requests and fails when a change
   breaks a crate's API without the version saying so. Formats are guarded on their own:
   the inputs of each release (`rune.toml`, `rune.lock`, the index, the contract's command
-  line) are kept as test fixtures, and newer code must still read them.
+  line) are kept as test fixtures, and newer code must still read them, once the
+  [runtime is 1.0.0](#until-the-runtime-is-100).
 - **Publishing**: see [Publishing](#publishing).
 - Before 1.0, a breaking change raises the minor version (0.3 to 0.4), as Cargo reads it.
 - **From 0.1.0, not 0.0.1**: Cargo takes every 0.0.x for a breaking change, so that a fix to

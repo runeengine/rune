@@ -106,7 +106,7 @@ rune-rt --contract 1 [--minimal] [--debug] [--mods <file>] -- <absolute project 
 - The front resolves the project's mods and lists them in a file named by `--mods`
   (`ModList`: each mod's id, version, absolute directory and entry, in TOML); without it the
   project has none. The runtime never reads `rune.toml`'s mods, `rune.lock` or the mod store.
-- Until 1.0, version 1 may still change incompatibly (see "Before 1.0" in the design).
+- Until the runtime is 1.0.0, version 1 may still change incompatibly (see "Before 1.0" in the design).
 - Arguments after the project directory are the project's own (`rune run -- ...`), never
   read as the runtime's options.
 - Exit codes: 0 when the project ends normally, `EXIT_FAILURE` (1) when it cannot be run or

@@ -44,7 +44,7 @@
 //! `version = { from = "Cargo.toml" }`. [`Manifest::from_mod_dir`] reads it from there. Packages
 //! have the version itself, which [`inherit_version`] puts in.
 //!
-//! The format is a draft and will change. It is described in `spec/rmod.md`.
+//! The format is a draft and will change. It is described in `docs/spec/rmod.md`.
 
 mod compat;
 mod dependency;

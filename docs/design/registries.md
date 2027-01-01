@@ -96,7 +96,7 @@ my_mod = { path = "../my_mod" }
 - `physics = { version = "1.2" }` still means the same as `physics = "1.2"`, but does not take
   `"@alice/physics@1.2"`: there is one way to write a mod of a registry.
 - The same mod under two aliases is an error.
-- `[dependencies]` in `rmod.toml` is written the same way, but for [its tables](../../spec/rmod.md#dependencies), which
+- `[dependencies]` in `rmod.toml` is written the same way, but for [its tables](../spec/rmod.md#dependencies), which
   can name a mod in a scope with `package`.
 - `rune.lock` records the mod's own name (`@alice/physics`), not the alias. Whether a mod's
   dependencies are there is also checked by their own names, since each mod and project chooses its
