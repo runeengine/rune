@@ -8,7 +8,7 @@ and pages are those of the server, and its database is on a SurrealDB server ove
 To host an accounts server of your own, use the server: with the feature `embedded`, it needs nothing
 else running.
 
-Status: a prototype, to be deployed to <https://accounts.runeengine.org>.
+Status: a prototype, deployed to <https://accounts.runeengine.org>.
 
 ## Running locally
 
@@ -60,7 +60,8 @@ and Workers routes of the zone `runeengine.org`:
 3. The first time, give the Worker the settings of `.dev.vars`, except the public URL and the sites,
    each with `npx wrangler secret put <name>`. Until it has them, it answers every request with 503.
 4. The first time, register `https://accounts.runeengine.org/auth/workos/callback` as a redirect URI of
-   the WorkOS application, and `https://accounts.runeengine.org/` as a sign-out URI.
+   the WorkOS application, `https://accounts.runeengine.org/` as a sign-out URI, and
+   `https://accounts.runeengine.org/login` as the sign-in endpoint.
 
 Deploy it before the registries: one with a binding to a Worker that does not exist cannot be deployed.
 A new site needs its address in `wrangler.toml` and its key in `ACCOUNTS_SERVER_SITE_KEYS`, which has
