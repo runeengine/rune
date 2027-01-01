@@ -132,7 +132,7 @@ pub fn keygen(out: &Path, password: Option<String>) -> Result<GeneratedKey> {
 }
 
 /// The index published in `dir`, laid out as a server serves it (`<dir>/runtime/index.json`
-/// and `index.json.sig`): a checkout of the official index's `gh-pages` branch, or a mirror.
+/// and `index.json.sig`): a checkout of the official index's `dist-index` branch, or a mirror.
 /// Checked as a front checks it, against the keys a front trusts
 /// ([`trusted_keys_from_env`]) and `key`, which may be new.
 pub fn current_index(dir: &Path, key: &SigningKey) -> Result<Index> {

@@ -1,0 +1,19 @@
+# The index of runtimes, at https://dist.runeengine.org/runtime/index.json. It has no secrets.
+name = "dist-index"
+account_id = "820a16c084f03efb1510e8c6892bcb18" # Not a secret
+main = "index.js"
+compatibility_date = "2026-12-17"
+workers_dev = false
+preview_urls = false
+# Only the index: Redirect Rules answer for the rest of the domain.
+routes = [
+  { pattern = "dist.runeengine.org/runtime/index.json", zone_name = "runeengine.org" },
+  { pattern = "dist.runeengine.org/runtime/index.json.sig", zone_name = "runeengine.org" },
+]
+
+# In front of the Worker, which then runs once a minute at most in each place of Cloudflare's.
+[cache]
+enabled = true
+
+[observability]
+enabled = true

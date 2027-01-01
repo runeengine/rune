@@ -1,8 +1,8 @@
 # Builds the book (book/), and publishes it from main to https://docs.runeengine.org.
 #
 # The site is served by GitHub Pages of runeengine/docs, which holds nothing but the built
-# book: Pages of this repository serve the index of runtimes (gh-pages, see release.yml), and
-# a repository has only one site. Design: docs/design/releasing.md#the-book.
+# book. It is to move to Pages of this repository, which served the index of runtimes before:
+# docs/design/index-hosting.md. Design: docs/design/releasing.md#the-book.
 
 name: Book
 

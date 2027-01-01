@@ -389,7 +389,7 @@ cost nothing to serve and anyone can mirror them, in keeping with self-hosted re
 To start with, they are hosted on GitHub:
 
 ```text
-GitHub Pages, gh-pages branch       changes with every release
+dist-index branch                   changes with every release
 └── runtime/index.json              every version
     runtime/index.json.sig          its signature
 
@@ -429,8 +429,8 @@ The front and the runtime have versions of their own, so each has its own GitHub
 The signed index names each archive by file name, SHA-256 and size, never by URL. Where
 archives are downloaded from is the front's setting:
 
-- By default, `https://dist.runeengine.org`, which holds no files: it redirects the index to
-  GitHub Pages and each archive to its GitHub release (see
+- By default, `https://dist.runeengine.org`, which holds no files: a Worker there reads
+  the index from its branch, and each archive is redirected to its GitHub release (see
   [The domain](releasing.md#the-domain)).
 - With `RUNE_DIST_SERVER=<base>`, a mirror at that URL.
 
@@ -582,7 +582,7 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
   - Where the build runs natively, `package-runtime --check` also runs the runtime with
     `--toolchain-metadata` and checks that it describes itself as packaged, which catches an
     archive packed with the wrong executable.
-  - `publish-index`, once all targets are packaged, in a checkout of the `gh-pages` branch:
+  - `publish-index`, once all targets are packaged, in a checkout of the `dist-index` branch:
     reads the published index there and checks its signature as a front does, with
     `rune_toolchain`'s `index` feature (the index, its checks and selection, without
     network), adds the new version (refusing one already published: versions are never
@@ -591,8 +591,8 @@ Runtimes and fronts are built for recent systems only, to keep CI and testing sm
     again. CI passes both `--official`, which refuses a key fronts do not trust.
   - `keygen` makes a signing key; keys are encrypted with a password from
     `RUNE_DIST_KEY_PASSWORD`, never asked for, so the tasks run in CI.
-- Every archive is uploaded to the release, which is then published, and the index on GitHub
-  Pages is replaced last, so that the index never lists something that cannot be downloaded
+- Every archive is uploaded to the release, which is then published, and the index on
+  its branch is replaced last, so that the index never lists something that cannot be downloaded
   yet. The signing key and its password are secrets of a protected CI environment.
 
 ### Keeping versions
