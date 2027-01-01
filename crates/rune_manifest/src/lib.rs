@@ -8,7 +8,7 @@
 mod feature;
 mod scene;
 
-pub use feature::{Feature, Features, required_features, scene_features};
+pub use feature::{Feature, Features, check_runtime_table, required_features, scene_features};
 pub use rpak_manifest::{
     DetailedModDependency, Error, LockError, LockedMod, Lockfile, Manifest, ModDependency, Project,
     ProjectFiles, Scene, Source, check_top_level, invalid_name,

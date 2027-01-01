@@ -83,8 +83,8 @@ pub enum Error {
     Configs(Vec<rmod::PassError>),
     /// What a mod writes in the configs of the mods it depends on does not fit them.
     Passed(Vec<String>),
-    /// What a mod requires of Rune, in `[runtime.rune]` of its `rmod.toml`, is not something that Rune knows.
-    Requires(String),
+    /// What a mod says to Rune, in `[runtime.rune]` of its `rmod.toml`, is not something that Rune knows.
+    RuntimeTable(String),
     /// The project's `compat.rune` allows Rune versions some of its mods do not work
     /// with (their `compat.rune`). `None` allows any version.
     Incompatible {
@@ -156,7 +156,7 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
-            Self::Requires(message) => write!(f, "rmod.toml: {message}"),
+            Self::RuntimeTable(message) => write!(f, "rmod.toml: {message}"),
             Self::Incompatible { requirement, mods } => {
                 match requirement {
                     Some(requirement) => write!(

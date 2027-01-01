@@ -136,6 +136,18 @@ pub fn required_features(runtime: &RuntimeTables) -> Result<Option<Features>, St
         .map(Some)
 }
 
+/// Checks what the tables `runtime` of a mod's manifest say to Rune, before it is published for good: that there is
+/// nothing but `requires`, as a misspelled key would say nothing, and [what that has](required_features).
+pub fn check_runtime_table(runtime: &RuntimeTables) -> Result<(), String> {
+    let mut keys = runtime.get(RUNTIME_NAME).into_iter().flatten();
+    if let Some((key, _)) = keys.find(|(key, _)| *key != "requires") {
+        return Err(format!(
+            "[runtime.{RUNTIME_NAME}] has the key {key:?}, which is not known; there is `requires`"
+        ));
+    }
+    required_features(runtime).map(drop)
+}
+
 /// What the components of Rune in `scene` require. Those of mods are up to the mods.
 pub fn scene_features(scene: &Scene) -> Features {
     let entities = scene.entities.iter();
@@ -179,6 +191,32 @@ mod tests {
     fn a_mod_need_not_say() {
         assert_eq!(required(""), Ok(None));
         assert_eq!(required("[runtime.rune]"), Ok(None));
+    }
+
+    #[test]
+    fn mods_with_other_keys_are_not_published() {
+        let check = |table: &str| {
+            let manifest =
+                format!("[mod]\nname = \"a\"\nversion = \"0.1.0\"\nentry = \"a.wasm\"\n{table}");
+            let manifest: rmod::Manifest = manifest.parse().unwrap();
+            check_runtime_table(&manifest.runtime)
+        };
+        for table in [
+            "",
+            "[runtime.rune]",
+            "[runtime.rune]\nrequires = ['audio']",
+            "[runtime.other]\nrequire = 1",
+        ] {
+            assert_eq!(check(table), Ok(()), "{table}");
+        }
+        for (table, expected) in [
+            ("require = ['audio']", "has the key \"require\""),
+            ("requires = ['audio']\na.b = 1", "has the key \"a\""),
+            ("requires = ['sound']", "has \"sound\""),
+        ] {
+            let error = check(&format!("[runtime.rune]\n{table}")).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
     }
 
     #[test]

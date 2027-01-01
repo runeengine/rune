@@ -33,7 +33,7 @@
 - `publish` and `install` check that mods leave to the project what only that decides.
 - Mods can name components, with `[components.<name>]` in `rmod.toml`. `publish` checks their schemas.
 - `ResolvedMod::runtime`, the settings of a mod for single runtimes.
-- `publish` refuses a mod that requires of Rune what that does not know: `Error::Requires`.
+- `publish` refuses a mod with names or keys in `[runtime.rune]` that Rune does not know: `Error::RuntimeTable`.
 - `new_mod` and `init_mod` write an `rmod.toml` that names its JSON Schema, for text editors.
 
 ### Changed

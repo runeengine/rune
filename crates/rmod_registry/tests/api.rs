@@ -746,11 +746,12 @@ async fn what_mods_require_of_rune_is_checked() {
         registry.publish(&alice, package.to_archive()).await
     };
 
-    for (requires, expected) in [
-        ("[\"render2d\", \"render2b\"]", "render2b"),
-        ("\"render2d\"", "must be a list of names"),
+    for (setting, expected) in [
+        ("requires = [\"render2d\", \"render2b\"]", "render2b"),
+        ("requires = \"render2d\"", "must be a list of names"),
+        ("require = [\"render2d\"]", "has the key"),
     ] {
-        let (status, body) = publish("1.0.0", &format!("rune]\nrequires = {requires}")).await;
+        let (status, body) = publish("1.0.0", &format!("rune]\n{setting}")).await;
         assert_eq!(
             (status, error_code(&body)),
             (StatusCode::BAD_REQUEST, ErrorCode::InvalidPackage)
@@ -761,7 +762,7 @@ async fn what_mods_require_of_rune_is_checked() {
     // What other runtimes call theirs is not Rune's to check.
     for (version, runtime) in [
         ("1.0.0", "rune]\nrequires = [\"render2d\", \"audio\"]"),
-        ("1.1.0", "other]\nrequires = [\"render2b\"]"),
+        ("1.1.0", "other]\nrequire = [\"render2b\"]"),
     ] {
         let (status, body) = publish(version, runtime).await;
         assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));

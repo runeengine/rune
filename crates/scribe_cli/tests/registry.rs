@@ -192,11 +192,19 @@ fn publish_yank_scopes_and_search() {
     let stderr = alice.fail(&["publish", ui]);
     assert!(stderr.contains("invalid config schema"), "{stderr}");
 
-    // And so is a name that Rune does not know.
+    // And so is a name that Rune does not know, or a key.
     let requires = |name: &str| format!("{manifest}\n[runtime.rune]\nrequires = [\"{name}\"]\n");
     std::fs::write(dir.join("rmod.toml"), requires("render2b")).unwrap();
     let stderr = alice.fail(&["publish", ui]);
     let expected = "rmod.toml: `requires` in [runtime.rune] has \"render2b\", which is not known";
+    assert!(stderr.contains(expected), "{stderr}");
+    std::fs::write(
+        dir.join("rmod.toml"),
+        requires("render2d").replace("requires", "require"),
+    )
+    .unwrap();
+    let stderr = alice.fail(&["publish", ui]);
+    let expected = "rmod.toml: [runtime.rune] has the key \"require\", which is not known";
     assert!(stderr.contains(expected), "{stderr}");
     // One that it knows is published below.
     std::fs::write(dir.join("rmod.toml"), requires("render2d")).unwrap();

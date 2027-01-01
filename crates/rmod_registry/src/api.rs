@@ -402,7 +402,7 @@ async fn publish<A: AccountDirectory, S: SiteStore, P: PackageStore, B: BlobStor
         .check_schemas(rune_manifest::CONFIG_KEYWORDS)
         .map_err(|e| invalid_package(e.to_string()))?;
     let manifest = package.manifest();
-    rune_manifest::required_features(&manifest.runtime).map_err(invalid_package)?;
+    rune_manifest::check_runtime_table(&manifest.runtime).map_err(invalid_package)?;
     let name = &manifest.module.name;
     let Some(scope) = rmod::split_scope(name).0 else {
         let logins = registry.accounts.logins(std::slice::from_ref(&token.user));

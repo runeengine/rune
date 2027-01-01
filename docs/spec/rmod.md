@@ -232,7 +232,8 @@ requires = ["render2d", "input"]
 - It should have only what the mod itself requires, not what those it depends on do.
 - `rune run` must not start a project if one of its mods has another name there, or requires what is not there the way
   it is run.
-- Whatever publishes a mod must refuse other names, as published versions are never replaced.
+- Whatever publishes a mod must refuse other names, and anything in `[runtime.rune]` but `requires`, as published
+  versions are never replaced. What runs a mod may ignore other settings.
 
 ## Config schemas
 

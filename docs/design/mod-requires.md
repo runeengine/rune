@@ -71,6 +71,10 @@ what there is, and nothing gives it one. It would get a key of its own, so `requ
 error: rmod.toml: `requires` in [runtime.rune] has "render2D", which is not known; there is `render`, `render2d`, `render3d`, `window`, `input`, `audio`, `ui`
 ```
 
+Both refuse keys in `[runtime.rune]` other than `requires` too, as [`rune pack` does for `html`](web-exports.md#the-manifest).
+With `require = [...]`, a mod would otherwise require nothing, without its author knowing. `rune run` ignores them, so a
+mod by `path` that is misspelled like that runs.
+
 ### What looks left out
 
 Mods name Bevy's components [by their paths](mod-config.md#passing-them-to-the-mod), as strings, so the paths are in
@@ -222,9 +226,6 @@ Without `window`, but with the rest, nothing opens a window and a loop runs the 
 
 ## Open questions
 
-- **Keys that are not known in `[runtime.rune]`**: with `require = [...]`, a mod would require nothing without
-  knowing. Refusing them when publishing, as [`rune pack` does for `html`](web-exports.md#the-manifest), would
-  prevent that.
 - **Whether more should be an error at run time**, such as `Text2d` with `--minimal`, as images are.
 - **Pages that run an rpak** on a site do not go through `rune`. The web worker would have to check too.
 - **Whether `rune pack` checks anything**: it does not know how the rpak will be run, but could refuse unknown names.
