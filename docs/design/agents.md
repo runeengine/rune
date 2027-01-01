@@ -98,6 +98,9 @@ With `--format json`, a command that fails prints this on stdout instead, and ex
 - `message` is what people are told.
 - `hint` is what to do about it, and is left out where nobody can say.
 
+Exit codes stay as they are: 0, 1 for any failure, and 2 for arguments that are wrong. `code` tells failures apart by
+name, where numbers would need a list to be understood, and could hardly be changed once scripts rely on them.
+
 Errors are strings in much of `rune_cli`, so they need types first. That makes it a step of its own.
 
 ### stdout for people
@@ -145,4 +148,3 @@ The second needs the first, and the fourth the third. Otherwise, any can come fi
 - **Getting them later**: how a project gets new ones when it moves to another runtime, or gets them at all if it was made
   without, and what happens to an `AGENTS.md` that was edited since.
 - **Agents that read other files**: where each looks for skills, and for `AGENTS.md` under a name of its own.
-- **Codes of errors**: whether exit codes should tell some failures apart too, for scripts that read no JSON.
