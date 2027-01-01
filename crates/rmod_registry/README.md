@@ -138,7 +138,7 @@ Built with the feature `embedded`, the server embeds its database by default
 (`surrealkv://<dir>`), so a self-hosted registry needs nothing else running. Point `--db` at `ws://<host>` to use a SurrealDB server instead, and
 `--db-username` and `--db-password` at a user of the database there
 (`DEFINE USER ... ON DATABASE`). The schema is made on the first start, or by `migrate`, for the
-[registry on Cloudflare Workers](https://github.com/runeengine/rune/tree/main/crates/rmod_registry_worker). Until the registry is 1.0.0, databases are not migrated: a
+[registry on Cloudflare Workers](https://github.com/runeengine/rune/tree/main/crates/rmod_registry_worker). Until the Rune runtime is 1.0.0, databases are not migrated: a
 version that changes the schema refuses to start on an old one, and needs a new one, without
 what was in the old one.
 

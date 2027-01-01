@@ -123,9 +123,9 @@ With the `surrealdb` feature, the `surreal` module provides `SurrealAccountStore
   `MIGRATIONS` under `registry_core`, then its own under its own component name. A database
   migrated further than the running registry knows is refused, and so is one whose migrations
   have changed since, by the hash recorded with each (without comments). Migrations live in
-  `src/surreal/*.surql`. Until the registry is 1.0.0, there is only the first, which is
+  `src/surreal/*.surql`. Until the Rune runtime is 1.0.0, there is only the first, which is
   edited for every change to the schema: nothing is migrated, and a database made before a
-  change has to be made anew. From 1.0.0 on, never edit one that was released: add a new one.
+  change has to be made anew. From then on, never edit one that was released: add a new one.
 - Records are identified by a random `uid` field rather than by SurrealDB record ids, so ids
   stay plain strings outside the database.
 

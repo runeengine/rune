@@ -1,6 +1,7 @@
 # The rmod format
 
-Status: draft. It can change without notice until Rune 0.1.0.
+Status: draft. Until the Rune runtime is 1.0.0, it can change without notice, and old forms
+are not supported.
 
 An rmod is a packaged mod: a WebAssembly component, with a manifest that says what it is. This says what
 an rmod has to be, for whoever writes a mod or a tool that makes or reads them. It is for any runtime
