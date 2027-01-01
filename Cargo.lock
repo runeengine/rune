@@ -9506,6 +9506,10 @@ name = "runeengine_rpak_client"
 version = "0.0.1"
 
 [[package]]
+name = "runeengine_rpak_launcher"
+version = "0.0.1"
+
+[[package]]
 name = "runeengine_rpak_manifest"
 version = "0.1.0"
 dependencies = [
