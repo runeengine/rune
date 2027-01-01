@@ -645,7 +645,7 @@ keyword of ours, whose value says what the file has to be:
 
 | `x-rune-asset` | Files |
 |---|---|
-| `"image"` | What the runtime's `image_formats` reads: PNG, BMP, GIF, JPEG and WebP |
+| `"image"` | Images that the runtime reads: PNG, BMP, GIF, JPEG and WebP |
 | `"file"` | Any |
 
 Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by

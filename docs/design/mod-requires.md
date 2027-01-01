@@ -1,6 +1,9 @@
 # What a mod requires of the runtime
 
-Status: draft design. Nothing of it is implemented, so [the specification](../spec/rmod.md) says nothing of it yet.
+Status: draft design. Implemented is the first of [the steps](#steps): the names, a Cargo feature of the runtime for
+each, and `rune rpak inspect`, which shows what an rpak needs in all. Nothing is refused by it yet. What can be written
+is in [the specification](../spec/rmod.md#runtimes).
+
 What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and the
 [table of features](#features-of-bevy) was checked with Cargo.
 
@@ -38,15 +41,8 @@ Without it, a mod says nothing of what it needs, and runs as it does now.
 
 ## The names
 
-| Name | Includes | Promises | |
-|---|---|---|---|
-| `render` | | What drawing in 2D and 3D share. Not that there is a window | |
-| `render2d` | `render` | Sprites, `Text2d`, the 2D camera | |
-| `render3d` | `render` | Meshes, lights, the 3D camera | Added once Rune supports it |
-| `window` | | A window | |
-| `input` | | Input from the player | |
-| `audio` | | Sound | No runtime [has it yet](#what-there-is-in-each-way-to-run) |
-| `ui` | To be decided | Bevy's UI | Added once Rune supports it |
+They, what each promises and what it includes are in [the specification](../spec/rmod.md#runtimes): `render`,
+`render2d`, `render3d`, `window`, `input`, `audio` and `ui`.
 
 - **They are Rune's, not the names of Bevy's features.** Those say how Bevy is split into crates. They change with
   its versions, and [do not match](#where-they-do-not-match) what a mod can count on.
@@ -54,8 +50,9 @@ Without it, a mod says nothing of what it needs, and runs as it does now.
   writes both.
 - **What includes what is decided by Rune**, in one place. A mod does not have to write `render` next to `render2d`,
   but may: `["render", "render2d"]` means the same as `["render2d"]`.
-- **A name that is not known is an error**, and so are `render3d` and `ui` until they are added. A misspelled name
-  would otherwise require nothing, in a version that is never replaced.
+- **`ui` includes `render2d`**, as Bevy draws its UI with what draws sprites, and always turns that on.
+- **A name that is not known is an error.** A misspelled name would otherwise require nothing, in a version that is
+  never replaced.
 
 ## Required only
 
@@ -71,7 +68,7 @@ what there is, and nothing gives it one. It would get a key of its own, so `requ
 `rune_manifest`. So a registry has to be updated before it takes mods with a new name.
 
 ```text
-error: rmod.toml: [runtime.rune] requires `render2D`, which Rune does not know; it knows `render`, `render2d`, `window`, `input`, `audio`
+error: rmod.toml: [runtime.rune] requires `render2D`, which Rune does not know; it knows `render`, `render2d`, `render3d`, `window`, `input`, `audio`, `ui`
 ```
 
 ### What looks left out
@@ -90,8 +87,8 @@ warning: sprites.wasm names `bevy_sprite::sprite::Sprite`, but rmod.toml does no
 | `bevy_window::` | `window` |
 | `bevy_input::` | `input` |
 | `bevy_audio::` | `audio` |
-| `bevy_pbr::`, `bevy_light::`, `bevy_camera::components::Camera3d`, `bevy_mesh::components::Mesh3d` | `render3d`, once it is there |
-| `bevy_ui::` | `ui`, once it is there |
+| `bevy_pbr::`, `bevy_light::`, `bevy_camera::components::Camera3d`, `bevy_mesh::components::Mesh3d` | `render3d` |
+| `bevy_ui::` | `ui` |
 
 - **A warning, never an error**, and only in `scribe publish`: it can be wrong. A name can be there for a filter
   (`Without`), from a library, or for something that the mod can do without.
@@ -100,6 +97,23 @@ warning: sprites.wasm names `bevy_sprite::sprite::Sprite`, but rmod.toml does no
   between. In the `spinner` of `hello_web`, built for release, there is `struct Textbevy_sprite::text2d::Text2da
   transform is`.
 - **The table is for one version of Bevy**, and has to be looked through with each new one.
+
+### Looking into an rpak
+
+`rune rpak inspect` adds up what all mods in an rpak require, those that only other mods need included, and shows it
+with what each requires itself:
+
+```text
+needs:   render, render2d, audio (1 mod does not say what it needs)
+mods:    3
+  hud 1.2.0  210.4 kB  not locked  rune: ^0.3  needs: render, render2d
+  @bob/music (needed by another mod) 0.3.1  88.1 kB  not locked  rune: ^0.3  needs: audio
+  old 0.1.0  64.0 kB  not locked  rune: ^0.3  needs: not declared
+```
+
+- **The project's scenes count too**: one with `rune.sprite` or `rune.camera` needs `render2d`.
+- **These are the Cargo features** that a runtime for this one rpak would have to be built with.
+- **Mods that do not say are counted**, as the sum may lack what they need.
 
 ### Before the start
 
@@ -129,21 +143,20 @@ What was not declared, and not noticed either, is left to the errors that there 
 | Spawns a `Text2d`, a camera, or a `Sprite` without an image | It runs, and nothing is shown or said |
 
 In the second case Bevy's types are known, as the runtime is built with them, but nothing draws them. A component
-that the runtime was not built with, such as one of `bevy_ui`, is silent as well, in a window too: wasvy takes a name
-it does not know for a component of the mod's own. So declaring is what makes this reliable, not the errors after it.
+that the runtime was not built with is silent as well, in a window too: wasvy takes a name it does not know for a
+component of the mod's own. So declaring is what makes this reliable, not the errors after it.
 
 ## What there is in each way to run
 
-| | `render` | `render2d` | `window` | `input` | `audio` |
-|---|---|---|---|---|---|
-| `rune run` | Yes | Yes | Yes | Yes | No |
-| `rune run --web` | Yes | Yes | Yes, the canvas | Yes, but [not tried](web.md#what-it-showed) | No |
-| `rune run --minimal` | No | No | No | No | No |
+| | All of the names |
+|---|---|
+| `rune run` | Yes |
+| `rune run --web` | Built with all. Of input and sound, [nothing was tried](web.md#what-it-showed) |
+| `rune run --minimal` | None |
 
 - **The way it is run decides, not the build.** `rune-rt` is one executable, built with Bevy's renderer, also when
   `--minimal` leaves its plugins out.
-- **`audio` is known but nowhere to be had**: Rune is built without `bevy_audio`. A mod that requires it can be
-  published, and `rune run` refuses it until a runtime has sound.
+- **A runtime can be built with less**, by leaving out [Cargo features](#features-of-bevy). None that is released is.
 
 This table is of one release, and the front [starts many](toolchains.md#front-and-runtimes). So it should not be the
 front that has it. **Proposed**: the runtime says what it has in each way to run, in its `toolchain.toml`, which the
@@ -152,22 +165,30 @@ downloaded one.
 
 ## Features of Bevy
 
-What Rune has to turn on in Bevy 0.20.1 for each name, beside what it always does. "Brings" is what else Cargo then
-turns on in `bevy`, as far as it matters here.
+[`bevy_rune`](../../crates/bevy_rune) and [`rune`](../../crates/rune) have a Cargo feature for each name, and `web`. All
+are on by default. These are the features of Bevy 0.20.1 that each turns on:
 
-| Name | Features | Brings | In Rune today |
-|---|---|---|---|
-| `render` | `bevy_render`, `bevy_core_pipeline` | `bevy_camera`, `bevy_mesh`, `bevy_image`, `bevy_shader`, `bevy_window` | Yes |
-| `render2d` | Those of `render`, `bevy_sprite_render`, `bevy_text`, `default_font` | `bevy_sprite`, `bevy_material` | Yes |
-| `render3d` | Those of `render`, `bevy_pbr` | `bevy_light`, `bevy_material` | No |
-| `window` | `bevy_winit`; `x11` and `wayland` on Linux | `bevy_window` | Yes |
-| `input` | `mouse`, `keyboard`, `touch`, `gestures`; `bevy_gilrs` for gamepads | `gamepad`, by `bevy_gilrs` | Without gamepads |
-| `audio` | `bevy_audio`, and one for each format, such as `vorbis` | | No |
-| `ui` | `bevy_ui`, `bevy_ui_render` | `bevy_sprite_render`, `bevy_text`, and all of `render` | No |
+| Feature | Features of Bevy |
+|---|---|
+| `render` | `bevy_render`, `bevy_core_pipeline`, `bevy_camera`, `bevy_image`, `bevy_shader`, `bevy_color`, `bevy_mesh`, `bevy_post_process`, `bevy_anti_alias`; the formats `png`, `jpeg`, `webp`, `bmp`, `gif`, `ktx2` with `zstd_rust`, and `hdr` |
+| `render2d` | Those of `render`, `bevy_sprite`, `bevy_sprite_render`, `bevy_text`, `default_font` |
+| `render3d` | Those of `render`, `bevy_pbr`, `bevy_light`, `bevy_gltf`, `tonemapping_luts` |
+| `window` | `bevy_window`, `bevy_winit`, `x11`, `wayland` |
+| `input` | `bevy_gilrs`, `keyboard`, `mouse`, `touch`, `gestures` |
+| `audio` | `bevy_audio`, `vorbis`, `mp3`, `wav`, `flac` |
+| `ui` | Those of `render2d`, `bevy_ui`, `bevy_ui_render`, `bevy_ui_widgets`, `bevy_input_focus` |
+| `web` | `web`, `webgl2` |
 
-"In Rune today" is the feature `render` of [`bevy_rune`](../../crates/bevy_rune), which is `render`, `render2d` and
-`window` at once. `rune-rt` and the web runtime are always built with it. Formats of images (`image_formats`) have no
-name here: they come with `render`.
+Mods find `AudioPlayer` as `bevy_audio::audio::AudioPlayer<bevy_audio::audio_source::AudioSource>`. As it is generic,
+`reflect_auto_register` leaves it out, and so does Bevy's plugin for sound. The runtime registers it.
+
+What no mod has to declare:
+
+- **Always there**: `bevy_asset`, `bevy_log`, `serialize`, `reflect_auto_register`, `bevy_state`, `multi_threaded`.
+- **Of where it runs**: `web`. It is a feature of the crates, but not a name for mods.
+- **For developing**: `debug`, `track_location` and `bevy_dev_tools`, in the feature `dev`, which is off by default.
+
+Without `window`, but with the rest, nothing opens a window and a loop runs the schedule, 60 times a second.
 
 ### Where they do not match
 
@@ -183,28 +204,23 @@ name here: they come with `render`.
 - **`2d`, `3d`, `ui` and `audio` of Bevy are something else**: collections for whole apps. Its `2d` turns on
   `bevy_winit` and gamepads, among others.
 - **`bevy_audio` alone plays no file**: each format is a feature of its own.
+- **`tonemapping_luts` does not build without `zstd_rust`** or `zstd_c`, which it leaves to choose.
 
 ## Steps
 
-1. **The names**, and what includes what, in `rune_manifest`, which reads `requires`. `rmod_manifest` keeps only the
-   names of the tables in `[runtime]` today, so it has to hand on what is in them, without knowing it.
-2. **Publishing**: `scribe publish` and the registry refuse what is not known. The
-   [specification](../spec/rmod.md#runtimes) says what may be written.
+1. **The names** (done), and what includes what, in `rune_manifest`, which reads `requires`. Cargo features of the
+   runtime by the same names, and what an rpak needs in all in `rune rpak inspect`.
+2. **Publishing**: `scribe publish` and the registry refuse what is not known.
 3. **Running**: what each runtime has, and the check in `rune run`.
 4. **The warning** in `scribe publish`.
 
-Steps 1 and 2 should be there before a public registry opens: until then, whatever is in the table is published
-unchecked.
+Step 2 should be there before a public registry opens: until then, whatever is in the table is published unchecked.
 
 ## Open questions
 
 - **Keys that are not known in `[runtime.rune]`**: with `require = [...]`, a mod would require nothing without
   knowing. Refusing them when publishing, as [`rune pack` does for `html`](web-exports.md#the-manifest), would
   prevent that.
-- **What `input` promises**: gamepads are not there today. Either it says that they may be missing, or they get a name.
 - **Whether more should be an error at run time**, such as `Text2d` with `--minimal`, as images are.
 - **Pages that run an rpak** on a site do not go through `rune`. The web worker would have to check too.
-- **What the project itself needs**: a scene with `rune.sprite` or `rune.camera` needs `render2d`, but a project is no
-  mod and declares nothing. `rune` could tell from the scenes.
 - **Whether `rune pack` checks anything**: it does not know how the rpak will be run, but could refuse unknown names.
-- **Whether `ui` includes `render2d`**: in Bevy its renderer needs that of sprites.

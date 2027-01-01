@@ -23,6 +23,9 @@
 - `COMPONENTS`, the components that Rune has for scenes, with their schemas, and `component_name` and
   `scenes_to_json`, what the runtime gets of scenes. `Scene`, from `runeengine_rpak_manifest`.
 
+- `Feature`, `Features`, `required_features` and `scene_features`: what mods, by `requires` in `[runtime.rune]` of
+  `rmod.toml`, and scenes require of the runtime.
+
 ### Changed
 
 - Breaking: the types of the manifest and lockfile are those of `runeengine_rpak_manifest`, which

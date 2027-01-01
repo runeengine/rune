@@ -44,7 +44,7 @@ rune toolchain link dev target/debug
 rune +dev run path/to/project
 ```
 
-It always enables the engine's `render` and `image_formats` features. Its `dev` feature,
+It has all features of the engine that are on by default. Its `dev` feature,
 Bevy's debugging aids, is off by default so that distributed runtimes never have it; turn it
 on for local builds.
 

@@ -24,11 +24,17 @@ bevy_rune.workspace = true
 log = { workspace = true, features = ["release_max_level_warn"] }
 
 [features]
-default = []
+default = ["render", "render2d", "render3d", "window", "input", "audio", "ui", "web"]
 # Bevy's debugging aids. Off by default: crates that want them turn them on.
 dev = ["bevy_rune/dev"]
 render = ["bevy_rune/render"]
-image_formats = ["bevy_rune/image_formats"]
+render2d = ["render", "bevy_rune/render2d"]
+render3d = ["render", "bevy_rune/render3d"]
+window = ["bevy_rune/window"]
+input = ["bevy_rune/input"]
+audio = ["bevy_rune/audio"]
+ui = ["render2d", "bevy_rune/ui"]
+web = ["bevy_rune/web"]
 
 [dev-dependencies]
 # The `minimal_run` example resolves its project's mods, as a front does. By path alone, without

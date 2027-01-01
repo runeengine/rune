@@ -79,7 +79,8 @@ and the binary is `rune`.
 - `rune rpak <command>`: looks into an rpak, and manages those `rune run` unpacked. The `.rpak`
   files themselves are never touched, and running one again unpacks it again.
   - `inspect FILE [--files]`: check an rpak as `rune run` does and show its project, the runtimes
-    and versions it works with, its size, hash, mods and assets, and with `--files`, every file. It is
+    and versions it works with, its size, hash, mods, assets and what its mods
+    [require of the runtime](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#runtimes), and with `--files`, every file. It is
     neither unpacked nor run. The sources of its mods are what its `rune.lock` says: nothing
     proves them.
   - `list`: name, version, start of the hash and size of each.

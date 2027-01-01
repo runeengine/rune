@@ -43,7 +43,7 @@ written out: `"0.3"` is `"^0.3"` there.
 
 The name is the one in `[compat]`. Why there is such a table is told for [rpaks](rpak-format.md#runtimename).
 
-Rune reads nothing in it yet. Planned is [what a mod requires of the runtime](mod-requires.md).
+For Rune, it has [what a mod requires of the runtime](mod-requires.md).
 
 ## Keywords in schemas of configs
 
