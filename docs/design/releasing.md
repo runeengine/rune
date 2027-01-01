@@ -627,18 +627,17 @@ The workflows rely on settings made by hand, once:
   stopped at the push, or reported.
 - **Wiki and Projects** off, being unused: documentation lives in the repository, where it
   changes in the same pull request as the code.
-- **Pages**: still deploys `gh-pages`, where the index was, until the book
-  [takes its place](index-hosting.md#order-of-work). Nothing leads there any more.
+- **Pages**: source GitHub Actions, with the domain `docs.runeengine.org`, a `CNAME` record to
+  `runeengine.github.io`, and HTTPS enforced. The domain is set here and not in a file: with this
+  source, GitHub ignores `CNAME` files.
+- **Environment `github-pages`**: deployment branch `main` only, no secrets. Used by
+  [`book.yml`](../../.github/workflows/book.yml).
 - **DNS** (Cloudflare): `dist` as described in [The domain](#the-domain). The `TXT` record
   `_github-pages-challenge-runeengine` stays, since it proves to GitHub that the organization
   owns `runeengine.org`.
 - **Actions**: workflow permissions read-only by default (the workflows ask for more per
   job).
 
-- **Environment `docs`**: deployment branch `main` only; secret `DOCS_DEPLOY_KEY`, the private
-  half of the deploy key below. Made before the first run of
-  [`book.yml`](../../.github/workflows/book.yml), since GitHub creates a missing environment
-  without restrictions.
 - **Environment `cloudflare`**: deployment tags `cli/v*` only; secret `CLOUDFLARE_API_TOKEN`, a
   Cloudflare API token with the permission Zone, Single Redirect, Edit on the zone `runeengine.org`
   and nothing else. Made before the first release that uses
@@ -659,10 +658,6 @@ The workflows rely on settings made by hand, once:
 - **Actions policy** `dependabot-review: pull_request_target` (Settings, Actions, Policies): allows
   that event for `.github/workflows/dependabot-review.yml` alone. GitHub blocks it by default in
   public repositories, and the workflow then fails to start.
-- **Repository `runeengine/docs`**: a deploy key with write access, used by nothing else;
-  Pages deployed from the root of `main`, once the first publish has created it, with the
-  domain `docs.runeengine.org`, a `CNAME` record to `runeengine.github.io`. No ruleset may
-  block force pushes to its `main`.
 
 ## The domain
 
@@ -730,14 +725,12 @@ of Cloudflare for it, and has no step that can fail after the push.
 ## The book
 
 The guide for users is written in [`book/`](../../book), so that it changes in the same pull
-request as the code, but served by Pages of another repository, `runeengine/docs`: a repository
-has one Pages site, and that of this one served the index of runtimes. It is to
-[move here](index-hosting.md#the-book).
+request as the code, and served by GitHub Pages of this repository. A repository has one Pages
+site, which is why [the index](#serving-the-index) is served in another way.
 
-[`book.yml`](../../.github/workflows/book.yml) builds the book on pull requests that change it.
-On `main` it also pushes the built site to `runeengine/docs`, as a single commit that replaces
-the last one, so built files do not pile up. The key that can push there is only given to the
-job that does, which runs no other tool. Only the book of `main` is published, not one per
+[`book.yml`](../../.github/workflows/book.yml) builds the book on pull requests that change it, and
+on `main` also publishes it, with GitHub's own actions: there is no key, and no branch with built
+files. The job that publishes runs nothing else. Only the book of `main` is published, not one per
 version.
 
 ## Reproducing a build
