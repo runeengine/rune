@@ -12,6 +12,12 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 - `rune new --template OWNER/REPO` starts from a copy of a project on GitHub, or in any Git
   repository by its URL. `OWNER/REPO/DIR`, or `--dir`, picks one of several projects in a
   repository, and `--tag` a tag or branch. It needs Git.
+- `rune completions` prints what completes the command: a script for Bash, Elvish, fish, PowerShell or
+  Zsh, or a spec for carapace, inshellisense or usage.
+- `rune check` finds all that is wrong with a project, as `rune run` does, without starting it.
+- `--format json` and `--format toon` for `rune check`, `rune toolchain list`, `rune rpak list`, `rune rpak inspect`,
+  `rune config show`, `rune scribe search` and `rune scribe store list`, with a `code` for what fails. What they print may
+  still change.
 - `rune scribe new` and `rune scribe init` start a mod written in Rust, and `rune scribe build`
   builds it. Building takes Rust, with its `wasm32-wasip2` target, and the same version in
   `Cargo.toml` as in `rmod.toml`.
@@ -25,7 +31,7 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   versions of `rune` cannot read either.
 - `rmod.toml` can name a JSON Schema of the mod's config, with `[config]`. `rune scribe publish`
   checks it. A project writes the config in `config/<alias>.toml`, which `rune run` and `rune pack`
-  check by the schema, and rpaks hold. The mod gets it as JSON. With `"x-rune-asset": "image"` in the
+  check by the schema, and rpaks hold. The mod gets it as JSON. With `"x-rmod-asset": "image"` in the
   schema, a string is the path of an image in `assets`, which has to be there. Earlier versions of `rune` cannot read
   such mods, and earlier runtimes cannot run them.
 - `rune scribe scope create`, `list`, `add` and `remove`, for the scopes that mods in a registry are
@@ -84,6 +90,9 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
 
 ### Changed
 
+- `rune run` prints `Running: ...` on stderr, so that stdout only has what the project prints.
+- `rune run` and `rune pack` say at once all mods that cannot be built, and else all that does not fit in mods, configs and
+  scenes, and not only the first kind.
 - `entry` in `rmod.toml` cannot have `\`, `:`, or parts that are `.` or empty, so that it is the same path
   on every system.
 - `rune.toml` has the Rune versions a project works with in `[compat]`, as `rmod.toml` does, and not

@@ -307,7 +307,7 @@ async fn a_mod_shows_its_config() {
     let schema = r##"{
         "properties": {
             "speed": { "type": "number", "maximum": 3, "default": 0.5, "description": "How <fast>" },
-            "image": { "type": "string", "x-rune-asset": "image", "x-rmod-project-only": true },
+            "image": { "type": "string", "x-rmod-asset": "image", "x-rmod-project-only": true },
             "layers": { "additionalProperties": { "properties": { "depth": { "type": "integer" } } } }
         },
         "required": ["image"]

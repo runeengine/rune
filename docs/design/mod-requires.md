@@ -3,7 +3,7 @@
 Status: draft design. All of [the steps](#steps) are implemented. What can be written is in
 [the specification](../spec/rmod.md#runtimes).
 
-What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and the
+What is said here of Bevy 0.20.1 is from reading its code, and the
 [table of features](#features-of-bevy) was checked with Cargo.
 
 A mod that shows a sprite is of no use in a runtime that draws nothing, as with `rune run --minimal`. Without more, it
@@ -149,8 +149,7 @@ What was not declared, and not noticed either, is left to the errors that there 
 | Spawns a `Text2d`, a camera, or a `Sprite` without an image | It runs, and nothing is shown or said |
 
 In the second case Bevy's types are known, as the runtime is built with them, but nothing draws them. A component
-that the runtime was not built with is silent as well, in a window too: wasvy takes a name it does not know for a
-component of the mod's own. So declaring is what makes this reliable, not the errors after it.
+that the runtime was not built with is [refused](mod-api.md#names), but only once a system asks for it. So declaring is what makes this reliable, not the errors after it.
 
 ## What there is in each way to run
 

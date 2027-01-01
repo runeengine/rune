@@ -2,13 +2,17 @@
 
 use crate::cli::ToolchainCommand;
 use crate::config::Purpose;
+use crate::failures::Failures;
 use crate::mods::Build;
+use crate::requires::Requires;
 use rune_manifest::MANIFEST_FILE_NAME;
 use rune_toolchain::{
     ARCHIVE_SIGNATURE_EXTENSION, Dist, EXIT_USAGE, Launch, Override, Request, Server, TARGET,
     Toolchain, Toolchains, TrustedKeys,
 };
+use scribe::output::Failure;
 use semver::{Version, VersionReq};
+use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -25,7 +29,19 @@ fn toolchains() -> Result<Toolchains, scribe::Error> {
     ))
 }
 
+/// `error`, which kept toolchains from being read.
+fn unreadable(error: rune_toolchain::Error) -> Failure {
+    let code = match error {
+        rune_toolchain::Error::Io { .. } => "io",
+        _ => "invalid-toolchain",
+    };
+    Failure::new(code, error)
+}
+
 pub fn command(command: &ToolchainCommand) -> ExitCode {
+    if let ToolchainCommand::List { output } = command {
+        return output.print(list(), print_list);
+    }
     match run_command(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -38,7 +54,7 @@ pub fn command(command: &ToolchainCommand) -> ExitCode {
 fn run_command(command: &ToolchainCommand) -> Result<(), Box<dyn std::error::Error>> {
     let toolchains = toolchains()?;
     match command {
-        ToolchainCommand::List => list(&toolchains)?,
+        ToolchainCommand::List { .. } => unreachable!("handled by `command`"),
         ToolchainCommand::Install {
             requirement,
             from,
@@ -76,78 +92,173 @@ fn run_command(command: &ToolchainCommand) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-/// Lists installed and linked toolchains, marking the one the project in the current
-/// directory would run with, if there is one, and those the cached index marks yanked.
-fn list(toolchains: &Toolchains) -> Result<(), Box<dyn std::error::Error>> {
-    let installed = toolchains.list()?;
-    let links = toolchains.links()?;
-    let yanked = cached_yanked(toolchains);
-    // `None` outside a project.
-    let project = std::env::current_dir()
+/// The installed and linked toolchains, and the project in the current directory, if there is one.
+#[derive(Serialize)]
+struct List {
+    installed: Vec<Installed>,
+    linked: Vec<Linked>,
+    project: Option<Project>,
+}
+
+#[derive(Serialize)]
+struct Installed {
+    version: Version,
+    /// Whether the project would run with it.
+    used: bool,
+    /// Whether the cached index says so.
+    yanked: bool,
+    /// Whether this `rune` can start it.
+    supported: bool,
+}
+
+#[derive(Serialize)]
+struct Linked {
+    name: String,
+    dir: PathBuf,
+}
+
+/// What a project asks for.
+#[derive(Serialize)]
+struct Project {
+    /// The versions of Rune it works with; `None` for any.
+    requirement: Option<VersionReq>,
+    /// The installed toolchain that it would run with.
+    toolchain: Option<Version>,
+    /// Why it runs with none at all: it is for other runtimes.
+    not_for_rune: Option<String>,
+}
+
+fn list() -> Result<List, Failure> {
+    let toolchains = toolchains()?;
+    let installed = toolchains.list().map_err(unreadable)?;
+    let links = toolchains.links().map_err(unreadable)?;
+    let yanked = cached_yanked(&toolchains);
+    let manifest = std::env::current_dir()
         .ok()
         .filter(|dir| dir.join(MANIFEST_FILE_NAME).is_file())
-        .map(|dir| rune_manifest::read_manifest(&dir))
+        .map(rune_manifest::read_manifest)
         .transpose()?;
-    let (project, not_for_rune) = match project.as_ref().map(rune_manifest::project_versions) {
-        Some(Ok(requirement)) => (Some(requirement.cloned()), None),
-        Some(Err(e)) => (None, Some(e)),
-        None => (None, None),
-    };
-    let picked = match &project {
-        Some(requirement) => toolchains.select(&Request {
-            requirement: requirement.clone(),
-            yanked: yanked.clone(),
-            ..Default::default()
-        })?,
+    let project = match manifest.as_ref().map(rune_manifest::project_versions) {
+        Some(Ok(requirement)) => Some(Project {
+            requirement: requirement.cloned(),
+            toolchain: select(&toolchains, requirement.cloned())?.map(|picked| picked.version),
+            not_for_rune: None,
+        }),
+        Some(Err(e)) => Some(Project {
+            requirement: None,
+            toolchain: None,
+            not_for_rune: Some(e.to_string()),
+        }),
         None => None,
     };
+    let used = project.as_ref().and_then(|p| p.toolchain.as_ref());
+    Ok(List {
+        installed: installed
+            .into_iter()
+            .map(|toolchain| Installed {
+                used: used == Some(&toolchain.version),
+                yanked: yanked.contains(&toolchain.version),
+                supported: toolchain.contract().is_some(),
+                version: toolchain.version,
+            })
+            .collect(),
+        linked: links
+            .into_iter()
+            .map(|link| Linked {
+                name: link.name,
+                dir: link.dir,
+            })
+            .collect(),
+        project,
+    })
+}
 
-    if installed.is_empty() && links.is_empty() {
+fn print_list(list: &List) {
+    if list.installed.is_empty() && list.linked.is_empty() {
         println!("no toolchains installed or linked");
     }
-    for toolchain in installed {
-        let mut notes = Vec::new();
-        if picked
-            .as_ref()
-            .is_some_and(|picked| picked.toolchain.version == toolchain.version)
-        {
-            notes.push("used by this project");
-        }
-        if yanked.contains(&toolchain.version) {
-            notes.push("yanked");
-        }
-        if toolchain.contract().is_none() {
-            notes.push("needs a newer rune");
-        }
+    for toolchain in &list.installed {
+        let notes = [
+            (toolchain.used, "used by this project"),
+            (toolchain.yanked, "yanked"),
+            (!toolchain.supported, "needs a newer rune"),
+        ];
+        let notes: Vec<_> = notes
+            .iter()
+            .filter(|(is, _)| *is)
+            .map(|(_, n)| *n)
+            .collect();
         if notes.is_empty() {
             println!("{}", toolchain.version);
         } else {
             println!("{} ({})", toolchain.version, notes.join(", "));
         }
     }
-    for link in links {
+    for link in &list.linked {
         println!("{} -> {}", link.name, link.dir.display());
     }
-    if let Some(requirement) = project
-        && picked.is_none()
-    {
-        let wanted = requirement.map_or("any version".to_owned(), |req| req.to_string());
-        println!("this project needs {wanted} (from {MANIFEST_FILE_NAME}): none is installed");
+    match &list.project {
+        Some(Project {
+            not_for_rune: Some(e),
+            ..
+        }) => println!("{e} (from {MANIFEST_FILE_NAME})"),
+        Some(Project {
+            toolchain: None,
+            requirement,
+            ..
+        }) => {
+            let wanted = requirement
+                .as_ref()
+                .map_or("any version".to_owned(), ToString::to_string);
+            println!("this project needs {wanted} (from {MANIFEST_FILE_NAME}): none is installed");
+        }
+        _ => {}
     }
-    if let Some(e) = not_for_rune {
-        println!("{e} (from {MANIFEST_FILE_NAME})");
+}
+
+/// The installed toolchain picked for `requirement`, by the cached index. Never downloads.
+fn select(
+    toolchains: &Toolchains,
+    requirement: Option<VersionReq>,
+) -> Result<Option<Toolchain>, Failure> {
+    let request = Request {
+        requirement,
+        yanked: cached_yanked(toolchains),
+        ..Default::default()
+    };
+    let selection = toolchains.select(&request).map_err(unreadable)?;
+    Ok(selection.map(|selection| selection.toolchain))
+}
+
+/// The installed toolchain that the project in `project_dir` would run with, or that `toolchain` names.
+pub fn installed_for(
+    project_dir: &Path,
+    toolchain: Option<&Override>,
+) -> Result<Option<Toolchain>, Failure> {
+    if let Some(toolchain) = toolchain {
+        return named(&toolchains()?, toolchain).map(Some);
     }
-    Ok(())
+    let manifest = rune_manifest::read_manifest(project_dir)?;
+    let requirement = rune_manifest::project_versions(&manifest)?.cloned();
+    select(&toolchains()?, requirement)
+}
+
+/// Fails if `toolchain`, called `name`, does not have all that mods require.
+pub fn check_requires(
+    requires: &Requires,
+    toolchain: &Toolchain,
+    name: &str,
+) -> Result<(), Failure> {
+    let how = format!("with toolchain {name} (rune-rt {})", toolchain.version);
+    match requires.missing(&toolchain.features, &how) {
+        Some(failure) => Err(failure),
+        None => Ok(()),
+    }
 }
 
 /// The newest installed runtime, which `rune run` picks for a project that works with any.
-pub fn newest() -> Result<Option<Version>, Box<dyn std::error::Error>> {
-    let toolchains = toolchains()?;
-    let selection = toolchains.select(&Request {
-        yanked: cached_yanked(&toolchains),
-        ..Default::default()
-    })?;
-    Ok(selection.map(|selection| selection.toolchain.version))
+pub fn newest() -> Result<Option<Version>, Failure> {
+    Ok(select(&toolchains()?, None)?.map(|toolchain| toolchain.version))
 }
 
 /// The releases the cached index marks yanked; none without one. Never downloads.
@@ -328,20 +439,30 @@ fn install(
     Ok(())
 }
 
-/// The toolchain `toolchain` names, or `None` after reporting why there is none.
-fn pick_named(toolchains: &Toolchains, toolchain: &Override) -> Result<Option<Toolchain>, String> {
+/// `toolchain`, called `name`, was released after this `rune`.
+pub fn needs_newer_rune(toolchain: &Toolchain, name: &str) -> Failure {
+    let version = &toolchain.version;
+    Failure::new(
+        "needs-newer-rune",
+        format!("toolchain {name} (rune-rt {version}) needs a newer rune to start it"),
+    )
+}
+
+/// The toolchain `toolchain` names.
+fn named(toolchains: &Toolchains, toolchain: &Override) -> Result<Toolchain, Failure> {
     let request = Request {
         override_toolchain: Some(toolchain.clone()),
         ..Default::default()
     };
-    match toolchains.select(&request).map_err(|e| e.to_string())? {
-        Some(selection) => Ok(Some(selection.toolchain)),
-        None => {
-            eprintln!("error: no installed toolchain matches {toolchain}");
-            eprintln!("install one with `rune toolchain install {toolchain}`");
-            Ok(None)
-        }
-    }
+    let selection = toolchains.select(&request).map_err(unreadable)?;
+    selection
+        .map(|selection| selection.toolchain)
+        .ok_or_else(|| {
+            let message = format!("no installed toolchain matches {toolchain}");
+            Failure::new("no-toolchain", message).hint(format!(
+                "install one with `rune toolchain install {toolchain}`"
+            ))
+        })
 }
 
 /// Runs `launch` with the toolchain `toolchain` names, or else with the one the project's
@@ -363,15 +484,15 @@ pub fn run(
     let offline = offline || crate::pick::offline_from_env();
     // Browsers get the project as an rpak.
     let purpose = if web { Purpose::Pack } else { Purpose::Run };
-    let mods = if bundled {
+    let mods: Result<_, Failures> = if bundled {
         crate::rpak::mods(&launch.project_dir, purpose)
     } else {
         crate::mods::resolve(&launch.project_dir, offline, build, purpose)
     };
     let mods = match mods {
         Ok(mods) => mods,
-        Err(e) => {
-            eprintln!("error: {e}");
+        Err(failures) => {
+            failures.report();
             return ExitCode::FAILURE;
         }
     };
@@ -411,7 +532,7 @@ pub fn run(
         .and_then(|toolchains| {
             remember(&toolchains, launch);
             match toolchain {
-                Some(toolchain) => pick_named(&toolchains, toolchain),
+                Some(toolchain) => Ok(Some(named(&toolchains, toolchain)?)),
                 None => crate::pick::pick(&toolchains, launch, offline),
             }
         });
@@ -441,19 +562,13 @@ pub fn run(
     }
     // The web runtime of a toolchain is built with the same features.
     if !launch.minimal
-        && let Some(e) = requires.missing(
-            &picked.features,
-            &format!("with toolchain {name} (rune-rt {})", picked.version),
-        )
+        && let Err(e) = check_requires(&requires, &picked, &name)
     {
         eprintln!("error: {e}");
         return ExitCode::FAILURE;
     }
     let Some(mut command) = picked.command(launch) else {
-        eprintln!(
-            "error: toolchain {name} (rune-rt {}) needs a newer rune to start it",
-            picked.version
-        );
+        eprintln!("error: {}", needs_newer_rune(&picked, &name));
         return ExitCode::FAILURE;
     };
     match command.status() {

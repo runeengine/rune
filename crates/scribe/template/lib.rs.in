@@ -1,27 +1,14 @@
-wit_bindgen::generate!({
-    path: "wit",
-    world: "local:guest/guest-mod",
-    generate_all,
-});
+use rune_mod::prelude::*;
 
-// `App` and `Commands` are brought into scope by the `use` and `include` in `wit/world.wit`.
-use wasvy::ecs::app::{Schedule, System};
+rune_mod::export!(setup);
 
-struct GuestMod;
-
-impl Guest for GuestMod {
-    /// Registers the systems of the mod.
-    fn setup(app: App) {
-        // The name of the function exported in `wit/world.wit`.
-        let hello = System::new("hello");
-        hello.add_commands();
-        app.add_systems(&Schedule::ModStartup, &[&hello]);
-    }
-
-    fn hello(commands: Commands) {
-        println!("Hello from {{name}}!");
-        commands.spawn_empty();
-    }
+/// Says which systems the mod has, and when they run.
+fn setup(app: &mut App) {
+    app.add_systems(Schedule::Startup, hello);
 }
 
-export!(GuestMod);
+/// Runs once, when the mod is loaded.
+fn hello(commands: Commands) {
+    println!("Hello from {{name}}!");
+    commands.spawn(Transform::default());
+}

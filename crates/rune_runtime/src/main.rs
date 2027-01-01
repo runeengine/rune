@@ -4,13 +4,13 @@
 //! and starts its runtime as described by the front to runtime contract (see
 //! [`rune_toolchain::Launch`]).
 
-use rune::{ModConfig, ModSource, RunOptions, Rune, Scenes};
+use rune::{ModSource, RunOptions, Rune, Scenes};
 use rune_toolchain::{
     EXIT_FAILURE, EXIT_USAGE, Launch, LaunchMod, METADATA_ARG, ModList, SUPPORTED_CONTRACTS,
     runtime_metadata,
 };
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -74,14 +74,10 @@ fn main() -> ExitCode {
 fn read_mods(path: &Path) -> Result<(Vec<ModSource>, Scenes), String> {
     let list = ModList::read(path).map_err(|e| e.to_string())?;
     let source = |module: LaunchMod| {
-        let config = match module.name.zip(module.config) {
-            Some((name, path)) => Some(ModConfig {
-                name,
-                json: std::fs::read_to_string(&path)
-                    .map_err(|e| format!("{}: {e}", path.display()))?,
-            }),
-            None => None,
+        let read = |path: &PathBuf| {
+            std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
         };
+        let config = module.config.as_ref().map(read).transpose()?;
         Ok(ModSource {
             name: module.id,
             dir: module.dir,

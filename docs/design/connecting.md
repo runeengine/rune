@@ -2,6 +2,11 @@
 
 Status: draft design. Nothing of it is implemented, but [the way it travels](#what-was-tried) was tried.
 
+It was written when mods had the interface of wasvy, which has no events. They now have
+[one of Rune's own](mod-api.md), with [events](mod-api.md#events), and the names of components of mods start with
+`rmod:component/`. Whether signals and actions should be events, [as was thought there](mod-api.md#connecting), is to be
+decided before this is implemented. What a project and a mod write does not depend on it.
+
 "When the button is pressed, open the door", with a button and a door of mods whose authors do not know each other,
 and without code. The project [places](placing.md) both, and says which button opens which door. That is
 [declared](concept.md#what-follows-for-the-design), like all else that a project writes.

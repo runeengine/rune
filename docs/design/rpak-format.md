@@ -126,7 +126,8 @@ once, in `rune_manifest`:
 | | Given to | For Rune |
 |---|---|---|
 | The name in `[compat]` | `Compat::versions` | `rune` |
-| Its keywords in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_schemas` | `x-rune-asset`; no others may start with `x-rune-` |
+| Its keywords in [schemas of configs](mod-config.md#the-schema) | `ConfigSchema::parse`, `Package::check_schemas` | None yet; what starts with `x-rune-` is refused |
+| Which files are images, for [`x-rmod-asset`](../spec/rmod.md#assets-in-schemas) | `ConfigSchema::parse` | PNG, BMP, GIF, JPEG and WebP |
 | The manifest and lockfile in a project directory | `ProjectFiles` | `rune.toml`, `rune.lock` |
 
 `rune_manifest` builds on these crates, and none of them on it. It also finds the two files in a project

@@ -125,8 +125,8 @@ The same commands are available as `rune scribe ...`. `RUNE_REGISTRY` stands in 
 `--registry` in all of them.
 
 `new` and `init` write the files in [`template`](https://github.com/runeengine/rune/tree/main/crates/scribe/template): a crate that uses
-[wasvy](https://github.com/wasvy-org/wasvy), and its `rmod.toml`. A test keeps its WIT, its
-`compat.rune` and its `wit-bindgen` like those of `minimal_mod` in
+[`rune_mod`](https://github.com/runeengine/rune/tree/main/crates/rune_mod), and its `rmod.toml`. A test keeps its
+`compat.rune` and its `rune_mod` like those of `minimal_mod` in
 [`examples`](https://github.com/runeengine/rune/tree/main/examples): change both together.
 
 `build` runs `cargo build --release` for `wasm32-wasip2`, which has to be installed

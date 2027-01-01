@@ -418,7 +418,7 @@ fn config_section(alias: &str, schema: &Value) -> Html {
 
 /// The values that `schema` describes, and what is said of each.
 fn values_table(schema: &Value) -> Html {
-    let outline = rmod::outline(schema, rune_manifest::CONFIG_KEYWORDS);
+    let outline = rmod::outline(schema);
     let mut rows = Vec::new();
     config_rows(&mut rows, &outline.items, "");
     html! {

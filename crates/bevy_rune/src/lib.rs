@@ -1,6 +1,5 @@
 mod rune_plugin;
 
 pub use rune_plugin::{
-    DirReader, ModConfig, ModSource, ProjectArgs, RefusedImage, RunePlugin, RunePluginBuilder,
-    Scenes,
+    DirReader, ModSource, ProjectArgs, RefusedImage, RunePlugin, RunePluginBuilder, Scenes,
 };

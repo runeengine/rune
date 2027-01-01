@@ -18,7 +18,10 @@ name = "rune"
 path = "src/main.rs"
 
 [dependencies]
+carapace_spec_clap.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
+clap_usage.workspace = true
 rune_manifest.workspace = true
 rmod = { workspace = true, features = ["config"] }
 rmod_client.workspace = true

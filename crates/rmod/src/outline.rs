@@ -1,6 +1,6 @@
 //! What a config can have by its schema, for people: to show it, or to write a file to start from.
 
-use crate::{Keywords, project_only};
+use crate::{ASSET_KEYWORD, project_only};
 use serde_json::{Map, Value};
 
 /// Limits, since schemas come from anyone and one with `$ref`s can describe far more than it is long.
@@ -48,14 +48,13 @@ pub enum Inside<'a> {
     List(Vec<OutlineItem<'a>>),
 }
 
-/// What a config by `schema`, which is one that can be published with `keywords`, can have.
+/// What a config by `schema`, which is one that can be published, can have.
 ///
 /// This is only what simple schemas say. What depends on other values, such as `if`, is left out, so a
 /// config made by it may still not be valid.
-pub fn outline<'a>(schema: &'a Value, keywords: Keywords<'_>) -> Outline<'a> {
+pub fn outline(schema: &Value) -> Outline<'_> {
     let mut walk = Walk {
         root: schema,
-        asset: keywords.asset.map(|asset| asset.name),
         left: MAX_ITEMS,
         is_cut: false,
     };
@@ -79,15 +78,14 @@ impl<'a> View<'a> {
     }
 }
 
-struct Walk<'a, 'k> {
+struct Walk<'a> {
     root: &'a Value,
-    asset: Option<&'k str>,
     /// How many items there can still be.
     left: usize,
     is_cut: bool,
 }
 
-impl<'a> Walk<'a, '_> {
+impl<'a> Walk<'a> {
     fn view(&self, schema: &'a Value) -> View<'a> {
         let mut schemas = Vec::new();
         let mut next = schema.as_object();
@@ -197,7 +195,7 @@ impl<'a> Walk<'a, '_> {
 
     fn kind_of_type(&self, name: &str, item: &View<'a>, depth: usize) -> String {
         match name {
-            "string" => match self.asset.and_then(|asset| item.text(asset)) {
+            "string" => match item.text(ASSET_KEYWORD) {
                 Some(kind) => format!("path of an asset ({kind})"),
                 None => name.to_owned(),
             },
@@ -254,21 +252,12 @@ fn choices(kinds: impl Iterator<Item = String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AssetKeyword;
     use serde_json::json;
-
-    const KEYWORDS: Keywords<'_> = Keywords {
-        reserved: &[],
-        asset: Some(AssetKeyword {
-            name: "x-engine-asset",
-            kinds: &["image"],
-        }),
-    };
 
     fn kind(schema: &Value) -> String {
         let schema =
             json!({ "properties": { "a": schema }, "$defs": { "n": { "type": "number" } } });
-        outline(&schema, KEYWORDS).items[0].kind.clone()
+        outline(&schema).items[0].kind.clone()
     }
 
     #[test]
@@ -294,7 +283,7 @@ mod tests {
                 "\"a\" or \"b\"",
             ),
             (
-                json!({ "type": ["string", "null"], "x-engine-asset": "image" }),
+                json!({ "type": ["string", "null"], "x-rmod-asset": "image" }),
                 "path of an asset (image)",
             ),
             (
@@ -322,7 +311,7 @@ mod tests {
                 "speed": { "type": "number", "description": "How fast", "default": 1 },
             },
         });
-        let outline = outline(&schema, KEYWORDS);
+        let outline = outline(&schema);
         assert!(!outline.is_cut);
         let [speed, area, enemies, layers] = &outline.items[..] else {
             panic!("{outline:?}");
@@ -348,7 +337,7 @@ mod tests {
                 "c": { "$ref": "#/$defs/c" },
             },
         });
-        let outline = outline(&schema, KEYWORDS);
+        let outline = outline(&schema);
         assert!(outline.is_cut);
         assert_eq!(outline.items.len(), 3);
     }

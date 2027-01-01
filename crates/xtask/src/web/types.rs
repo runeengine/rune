@@ -11,7 +11,7 @@ use std::process::Command;
 const PROJECTS: [&str; 3] = [
     "crates/rpak_web",
     "crates/rune_web_server",
-    "crates/wasvy_jco",
+    "crates/mod_host",
 ];
 
 const PAGE: &str = r##"import { run, type Prepared } from "./rune-web.js";
