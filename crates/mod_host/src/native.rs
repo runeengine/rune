@@ -1,12 +1,13 @@
 //! Runs mods with wasmtime.
 
+use crate::assets::{Kind, State};
 use crate::query::QueryFor;
 use crate::resource::ResourceFor;
 use crate::system::{Declaration, Param, ParamFor, Schedule};
 use crate::world;
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::entity::Entity;
-use bindings::rmod::api::{app, config, ecs, events, types};
+use bindings::rmod::api::{app, assets, config, ecs, events, types};
 use bindings::{Guest, GuestPre};
 use std::sync::Arc;
 use wasmtime::Store;
@@ -229,6 +230,33 @@ impl types::Host for Host {}
 impl app::Host for Host {}
 impl ecs::Host for Host {}
 impl events::Host for Host {}
+
+impl assets::Host for Host {
+    fn load(&mut self, path: String, kind: assets::Kind) -> wasmtime::Result<assets::State> {
+        Ok(match trap(world::load_asset(path, kind.into()))? {
+            State::Loading => assets::State::Loading,
+            State::Loaded => assets::State::Loaded,
+            State::Failed(error) => assets::State::Failed(error),
+        })
+    }
+
+    fn unload(&mut self, path: String, kind: assets::Kind) -> wasmtime::Result<()> {
+        trap(world::unload_asset(path, kind.into()))
+    }
+
+    fn read(&mut self, path: String) -> wasmtime::Result<Option<Vec<u8>>> {
+        trap(world::read_asset(path))
+    }
+}
+
+impl From<assets::Kind> for Kind {
+    fn from(kind: assets::Kind) -> Self {
+        match kind {
+            assets::Kind::Image => Self::Image,
+            assets::Kind::File => Self::File,
+        }
+    }
+}
 
 impl config::Host for Host {
     fn get(&mut self) -> wasmtime::Result<types::Json> {

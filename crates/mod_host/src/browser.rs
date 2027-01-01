@@ -1,6 +1,7 @@
 //! Runs mods with the engine of the browser: `wasvy_jco_compiler` turns a mod into JavaScript and core
 //! wasm with jco, and `ts/host.ts` runs that and gives it the interface, for which it calls [`Host`].
 
+use crate::assets::{Kind, State};
 use crate::event::Event;
 use crate::system::{Declaration, Param};
 use crate::world;
@@ -180,5 +181,30 @@ impl Host {
             entity.map(Entity::from_bits),
             value,
         ))
+    }
+
+    /// Its state, and if that is `failed`, why.
+    pub fn load_asset(&self, path: String, kind: &str) -> Result<Vec<String>, JsError> {
+        Ok(match js(world::load_asset(path, js(asset_kind(kind))?))? {
+            State::Loading => vec!["loading".to_owned()],
+            State::Loaded => vec!["loaded".to_owned()],
+            State::Failed(error) => vec!["failed".to_owned(), error],
+        })
+    }
+
+    pub fn unload_asset(&self, path: String, kind: &str) -> Result<(), JsError> {
+        js(world::unload_asset(path, js(asset_kind(kind))?))
+    }
+
+    pub fn read_asset(&self, path: String) -> Result<Option<Vec<u8>>, JsError> {
+        js(world::read_asset(path))
+    }
+}
+
+fn asset_kind(kind: &str) -> Result<Kind> {
+    match kind {
+        "image" => Ok(Kind::Image),
+        "file" => Ok(Kind::File),
+        _ => Err(anyhow!("there is no kind `{kind}` of assets")),
     }
 }

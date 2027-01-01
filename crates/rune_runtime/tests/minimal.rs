@@ -69,9 +69,14 @@ fn mods_find_what_a_scene_places() {
 /// As `interface_works` in `crates/xtask/src/web/test.rs`, in a browser.
 #[test]
 fn mods_use_the_interface() {
-    let project_dir = example("projects/hello_world");
+    let project = tempfile::tempdir().unwrap();
+    let manifest = "[project]\nname = \"a\"\nversion = \"0.1.0\"\n";
+    std::fs::write(project.path().join("rune.toml"), manifest).unwrap();
+    let data = project.path().join("assets/data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("hello.txt"), "Hello from a file").unwrap();
     let said = runs(
-        project_dir,
+        project.path().to_owned(),
         vec![bench("interface")],
         None,
         "interface: removed",
@@ -133,7 +138,11 @@ fn images_end_it_with_an_error() {
             ..spinner()
         }],
     };
-    for list in [of_scene, of_mod] {
+    let loaded_by_mod = ModList {
+        scenes: None,
+        mods: vec![bench("image")],
+    };
+    for list in [of_scene, of_mod, loaded_by_mod] {
         let output = exits(example("projects/hello_web"), &list);
         assert_eq!(
             output.status.code(),

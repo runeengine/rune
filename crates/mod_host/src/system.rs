@@ -1,10 +1,11 @@
 //! Finds the systems a mod declares, and builds them for a world.
 
+use crate::assets::{Loaded, Loader};
 use crate::engine::Module;
 use crate::event::{self, Cursor};
 use crate::query::{self, Fetched, QueryFor};
 use crate::resource::{self, ResourceFor};
-use crate::world::{self, Params, running};
+use crate::world::{self, Context, Params, running};
 use anyhow::{Result, anyhow};
 use bevy::ecs::system::{BoxedSystem, LocalBuilder, SystemParamBuilder};
 use bevy::log::trace;
@@ -78,9 +79,11 @@ impl From<Schedule> for ModScheduleName {
     }
 }
 
-/// Runs the `setup` of `module`. What it declared before it failed, if it did, is kept.
-pub fn discover(module: Module) -> ModDiscovery {
+/// Runs the `setup` of `module`. What it declared before it failed, if it did, is kept. Its systems load assets with
+/// `loader`.
+pub fn discover(module: Module, loader: Loader) -> ModDiscovery {
     let module = Arc::new(module);
+    let assets = Arc::new(Loaded::new(loader));
     let (systems, result) = module.setup();
     let mut discovery = ModDiscovery::default();
     if let Err(error) = result {
@@ -101,6 +104,7 @@ pub fn discover(module: Module) -> ModDiscovery {
         }
         let factory = Factory {
             module: module.clone(),
+            assets: assets.clone(),
             id: system.id,
             name: system.name.clone(),
             params: system.params.clone(),
@@ -121,6 +125,7 @@ fn unique_name(systems: &[Declaration], index: usize) -> ModSystemName {
 
 struct Factory {
     module: Arc<Module>,
+    assets: Arc<Loaded>,
     id: u32,
     name: String,
     params: Vec<ParamFor>,
@@ -129,6 +134,8 @@ struct Factory {
 /// What a system keeps between its runs.
 struct Input {
     module: Arc<Module>,
+    /// Those of the mod, which its systems share.
+    assets: Arc<Loaded>,
     id: u32,
     name: String,
     params: Vec<Param>,
@@ -188,6 +195,7 @@ impl ModSystemBuild for Factory {
         }
         let input = Input {
             module: self.module.clone(),
+            assets: self.assets.clone(),
             id: self.id,
             name: self.name.clone(),
             params,
@@ -205,7 +213,12 @@ impl ModSystemBuild for Factory {
 fn run(mut input: Local<Input>, mut params: Params) -> bevy::ecs::error::Result {
     let input = &mut *input;
     trace!("Running system \"{}\"", input.name);
-    let result = running(&mut params, &input.queries, &mut input.cursors, || {
+    let context = Context {
+        queries: &input.queries,
+        cursors: &mut input.cursors,
+        assets: &input.assets,
+    };
+    let result = running(&mut params, context, || {
         input.module.run(input.id, &input.params)
     });
     result.map_err(|e| e.context(format!("mod system `{}` failed", input.name)))?;

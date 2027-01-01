@@ -152,7 +152,7 @@ UTF-8.
   starts with `.`, `Thumbs.db` and `desktop.ini`, and must not package them.
 - A config must fit the [schema](rmod.md#config-schemas) of the mod, once it is made JSON as below and
   [what mods write in it](#what-mods-write-in-configs) is added. A file that is missing counts as an empty one.
-- Assets that they name for [a keyword of the runtime](rmod.md#keywords-of-runtimes) must be there.
+- Assets that they name for [`x-rmod-asset`](rmod.md#assets-in-schemas) must be there.
 - They are not secret: whoever has the rpak can read them.
 
 What is checked by the schema is this JSON:
@@ -231,7 +231,8 @@ that only reads an archive need not.
 
 ## Assets
 
-The files in `assets/`, at any depth. What they may be is up to the runtime.
+The files in `assets/`, at any depth. What they may be is up to the runtime, but for the images that [every one
+reads](rmod.md#assets-in-schemas).
 
 Their paths must be written as [those in the manifest of a mod](rmod.md#paths), without empty parts, `\`, `:`
 or control characters. No two may be the same when upper and lower case are taken as equal, nor may one
@@ -302,7 +303,7 @@ A runtime runs an rpak only if the project and every mod in it [work with it](rm
 To run one from a directory, it is unpacked with the manifest and lockfile named as the runtime names
 them, and the mods in `mods/<alias>/` and `deps/<name>/`.
 
-What mods can call, and which assets can be loaded, is up to each runtime and version of it, and is not
+What mods can call, and which other assets can be loaded, is up to each runtime and version of it, and is not
 part of this format.
 
 ## Not settled

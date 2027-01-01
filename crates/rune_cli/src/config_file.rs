@@ -69,11 +69,7 @@ pub fn new(project_dir: &Path, alias: &str, offline: bool) -> Result<PathBuf, St
     let invalid = |e: String| format!("invalid config schema {}: {e}", schema_path.display());
     let schema = fs::read_to_string(schema_path).map_err(|e| invalid(e.to_string()))?;
     let schema = rmod::check_config_schema(&schema, CONFIG_KEYWORDS).map_err(invalid)?;
-    let text = render(
-        alias,
-        &module.name,
-        &rmod::outline(&schema, CONFIG_KEYWORDS),
-    );
+    let text = render(alias, &module.name, &rmod::outline(&schema));
 
     let cannot_write = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
     let dir = path.parent().expect("it is in a directory");
@@ -207,7 +203,7 @@ mod tests {
     use serde_json::json;
 
     fn rendered(schema: &Value) -> String {
-        render("ui", "@alice/ui", &rmod::outline(schema, CONFIG_KEYWORDS))
+        render("ui", "@alice/ui", &rmod::outline(schema))
     }
 
     /// `text` with all that can be used, which is not only comments then.
@@ -224,7 +220,7 @@ mod tests {
     fn a_new_file_explains_each_item() {
         let text = rendered(&json!({
             "properties": {
-                "image": { "type": "string", "description": "In the\nback\u{1b}", "x-rune-asset": "image" },
+                "image": { "type": "string", "description": "In the\nback\u{1b}", "x-rmod-asset": "image" },
                 "speed": { "type": "number", "title": "Speed", "minimum": 0, "default": 0.5 },
                 "area": { "properties": { "size": { "type": "integer", "default": 3 } } },
             },

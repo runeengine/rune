@@ -61,12 +61,13 @@ const MARK_PIXELS: &str = "async (png) => {
 
 pub async fn run(screenshot: Option<&Path>) -> Result<()> {
     let interface = pack("interface")?;
+    let image = pack("image")?;
     let std = fs::read(pack("std")?)?;
     let site = Site::serve(&www(), 0)?;
     let browser = Browser::launch(800, 600).await?;
     println!("{}", browser.version().await?);
     // The browser is closed whether or not this fails.
-    let result = test(&browser, &site, &interface, &std, screenshot).await;
+    let result = test(&browser, &site, &interface, &image, &std, screenshot).await;
     browser.close().await?;
     result
 }
@@ -75,6 +76,7 @@ async fn test(
     browser: &Browser,
     site: &Site,
     interface: &Path,
+    image: &Path,
     std: &[u8],
     screenshot: Option<&Path>,
 ) -> Result<()> {
@@ -84,6 +86,7 @@ async fn test(
         println!("compressed files: match");
     }
     interface_works(browser, site, interface).await?;
+    image_loads(browser, site, image).await?;
     println!("interface: works");
     std_works(browser, site, std).await?;
     unknown_import_fails(browser, site, std).await?;
@@ -228,6 +231,18 @@ async fn interface_works(browser: &Browser, site: &Site, rpak: &Path) -> Result<
         "interface: counted 3",
         "interface: removed",
     ];
+    same("it said", &said, &expected.map(String::from).to_vec())?;
+    page.has_no_errors()?;
+    page.close().await
+}
+
+/// Runs a mod that loads an image by itself.
+async fn image_loads(browser: &Browser, site: &Site, rpak: &Path) -> Result<()> {
+    let page = browser.open(&site.url).await?;
+    page.choose("input", rpak).await?;
+    page.wait_for_log("image: loaded").await?;
+    let said = page.logged(&Regex::new("image: [a-z]+")?);
+    let expected = ["image: loading", "image: loaded"];
     same("it said", &said, &expected.map(String::from).to_vec())?;
     page.has_no_errors()?;
     page.close().await

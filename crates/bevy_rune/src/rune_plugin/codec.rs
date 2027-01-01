@@ -10,6 +10,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::Res;
 use bevy::reflect::serde::{TypedReflectDeserializer, TypedReflectSerializer};
 use bevy::reflect::{PartialReflect, TypeRegistration, TypeRegistry};
+use mod_host::LoadImage;
 use serde::de::DeserializeSeed;
 use std::any::TypeId;
 use std::sync::{Arc, OnceLock};
@@ -62,6 +63,29 @@ impl LoadFromPath for Loader<'_> {
             _ => (&self.0.server).load_from_path_erased(type_id, path),
         }
     }
+}
+
+/// How mods load images by themselves. As [`Loader`], it refuses them if there is a place to say so.
+#[cfg(feature = "render")]
+#[expect(clippy::unnecessary_wraps, reason = "without `render`, there is none")]
+pub(crate) fn load_image(refused: Option<RefusedImage>) -> Option<LoadImage> {
+    Some(Arc::new(move |server, path| {
+        if let Some(refused) = &refused {
+            let _ = refused.0.set(path.to_string());
+            return None;
+        }
+        Some(server.load::<bevy::image::Image>(path).untyped())
+    }))
+}
+
+/// Without it, no image can be shown, so that it was asked for is an error in minimal mode and says so elsewhere.
+#[cfg(not(feature = "render"))]
+pub(crate) fn load_image(refused: Option<RefusedImage>) -> Option<LoadImage> {
+    let refused = refused?;
+    Some(Arc::new(move |_, path| {
+        let _ = refused.0.set(path.to_string());
+        None
+    }))
 }
 
 #[cfg(feature = "render")]

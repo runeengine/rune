@@ -3,6 +3,7 @@
 package rmod:api@0.1.0;
 
 world guest {
+	import assets;
 	import config;
 	use app.{app, param};
 
@@ -165,6 +166,33 @@ interface events {
 		/// At once, for systems that run later in this frame. Others get it in the next one.
 		write: func(entity: option<borrow<entity>>, value: json);
 	}
+}
+
+/// The assets of the project, by their path in `assets/`, as in a config. Only works while a system runs.
+interface assets {
+	/// As in the schemas of configs and components.
+	enum kind {
+		/// PNG and JPEG, and what else the runtime reads.
+		image,
+		/// Anything.
+		file,
+	}
+
+	variant state {
+		loading,
+		loaded,
+		/// Why, for a log.
+		failed(string),
+	}
+
+	/// Starts loading it, unless this mod has it already, and says how far it is. It stays loaded until `unload`, or
+	/// until the mod is gone.
+	load: func(path: string, kind: kind) -> state;
+	/// What else shows it keeps it. One that failed can be tried again after this.
+	unload: func(path: string, kind: kind);
+
+	/// What is in a `file`. `none` unless this mod has loaded it.
+	read: func(path: string) -> option<list<u8>>;
 }
 
 interface config {

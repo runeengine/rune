@@ -22,6 +22,20 @@ pub mod api {
 pub use system::run;
 
 pub use api::rmod::api::app::Schedule;
+/// Loads assets of the project ahead, and reads files. Only works in systems.
+///
+/// ```no_run
+/// use rune_mod::prelude::*;
+///
+/// fn read_level() {
+///     // Can be called in every frame: only the first call starts it.
+///     if let assets::State::Loaded = assets::load("levels/1.json", assets::Kind::File) {
+///         let level = assets::read("levels/1.json").unwrap();
+///         println!("{} bytes", level.len());
+///     }
+/// }
+/// ```
+pub use api::rmod::api::assets;
 pub use api::rmod::api::ecs::Entity;
 pub use event::{Event, EventReader, EventWriter};
 pub use params::{Bundle, Commands, Config, EntityCommands, Params, SystemParam, config};
@@ -35,7 +49,8 @@ pub use transform::Transform;
 pub mod prelude {
     pub use crate::{
         App, Commands, Component, Config, Entity, Event, EventReader, EventWriter, IntoSystems,
-        Mut, Query, Ref, Res, ResMut, Resource, Schedule, Time, Transform, With, Without, config,
+        Mut, Query, Ref, Res, ResMut, Resource, Schedule, Time, Transform, With, Without, assets,
+        config,
     };
 }
 

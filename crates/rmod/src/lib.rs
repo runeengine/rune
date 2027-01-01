@@ -27,6 +27,7 @@
 //! # Ok::<(), rmod::Error>(())
 //! ```
 
+mod asset;
 mod checksum;
 #[cfg(feature = "config")]
 mod config_schema;
@@ -41,13 +42,14 @@ mod passing;
 #[cfg(feature = "config")]
 mod project_only;
 
+pub use asset::{ASSET_FILE, ASSET_IMAGE, ASSET_KEYWORD};
 pub use checksum::{Checksum, ParseChecksumError};
 #[cfg(feature = "config")]
 pub use config_schema::{About, ConfigError, ConfigSchema, check as check_config_schema};
 pub use content_hash::ContentHash;
 #[cfg(feature = "config")]
 pub use fit::Fit;
-pub use keywords::{AssetKeyword, Keywords};
+pub use keywords::Keywords;
 #[cfg(feature = "config")]
 pub use outline::{Inside, Outline, OutlineItem, outline};
 pub use package::{ARCHIVE_EXTENSION, Limits, Package};

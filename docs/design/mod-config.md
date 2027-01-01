@@ -55,7 +55,7 @@ schema = "config.schema.json"
       "default": 1.2,
       "description": "Radians it turns each second"
     },
-    "background": { "type": "string", "x-rune-asset": "image" }
+    "background": { "type": "string", "x-rmod-asset": "image" }
   }
 }
 ```
@@ -96,10 +96,9 @@ be allowed later:
   text, so no published pattern can make a check hang.
 - **Keywords that a runtime has reserved are refused until they mean something.** Otherwise mods
   published before could have one with a mistake in it. The format of rmods knows no runtime, so `rmod`
-  is given them: by the tools of Rune, that they start with `x-rune-`, and that
-  [`x-rune-asset`](#assets) is the only one there is. Those of other runtimes, `x-<name>-...`, are left alone, as
-  `[runtime.<name>]` is. What starts with `x-rmod-` is of the format itself, which has
-  [one so far](#items-that-only-the-project-decides).
+  is given them: by the tools of Rune, that they start with `x-rune-`. Rune has none yet.
+  Those of other runtimes, `x-<name>-...`, are left alone, as `[runtime.<name>]` is. What starts with `x-rmod-` is of
+  the format itself, which has [`x-rmod-asset`](#assets) and [one more](#items-that-only-the-project-decides).
 
 ### Written from code
 
@@ -241,7 +240,7 @@ The pathfinding gets `max_paths = 200`, `smooth = false` and `diagonal = false`.
   language. Both sides may name a table or a list, which is passed whole.
 - **`config` cannot name assets**: a path in it would be one in the assets of a project the mod knows
   nothing of. `bind` can pass on one that the project chose, where both schemas mark it with
-  `x-rune-asset`.
+  `x-rmod-asset`.
 - **In `rmod.toml`, not in code**, so that it can be checked before anything runs.
 
 What an item is bound to is written in one way only:
@@ -625,17 +624,17 @@ entities they work on. It then misses changes made while running, unless it look
 
 An asset in a config is a string: a path in the project's `assets`, with `/`, that cannot lead out of
 it. Replacing the file, or naming another, replaces the asset. The schema marks such a string with a
-keyword of ours, whose value says what the file has to be:
+keyword of the format, whose value says what the file has to be:
 
-| `x-rune-asset` | Files |
+| `x-rmod-asset` | Files |
 |---|---|
-| `"image"` | What the runtime's `image_formats` reads: PNG, BMP, GIF, JPEG and WebP |
+| `"image"` | PNG and JPEG, and what else the runtime reads. For Rune, by its `image_formats`: BMP, GIF and WebP |
 | `"file"` | Any |
 
 Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by its ending only.
 `rune pack` also checks that the file is not left out of the rpak. It works at any depth, so a list of enemies can
 have an image for each. More kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet.
-The exact rules are in the [specification](../spec/rmod.md#keywords-of-runtimes).
+The exact rules are in the [specification](../spec/rmod.md#assets-in-schemas).
 
 ### Using it
 
@@ -724,7 +723,7 @@ Each is of use without the next.
 3. **Configs in projects** (done): `config/<alias>.toml`, the check in `rune run` and `rune pack`, and rpaks
    that hold them. `rune run --web` checks values when it starts, not each time the page is reloaded.
 4. **Pass** (done): the list of mods, the interface, and `hello_web` with its speed in a config.
-5. **Assets** (done): `x-rune-asset`, with the codec of step 1. `hello_web` has an image in its config.
+5. **Assets** (done): `x-rmod-asset`, with the codec of step 1. `hello_web` has an image in its config.
 6. **Dependencies of mods** (done): [picked by scribe](#picking-them) without being in `[mods]`.
 7. **Configs of dependencies** (done): dependencies as tables, with `config` and `bind`, and one writer for
    each item. `rune config show` prints the result. The registry does not show conflicts yet.

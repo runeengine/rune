@@ -49,11 +49,11 @@ A schema can have keywords that JSON Schema does not know, told apart by what th
 
 | | Of | Known by |
 |---|---|---|
-| `x-rmod-` | The format, such as [`x-rmod-project-only`](mod-config.md#items-that-only-the-project-decides) | Everything that checks schemas |
-| `x-<name>-` | One runtime, such as `x-rune-asset` of Rune | That runtime, whose tools [give them](rpak-format.md#what-the-crates-know-of-runtimes) to `rmod` |
+| `x-rmod-` | The format, such as [`x-rmod-project-only`](mod-config.md#items-that-only-the-project-decides) and [`x-rmod-asset`](mod-config.md#assets) | Everything that checks schemas |
+| `x-<name>-` | One runtime, such as `x-rune-` of Rune, which has none yet | That runtime, whose tools [give them](rpak-format.md#what-the-crates-know-of-runtimes) to `rmod` |
 
-What means the same for every runtime is of the format. What does not, such as which files are images, is of a
-runtime.
+What means the same for every runtime is of the format. Which files are images does not quite, so the format names
+those that every runtime reads, and a runtime's tools say which others it does.
 
 ## What this does not make neutral
 

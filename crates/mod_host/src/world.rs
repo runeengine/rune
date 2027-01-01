@@ -1,6 +1,7 @@
 //! What mods can do to the world while one of their systems runs. The engines call this for the
 //! functions that mods import.
 
+use crate::assets::{File, Kind, Loaded, State};
 use crate::event::{Cursor, Event};
 use crate::names::{Named, NamedResource, time_to_json, transform_from_json, transform_to_json};
 use crate::query::{BoxedBuilder, Component, Fetched, Queries};
@@ -30,6 +31,7 @@ pub struct Params<'w, 's> {
     pub type_registry: Res<'w, AppTypeRegistry>,
     pub codec: Res<'w, CodecResource>,
     pub wasm_registry: Res<'w, WasmComponentRegistry>,
+    pub files: Res<'w, Assets<File>>,
     pub queries: Queries<'w, 's>,
 }
 
@@ -41,14 +43,24 @@ pub fn params(queries: Vec<BoxedBuilder>) -> impl SystemParamBuilder<Params<'sta
         type_registry: ParamBuilder,
         codec: ParamBuilder,
         wasm_registry: ParamBuilder,
+        files: ParamBuilder,
         queries: ParamSetBuilder(queries),
     }
 }
 
 struct Running<'a, 'w, 's> {
     params: &'a mut Params<'w, 's>,
-    queries: &'a [Vec<Fetched>],
-    cursors: &'a mut HashMap<usize, Cursor>,
+    context: Context<'a>,
+}
+
+/// What a system has besides its [`Params`].
+pub struct Context<'a> {
+    /// What each of its queries gives.
+    pub queries: &'a [Vec<Fetched>],
+    /// How far it has read events, by the index of their queries.
+    pub cursors: &'a mut HashMap<usize, Cursor>,
+    /// Those of its mod.
+    pub assets: &'a Loaded,
 }
 
 thread_local! {
@@ -66,18 +78,9 @@ impl Drop for Restore {
     }
 }
 
-/// Calls `f`, during which the functions below work on `params`, `queries` and `cursors`.
-pub fn running<R>(
-    params: &mut Params,
-    queries: &[Vec<Fetched>],
-    cursors: &mut HashMap<usize, Cursor>,
-    f: impl FnOnce() -> R,
-) -> R {
-    let mut running = Running {
-        params,
-        queries,
-        cursors,
-    };
+/// Calls `f`, during which the functions below work on `params` and `context`.
+pub fn running<R>(params: &mut Params, context: Context<'_>, f: impl FnOnce() -> R) -> R {
+    let mut running = Running { params, context };
     let _restore = Restore(RUNNING.replace(Some(NonNull::from_mut(&mut running).cast())));
     f()
 }
@@ -98,7 +101,7 @@ fn access<R>(f: impl FnOnce(&mut Running<'_, '_, '_>) -> Result<R>) -> Result<R>
 
 impl Running<'_, '_, '_> {
     fn fetched(&self, query: usize, index: usize) -> Result<&Fetched> {
-        self.queries[query]
+        self.context.queries[query]
             .get(index)
             .ok_or_else(|| anyhow!("the query has no component {index}"))
     }
@@ -271,11 +274,26 @@ pub fn remove_resource(name: String) -> Result<()> {
     })
 }
 
+pub fn load_asset(path: String, kind: Kind) -> Result<State> {
+    access(|r| Ok(r.context.assets.load(path, kind)))
+}
+
+pub fn unload_asset(path: String, kind: Kind) -> Result<()> {
+    access(|r| {
+        r.context.assets.unload(path, kind);
+        Ok(())
+    })
+}
+
+pub fn read_asset(path: String) -> Result<Option<Vec<u8>>> {
+    access(|r| Ok(r.context.assets.read(path, &r.params.files)))
+}
+
 /// The events of `query` that the system has not read yet.
 pub fn read_events(query: usize) -> Result<Vec<Event>> {
     access(|r| {
         let id = r.events(query)?;
-        let Some(cursor) = r.cursors.get_mut(&query) else {
+        let Some(cursor) = r.context.cursors.get_mut(&query) else {
             bail!("the system did not ask to read this");
         };
         let query = r.params.queries.get_mut(query);

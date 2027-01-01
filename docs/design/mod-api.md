@@ -1,9 +1,8 @@
 # The interface of mods
 
-Status: draft. The first three [steps](#steps) are implemented: `rmod:api` with entities, queries, commands, configs,
-resources and events, in [`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library
-[`rune_mod`](../../crates/rune_mod). It took the place of wasvy's interface, `wasvy:ecs@0.0.11`. Assets are designed
-here, and not there yet. Most of it is not bound to Rune or Bevy.
+Status: draft. All four [steps](#steps) are implemented: `rmod:api`, in
+[`mod_host`](../../crates/mod_host/wit/rmod-api.wit), and the library [`rune_mod`](../../crates/rune_mod). It took the
+place of wasvy's interface, `wasvy:ecs@0.0.11`. Most of it is not bound to Rune or Bevy.
 
 What is said of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code. [What was tried](#what-was-tried) has been
 run.
@@ -314,9 +313,11 @@ what the mod loaded, by mod and path.
   load ahead, and to wait.
 - **`read` is what [configs](mod-config.md#what-is-left-out) left out**: a table of items, a dialog, a map of tiles. It
   copies the whole file, so a mod reads it once and keeps what it needs in a resource or in entities.
-- **Only assets of the project**, by a path as [in a config](../spec/rmod.md#keywords-of-runtimes). Others are refused,
+- **Only assets of the project**, by a path as [in a config](../spec/rmod.md#assets-in-schemas). Others are `failed`,
   also those in the directories of mods, which a component can name today.
 - **No param is needed**: starting to load changes nothing that systems see, and reading gets in nobody's way.
+- **One that failed stays so** until the mod calls `unload` and tries again.
+- **A mod reads only what it loaded itself**, not what another mod did.
 - **They do not work in `setup`**, which runs while the mod is still being loaded.
 - **With `--minimal`, loading an `image` ends the app with an error**, as naming one in a component does.
 
@@ -327,25 +328,21 @@ what the mod loaded, by mod and path.
 | `file` | Any file, as bytes | |
 | `image` | PNG and JPEG | Other formats, if the runtime reads them. Rune has BMP, GIF and WebP |
 
-- **A minimum that every runtime has to read**, so that a mod with images is not bound to one. Which formats are in it
-  is still to be settled.
+- **A minimum that every runtime has to read**, so that a mod with images is not bound to one. It is PNG and JPEG for
+  now, and [still to be settled](#open-questions).
 - **More kinds come to the base** when they make sense for any runtime, such as sounds and fonts. Fonts also need a way
   into a component, as Bevy's `Font` is not registered for reflection.
 - **Those of an engine**, such as shaders, go in `rune:api`.
 
 ### The keyword in schemas
 
-A schema marks a string as an asset with [`x-rune-asset`](../spec/rmod.md#keywords-of-runtimes). Other runtimes have to
-ignore that, and would neither check the file nor know that it is one. So it becomes a keyword of the rmod format,
-**`x-rmod-asset`**, with the same kinds as above. Names with `x-rmod-` are already kept free for such.
+A schema marks a string as an asset with [`x-rmod-asset`](../spec/rmod.md#assets-in-schemas), a keyword of the rmod
+format, with the same kinds as above. It was `x-rune-asset` before, which other runtimes had to ignore: they would
+neither have checked the file nor known that it is one.
 
-- **`x-rune-asset` is removed**, not kept next to it. `x-rune-` stays reserved for kinds that only Rune has.
-- **Breaking for mods that have it**, whose schemas have to be changed. It should be done before a public registry
-  opens, as [all in schemas](mod-config.md#compatibility).
-- **What changes**: the specification of rmods, and what that of [rpaks](../spec/rpak.md#assets) says of files in
-  `assets/`, which is now all up to the runtime. `rune_manifest` checks the keyword and has it in its own `sprite`
-  component, and `rmod` refuses what starts with `x-rmod-` and is not known. Then there are the tests of `rune_cli`
-  and `rmod_registry`, the book and the schema of `hello_web`'s mod.
+- **`x-rune-asset` is gone**, not kept next to it. `x-rune-` stays reserved for kinds that only Rune has.
+- **Breaking for mods that had it**, whose schemas have to be changed. It was done before a public registry opens, as
+  [all in schemas](mod-config.md#compatibility).
 
 ### In components
 
@@ -521,14 +518,12 @@ that is not the place of such a function traps.
 | A mod that does not use `assets` | Does not import it |
 | `assets` in a second package, `rune:api`, used by the same library | Only a mod that calls it imports `rune:api` |
 
-Entities, configs, resources and events run in Rune's runtime since, natively and by jco in a browser. The rest was only tried
-as above. The small program has no common names either: it
-has values of its own under them, and nothing was changed to types of Bevy. It has no assets.
+All of it runs in Rune's runtime since, natively and by jco in a browser.
 
 ## Steps
 
-Each is of use without the next. Each comes with a mod that is run both natively and in a browser. The first
-three are done.
+Each is of use without the next. Each comes with a mod that is run both natively and in a browser. All are
+done.
 
 1. **The base, with config and `rmod:transform`, and the library**: `rmod:api` in place of `wasvy:ecs`, for the
    template of `scribe new`, the examples and the book too. This changes the code of every mod. The later steps add

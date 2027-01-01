@@ -24,7 +24,9 @@
 - `Package::from_files`, `Package::files` and `Package::config_schema`, and `ConfigInfo` from
   `runeengine_rmod_manifest`.
 - The feature `config`, with `Package::check_schemas`, and `ConfigSchema`, which checks configs. Both are
-  given the `Keywords` of a runtime, one of which can say that a string is an asset (`AssetKeyword`).
+  given the `Keywords` of a runtime.
+- The format of rmods: `x-rmod-asset` in a schema, for strings that are assets of the project. `ASSET_KEYWORD`,
+  `ASSET_IMAGE` and `ASSET_FILE`.
 - `check_path`, `NotForRuntime`, `RuntimeTables` and `is_valid_runtime_name`, from `runeengine_rmod_manifest`.
 - The format of rmods: a mod can write in the configs of those it depends on. Earlier versions cannot read
   such rmods.

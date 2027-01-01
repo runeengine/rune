@@ -71,6 +71,14 @@ impl Component for Hurt {
     const NAME: &'static str = "rmod:component/bench/hurt";
 }
 
+/// What was in a file, once [`load_file`] is done.
+#[derive(Serialize, Deserialize)]
+struct Read(String);
+
+impl Resource for Read {
+    const NAME: &'static str = "rmod:resource/bench/read";
+}
+
 /// Is only made once [`Count`] is gone.
 #[derive(Serialize, Deserialize)]
 struct Done;
@@ -105,6 +113,10 @@ rune_mod::export!(setup);
 fn setup(app: &mut App) {
     if cfg!(feature = "interface") {
         return setup_interface(app);
+    }
+    if cfg!(feature = "image") {
+        app.add_systems(Schedule::Update, load_image);
+        return;
     }
     app.add_systems(Schedule::Startup, spawn);
     if cfg!(feature = "entities") {
@@ -142,6 +154,7 @@ fn setup_interface(app: &mut App) {
     app.add_systems(Schedule::Startup, prepare);
     app.add_systems(Schedule::Update, (change, check, hear, hurt).chain());
     app.add_systems(Schedule::FixedUpdate, step);
+    app.add_systems(Schedule::Update, load_file);
     app.add_systems(Schedule::Update, (count, finish).chain());
     app.add_systems(Schedule::Update, never);
 }
@@ -236,12 +249,47 @@ fn finish(
     count: Option<Res<Count>>,
     done: Option<Res<Done>>,
     stepped: Res<Stepped>,
+    read: Res<Read>,
     commands: Commands,
 ) {
     if count.is_none() && done.is_none() {
         assert_eq!(stepped.0, 3);
+        assert_eq!(read.0, "Hello from a file");
         println!("interface: removed");
         commands.insert_resource(Done);
+    }
+}
+
+/// A file of the project, over several frames.
+fn load_file(read: Option<Res<Read>>, commands: Commands) {
+    if read.is_some() {
+        return;
+    }
+    const PATH: &str = "data/hello.txt";
+    match assets::load(PATH, assets::Kind::File) {
+        assets::State::Loading => assert_eq!(assets::read(PATH), None),
+        assets::State::Loaded => {
+            let text = String::from_utf8(assets::read(PATH).unwrap()).unwrap();
+            commands.insert_resource(Read(text));
+            assets::unload(PATH, assets::Kind::File);
+            assert_eq!(assets::read(PATH), None);
+            let outside = assets::load("../rune.toml", assets::Kind::File);
+            assert!(matches!(outside, assets::State::Failed(_)));
+        }
+        assets::State::Failed(error) => panic!("{error}"),
+    }
+}
+
+/// Says each state once.
+fn load_image(said: Option<Res<Read>>, commands: Commands) {
+    let state = match assets::load("mark.png", assets::Kind::Image) {
+        assets::State::Loading => "loading",
+        assets::State::Loaded => "loaded",
+        assets::State::Failed(_) => "failed",
+    };
+    if said.is_none_or(|said| said.0 != state) {
+        println!("image: {state}");
+        commands.insert_resource(Read(state.to_owned()));
     }
 }
 

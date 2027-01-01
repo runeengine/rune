@@ -6,7 +6,7 @@
     "image": {
       "type": "string",
       "description": "The image, in the assets of the project",
-      "x-rune-asset": "image"
+      "x-rmod-asset": "image"
     }
   },
   "required": ["image"],

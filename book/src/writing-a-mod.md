@@ -283,7 +283,7 @@ fn main() {
 ```
 
 `rune scribe build`, and `rune run` for a mod of the project, now write the file that `[config]` names. Commit it
-with the mod. For an asset, as below, put `#[schemars(extend("x-rune-asset" = "image"))]` before the field.
+with the mod. For an asset, as below, put `#[schemars(extend("x-rmod-asset" = "image"))]` before the field.
 
 ### Assets
 
@@ -291,7 +291,7 @@ A mod has no assets of its own, but the project can choose one for it. Say in th
 the path of an image:
 
 ```json
-"image": { "type": "string", "x-rune-asset": "image" }
+"image": { "type": "string", "x-rmod-asset": "image" }
 ```
 
 `rune run` and `rune pack` then check that the file is there. `"file"` in place of `"image"` takes any
@@ -320,6 +320,34 @@ fn show(commands: Commands, settings: Config<Settings>) {
 
 The runtime has to have been built with what draws it, as those of the toolchains are. Fonts cannot be used
 like this yet.
+
+PNG and JPEG are images for every runtime. Rune also takes BMP, GIF and WebP.
+
+### Reading a file
+
+What is in a file of the project, such as a level, is read in two steps, since loading takes time:
+
+```rust
+fn read_level(level: Option<Res<Level>>, settings: Config<Settings>, commands: Commands) {
+    if level.is_some() {
+        return;
+    }
+    match assets::load(&settings.level, assets::Kind::File) {
+        assets::State::Loading => {}
+        assets::State::Loaded => {
+            let bytes = assets::read(&settings.level).unwrap();
+            commands.insert_resource(Level::parse(&bytes));
+            assets::unload(&settings.level, assets::Kind::File);
+        }
+        assets::State::Failed(error) => eprintln!("cannot read the level: {error}"),
+    }
+}
+```
+
+- **`assets::load`** can be called in every frame. Only the first call starts it, and each says how far it is.
+- **`assets::read`** copies the whole file, so read it once and keep what you need, here in the resource `Level`.
+- **`assets::Kind::Image`** loads an image ahead, so that it is there at once when a component names it. It stays
+  loaded until `assets::unload`.
 
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
 with a config, an image and a component that the project places.

@@ -129,10 +129,11 @@ impl Plugin for RunePlugin {
         }
         let codec = codec::AssetCodec {
             server: app.world().resource::<AssetServer>().clone(),
-            refused_image,
+            refused_image: refused_image.clone(),
         };
         let host = ModHostPlugin {
             configs: mods::configs(&self.mods),
+            image: codec::load_image(refused_image.clone()),
         };
         app.add_plugins((ModRuntimePlugin::default().with_codec(codec), host));
         mods::load_mods_at_startup(app, &self.mods, &self.scenes);

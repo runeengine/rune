@@ -14,7 +14,7 @@
       "type": "string",
       "title": "Image",
       "description": "An image to show at the top, in the assets of the project. Without it, there is none",
-      "x-rune-asset": "image"
+      "x-rmod-asset": "image"
     }
   },
   "additionalProperties": false

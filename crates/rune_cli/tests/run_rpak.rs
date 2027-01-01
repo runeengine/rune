@@ -360,7 +360,7 @@ fn configs_in_an_rpak_are_checked_and_given_to_the_runtime() {
             "type": "object",
             "properties": {
                 "speed": { "type": "number" },
-                "image": { "type": "string", "x-rune-asset": "image" }
+                "image": { "type": "string", "x-rmod-asset": "image" }
             }
         }"#;
         let manifest = "[mod]\nname = \"@alice/ui\"\nversion = \"0.1.0\"\nentry = \"mod.wasm\"\n\

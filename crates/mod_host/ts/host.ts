@@ -356,9 +356,27 @@ class Component {
   }
 }
 
+type AssetKind = "image" | "file";
+/** The `state` of the interface. */
+type AssetState = { tag: "loading" } | { tag: "loaded" } | { tag: "failed"; val: string };
+
+const assets = {
+  load(path: string, kind: AssetKind): AssetState {
+    const [tag, why] = host.load_asset(path, kind);
+    return { tag, val: why } as AssetState;
+  },
+  unload(path: string, kind: AssetKind): void {
+    host.unload_asset(path, kind);
+  },
+  read(path: string): Uint8Array | undefined {
+    return host.read_asset(path);
+  },
+};
+
 const interfaces: Record<string, object> = {
   ...wasi,
   "rmod:api/app": { App, System },
+  "rmod:api/assets": assets,
   "rmod:api/config": { get: () => running!.config },
   "rmod:api/ecs": { Commands, Component, Entity, EntityCommands, Query, QueryResult, Res },
   "rmod:api/events": { EventReader, EventWriter },

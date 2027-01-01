@@ -13,7 +13,7 @@ pub use rpak_manifest::{
 };
 pub use scene::{COMPONENTS, component_name, scenes_to_json};
 
-use rmod::{AssetKeyword, Compat, Keywords, NotForRuntime};
+use rmod::{ASSET_IMAGE, Compat, Keywords, NotForRuntime};
 use semver::VersionReq;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -33,26 +33,17 @@ pub const PROJECT_FILES: ProjectFiles<'_> = ProjectFiles {
 /// What Rune is called among runtimes: in `[compat]` and `[runtime.<name>]` of projects and mods.
 pub const RUNTIME_NAME: &str = "rune";
 
-/// The keywords that Rune adds to the JSON Schema of a mod's config. `x-rune-asset` says that a string
-/// is an asset (see [`check_asset`]). All others that start with `x-rune-` are refused.
+/// The keywords that Rune adds to the JSON Schema of a mod's config: none yet. All that start with `x-rune-` are
+/// refused, to have some later.
 pub const CONFIG_KEYWORDS: Keywords<'_> = Keywords {
     reserved: &["x-rune-"],
-    asset: Some(AssetKeyword {
-        name: "x-rune-asset",
-        kinds: &[IMAGE, FILE],
-    }),
 };
-
-/// The kind of assets that are images.
-const IMAGE: &str = "image";
-/// The kind of assets that can be anything.
-const FILE: &str = "file";
 
 /// How the names of images end, in lower case: what the runtime reads (`image_formats` of `rune`).
 const IMAGE_EXTENSIONS: &[&str] = &["png", "bmp", "gif", "jpg", "jpeg", "webp"];
 
-/// Checks that `path`, a string in a config, can be that of an asset of `kind`, one of those in
-/// [`CONFIG_KEYWORDS`], and says why not. Whether there is such an asset is not checked.
+/// Checks that `path`, a string in a config, can be that of an asset of `kind`, one of those of
+/// [`rmod::ASSET_KEYWORD`], and says why not. Whether there is such an asset is not checked.
 pub fn check_asset(kind: &str, path: &str) -> Result<(), String> {
     rmod::check_path(path).map_err(|e| format!("the path `{path}` of an asset {e}"))?;
     // Bevy takes what comes after it for a part of the asset.
@@ -63,7 +54,7 @@ pub fn check_asset(kind: &str, path: &str) -> Result<(), String> {
     }
     let extension = Path::new(path).extension().unwrap_or_default();
     let is = |known: &&str| extension.eq_ignore_ascii_case(known);
-    if kind == IMAGE && !IMAGE_EXTENSIONS.iter().any(is) {
+    if kind == ASSET_IMAGE && !IMAGE_EXTENSIONS.iter().any(is) {
         return Err(format!(
             "`{path}` is not an image: its name must end in .{}",
             IMAGE_EXTENSIONS.join(", .")
@@ -132,6 +123,7 @@ pub fn rune_versions(compat: &Compat) -> Result<Option<&VersionReq>, NotForRunti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rmod::ASSET_FILE;
 
     #[test]
     fn reads_the_hello_world_example() {
@@ -200,10 +192,10 @@ mod tests {
     #[test]
     fn assets_are_checked_by_path_and_kind() {
         for path in ["a.png", "img/a.b.JPG", "\u{f6} 1.webp"] {
-            assert_eq!(check_asset(IMAGE, path), Ok(()), "{path}");
+            assert_eq!(check_asset(ASSET_IMAGE, path), Ok(()), "{path}");
         }
-        assert_eq!(check_asset(FILE, "data/a"), Ok(()));
-        check_asset(FILE, "../a").unwrap_err();
+        assert_eq!(check_asset(ASSET_FILE, "data/a"), Ok(()));
+        check_asset(ASSET_FILE, "../a").unwrap_err();
         for (path, expected) in [
             ("../a.png", "relative"),
             ("/a.png", "relative"),
@@ -213,7 +205,7 @@ mod tests {
             ("png", "is not an image"),
             ("", "relative"),
         ] {
-            let error = check_asset(IMAGE, path).unwrap_err();
+            let error = check_asset(ASSET_IMAGE, path).unwrap_err();
             assert!(error.contains(expected), "{path}: {error}");
         }
     }

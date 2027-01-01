@@ -4,7 +4,7 @@
 //! keywords, and says nothing where others have a say.
 
 use crate::config_schema::{About, ConfigSchema};
-use crate::{Dependency, Item, Manifest, project_only};
+use crate::{ASSET_KEYWORD, Dependency, Item, Manifest, project_only};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
@@ -339,12 +339,12 @@ impl<'a> Limits<'a> {
         };
         let all = all(schema.schema(), schemas).schemas;
         for keywords in all.into_iter().filter_map(Value::as_object) {
-            limits.add(keywords, schema.asset_keyword());
+            limits.add(keywords);
         }
         limits
     }
 
-    fn add(&mut self, schema: &'a Map<String, Value>, asset: Option<&str>) {
+    fn add(&mut self, schema: &'a Map<String, Value>) {
         if let Some(types) = schema.get("type") {
             let types = types
                 .as_array()
@@ -377,7 +377,7 @@ impl<'a> Limits<'a> {
         let (min, max) = &mut self.sizes[0];
         *min = higher(*min, number("exclusiveMinimum").map(|n| (n, true)));
         *max = lower(*max, number("exclusiveMaximum").map(|n| (n, true)));
-        if let Some(kind) = asset.and_then(|keyword| schema.get(keyword)?.as_str()) {
+        if let Some(kind) = schema.get(ASSET_KEYWORD).and_then(Value::as_str) {
             self.asset = Some(kind);
         }
     }
@@ -511,7 +511,7 @@ fn lower(a: Limit, b: Limit) -> Limit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AssetKeyword, Keywords};
+    use crate::Keywords;
     use serde_json::json;
 
     fn schema(properties: &Value, extra: &Value) -> ConfigSchema {
@@ -522,15 +522,8 @@ mod tests {
         });
         let extra = extra.as_object().unwrap().clone();
         schema.as_object_mut().unwrap().extend(extra);
-        let keywords = Keywords {
-            reserved: &[],
-            asset: Some(AssetKeyword {
-                name: "x-asset",
-                kinds: &["image", "file"],
-            }),
-        };
         let refuse = |_: &str, _: &str| Err("a mod cannot name an asset".to_owned());
-        ConfigSchema::parse(&schema.to_string(), keywords, refuse).unwrap()
+        ConfigSchema::parse(&schema.to_string(), Keywords::default(), refuse).unwrap()
     }
 
     fn manifest(dependency: &str) -> Manifest {
@@ -645,7 +638,7 @@ mod tests {
             ),
             (
                 json!({ "type": "string" }),
-                json!({ "type": "string", "x-asset": "image" }),
+                json!({ "type": "string", "x-rmod-asset": "image" }),
                 "",
                 "not marked as an asset",
             ),
@@ -688,7 +681,7 @@ mod tests {
         let theirs = schema(
             &json!({
                 "y": { "type": "integer", "maximum": 5 },
-                "image": { "type": "string", "x-asset": "image" }
+                "image": { "type": "string", "x-rmod-asset": "image" }
             }),
             &json!({ "required": ["y"], "additionalProperties": false, "minProperties": 2 }),
         );

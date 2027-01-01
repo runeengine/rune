@@ -69,7 +69,7 @@ schema = "enemy.schema.json"
 - **The limits of a schema are for all of a mod's components together**, so that a registry has no more to check, and
   to keep, for a mod with many. That of the config is apart. What exactly holds is in the
   [specification](../spec/rmod.md#schemas-of-components).
-- **`x-rune-asset` works in it** as in configs: each enemy can have its own image.
+- **`x-rmod-asset` works in it** as in configs: each enemy can have its own image.
 - **`x-rmod-project-only` is refused in it.** Only the project writes scenes, so it would say nothing.
 - **Only what is for others to place is named.** What a mod keeps for itself on an entity stays as it is today, a
   name in its code.
