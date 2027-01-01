@@ -3,6 +3,12 @@
 A moddable engine for games and interactive apps, built on [Bevy](https://bevy.org) with
 WebAssembly mods.
 
+**Buildless game development: compose mods, not builds.**
+
+Making a game with Rune is choosing mods and putting them together, with no build of the game
+itself. Whoever writes a mod builds it, once, for every game that uses it. A game has its own
+code only where a mod asks for some.
+
 A Rune project is a directory with a `rune.toml`, which names the mods it is made of. Mods are
 WebAssembly components, so they can be shared, versioned and combined without rebuilding the
 engine. The `rune` command downloads the mods a project needs, picks a runtime it works with,
@@ -95,8 +101,8 @@ minimal_mod = { path = "mods/minimal_mod" } # a local mod
 ```
 
 - [`rune_cli`](crates/rune_cli): every command of `rune`.
-- [The rpak format](spec/rpak.md): what a project is made of, with `rune.toml` and `rune.lock`.
-- [The rmod format](spec/rmod.md): what a mod is made of. There are [examples](examples/README.md) of mods.
+- [The rpak format](docs/spec/rpak.md): what a project is made of, with `rune.toml` and `rune.lock`.
+- [The rmod format](docs/spec/rmod.md): what a mod is made of. There are [examples](examples/README.md) of mods.
 
 ## What works
 
@@ -117,7 +123,8 @@ rpaks.
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up a clone, and how branches and commits are
-named. The design is in [`docs/design`](docs/design): [toolchains](docs/design/toolchains.md),
+named. The design is in [`docs/design`](docs/design): [the concept](docs/design/concept.md),
+[toolchains](docs/design/toolchains.md),
 [releasing](docs/design/releasing.md) and [running in browsers](docs/design/web.md).
 
 ## License

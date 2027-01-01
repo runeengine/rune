@@ -2,7 +2,7 @@
 
 Status: draft design. Implemented, but for what [the steps](#steps) say is left, and for
 [placing](placing.md), which is a design of its own, and connecting, which is only sketched. What has to be followed is
-in the specifications of [rmods](../../spec/rmod.md) and [rpaks](../../spec/rpak.md) alone. This is why it is
+in the specifications of [rmods](../spec/rmod.md) and [rpaks](../spec/rpak.md) alone. This is why it is
 so, and what is to come.
 
 What is said here of wasvy 0.0.11 and Bevy 0.20 is from reading their code. Of that, [how a
@@ -87,7 +87,7 @@ changed about the mod. Several files for one mod were considered, and
   checking one that anyone published must not make requests.
 - **The top is an object**, since a TOML file is one.
 
-What is accepted exactly is in the [specification](../../spec/rmod.md#config-schemas). Where
+What is accepted exactly is in the [specification](../spec/rmod.md#config-schemas). Where
 the above left room, it is the stricter of two ways, as published versions stay for good and more can
 be allowed later:
 
@@ -134,7 +134,7 @@ written by hand.
 
 An rmod held exactly `rmod.toml` and the entry before, and this adds the schema:
 
-- The content hash covers it, as [one file more](../../spec/rmod.md#the-content-hash). **Mods without one
+- The content hash covers it, as [one file more](../spec/rmod.md#the-content-hash). **Mods without one
   keep their hash.** What a mod passes to its dependencies is in `rmod.toml`, which is hashed
   already.
 - In an rpak it is in `mods/<alias>/`, as in the mod's directory, so a project can still be checked
@@ -186,7 +186,7 @@ physics2 = "@bob/physics@>=1.2, <2"     # config/physics2.toml
   [placing](placing.md).
 - **They are not secret**: they are in the rpak, and every mod can read them.
 
-How the files are written and packed is in the [specification](../../spec/rpak.md#configs).
+How the files are written and packed is in the [specification](../spec/rpak.md#configs).
 
 ### Mods that mods depend on
 
@@ -403,7 +403,7 @@ max_paths = 300   # config/enemies.toml: path_limit, through @alice/enemies
 A mod can fix a value of one it depends on, and the project cannot see that, let alone change it. That is the point
 of `config` for most values, but not for all: which server a game talks to, or whether it sends statistics, is for
 the project to say. So the mod that takes the value can say so of an item, with
-[`x-rmod-project-only`](../../spec/rmod.md#items-that-only-the-project-decides) in its schema.
+[`x-rmod-project-only`](../spec/rmod.md#items-that-only-the-project-decides) in its schema.
 
 ```text
 error: only the project can decide `server_url` of `@bob/net`, but `@alice/chat` writes it
@@ -508,13 +508,13 @@ allowed for every mod and the project's author picks: a mod that required it wou
 formats by which mods they use.
 
 What becomes of dates, and of numbers that JSON does not have, is in the
-[specification](../../spec/rpak.md#configs).
+[specification](../spec/rpak.md#configs).
 
 ### Checking
 
 | Where | What it checks |
 |---|---|
-| `scribe publish`, the registry | The schema itself, by [all that is specified](../../spec/rmod.md#config-schemas), and those of [components](placing.md#components-of-a-mod) |
+| `scribe publish`, the registry | The schema itself, by [all that is specified](../spec/rmod.md#config-schemas), and those of [components](placing.md#components-of-a-mod) |
 | The same, for `bind` | That it is [written as it should be](#mods-that-mods-depend-on), and that the mod's own schema has what it names, as far as can be told |
 | `scribe publish` | That the [two schemas of a `bind`](#when-the-two-schemas-differ) fit, in simple cases |
 | `scribe install`, `rune run` and `rune pack` | That no [item has two writers](#one-writer-for-each-item) among them |
@@ -553,7 +553,7 @@ their `pattern`s take need limits, as unpacking archives has.
 
 ### Editing `rmod.toml`
 
-`rmod.toml` has [a JSON Schema of its own](../../spec/rmod.schema.json), which text editors complete and
+`rmod.toml` has [a JSON Schema of its own](../../crates/rmod_manifest/rmod.schema.json), which text editors complete and
 check it by, as they do configs. `scribe new` writes the first line that names it.
 
 - **At an address**, <https://dist.runeengine.org/schemas/rmod.schema.json>, not copied into the project as those of
@@ -651,7 +651,7 @@ keyword of ours, whose value says what the file has to be:
 Tools that do not know the keyword see a string. Rune checks that the file is there, and its kind by
 its ending only. `rune pack` also checks that the file is not left out of the rpak. It works at any depth, so a list of enemies can have an image for each. More
 kinds come with what the runtime can load: fonts, sounds and 3D models are not there yet. The exact
-rules are in the [specification](../../spec/rmod.md#keywords-of-runtimes).
+rules are in the [specification](../spec/rmod.md#keywords-of-runtimes).
 
 ### Using it
 

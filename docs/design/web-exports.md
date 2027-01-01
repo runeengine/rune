@@ -250,7 +250,7 @@ Continue with the saves? [y/n]
 - `entry` is in what is packed, and is an `.html` file,
 - `[runtime.html]` has only fields that are known, of the right types.
 
-Hidden files stay [left out](../../spec/rpak.md#assets), and it lists them as for other projects.
+Hidden files stay [left out](../spec/rpak.md#assets), and it lists them as for other projects.
 
 `rune rpak inspect` shows each runtime of `[compat]` and its versions, and for `html` whether the game
 goes online.

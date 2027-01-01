@@ -1,4 +1,4 @@
-//! The keyword that says that only the project decides an item of a config (see `spec/rmod.md`).
+//! The keyword that says that only the project decides an item of a config (see `docs/spec/rmod.md`).
 //!
 //! It can only be where it is certain which item it is about: next to what `properties` says of one, from the top
 //! of the schema on. So the items are known without a config.

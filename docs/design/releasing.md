@@ -677,7 +677,7 @@ with a redirect, set by five Redirect Rules (302, without the query string):
 | `http*://dist.runeengine.org/runtime/*/*` | `https://github.com/runeengine/rune/releases/download/v${2}/${3}` |
 | `https://dist.runeengine.org/install.sh` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.sh` |
 | `https://dist.runeengine.org/install.ps1` | `https://github.com/runeengine/rune/releases/download/cli/v<version>/runeengine_cli-installer.ps1` |
-| `https://dist.runeengine.org/schemas/rmod.schema.json` | `https://raw.githubusercontent.com/runeengine/rune/main/spec/rmod.schema.json` |
+| `https://dist.runeengine.org/schemas/rmod.schema.json` | `https://raw.githubusercontent.com/runeengine/rune/main/crates/rmod_manifest/rmod.schema.json` |
 
 - **DNS**: `dist` is an `AAAA` record to `100::`, an address that discards what it is sent, and
   is proxied, so that Cloudflare answers for it. Nothing ever connects to the address.

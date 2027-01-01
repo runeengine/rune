@@ -84,9 +84,9 @@ A mod given by `path` is the one that others depend on by its name, whatever its
 A mod whose archive has other dependencies than the registry's index says is refused.
 
 The command `scribe install` then checks that the mods can be used together, whatever the project configures. It
-fails if two [write the same item](https://github.com/runeengine/rune/blob/main/spec/rpak.md#what-mods-write-in-configs) of
+fails if two [write the same item](https://github.com/runeengine/rune/blob/main/docs/spec/rpak.md#what-mods-write-in-configs) of
 a config, or one writes what
-[only the project decides](https://github.com/runeengine/rune/blob/main/spec/rmod.md#items-that-only-the-project-decides).
+[only the project decides](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#items-that-only-the-project-decides).
 `rune.lock` is written before that.
 
 Commit `rune.lock` with the project, so that every machine gets the same mods. To move to a
@@ -141,10 +141,10 @@ registry, or of the accounts server that the registry names: `login` says where.
 `publish` does not build the mod: it sends `rmod.toml` and the files it names, as they are in
 the directory, but for a version taken from `Cargo.toml` or `package.json`, which it writes out.
 It first checks the
-[schema](https://github.com/runeengine/rune/blob/main/spec/rmod.md#config-schemas) of the mod's config, if it takes one, and those of its
-[components](https://github.com/runeengine/rune/blob/main/spec/rmod.md#schemas-of-components).
+[schema](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#config-schemas) of the mod's config, if it takes one, and those of its
+[components](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#schemas-of-components).
 It also checks what the mod
-[writes in the configs](https://github.com/runeengine/rune/blob/main/spec/rmod.md#what-a-mod-writes-in-their-configs)
+[writes in the configs](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#what-a-mod-writes-in-their-configs)
 of the mods it depends on, by the schemas of the newest versions that will do. What cannot work is an error, and
 what does not work with every value is a warning.
 Published versions are for good: they can be yanked, but not replaced or deleted.
