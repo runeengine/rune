@@ -1,8 +1,5 @@
 //! Spawning the entities that a project places.
 
-#[cfg(not(target_arch = "wasm32"))]
-use wasvy::runtime as wasvy_runtime;
-
 use bevy::app::{App, PostUpdate};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
@@ -13,19 +10,17 @@ use bevy::ecs::query::{Changed, Without};
 use bevy::ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::{Query, Res, SystemParam};
+use bevy::ecs::system::{Commands, Query, Res, SystemParam};
 use bevy::log::error;
 use bevy::math::{Quat, Vec3};
 use bevy::reflect::std_traits::ReflectDefault;
 use bevy::reflect::{Reflect, TypePath};
 use bevy::transform::TransformSystems;
 use bevy::transform::components::Transform;
+use mod_host::component::{self, CodecResource};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use wasvy_runtime::component::insert_component;
-use wasvy_runtime::prelude::RuntimeCommands;
-use wasvy_runtime::serialize::CodecResource;
 
 /// The scene that is there from the start.
 const MAIN: &str = "main";
@@ -187,8 +182,6 @@ pub(crate) fn add_scenes(app: &mut App, scenes: &Scenes) {
             PostUpdate,
             follow_scenes.before(TransformSystems::Propagate),
         );
-    // So that mods can ask for it before there is one.
-    app.world_mut().register_component::<InScene>();
 }
 
 /// Spawns the entities of the scene `main`, if there is one, with those of the scenes in it.
@@ -227,7 +220,7 @@ pub(crate) fn follow_scenes(
 #[derive(SystemParam)]
 pub(crate) struct Spawner<'w, 's> {
     scenes: Res<'w, Scenes>,
-    commands: RuntimeCommands<'w, 's>,
+    commands: Commands<'w, 's>,
     types: Res<'w, AppTypeRegistry>,
     codec: Res<'w, CodecResource>,
 }
@@ -309,9 +302,7 @@ impl Spawner<'_, '_> {
         for (path, value) in own.chain(of_mods) {
             let json = value.to_string().into_bytes();
             let (commands, types) = (&mut self.commands, &self.types);
-            if let Err(e) =
-                insert_component(commands, types, &self.codec, id, path.to_owned(), json)
-            {
+            if let Err(e) = component::insert(commands, types, &self.codec, id, path, json) {
                 error!("an entity of the scene `{scene}` cannot have `{path}`: {e}");
             }
         }
@@ -372,7 +363,7 @@ mod tests {
     fn the_entities_of_main_are_there_from_the_start() {
         use bevy::ecs::world::FilteredEntityRef;
         use bevy::prelude::QueryBuilder;
-        use wasvy::runtime::component::{ComponentRef, get_component};
+        use mod_host::component::ComponentRef;
 
         let scenes = Scenes::from_json(
             r#"{
@@ -380,9 +371,9 @@ mod tests {
                     {
                         "name": "boss",
                         "rune": { "transform": { "position": [1, 2] } },
-                        "components": { "rune:component/@alice/a/enemy": { "speed": 5 } }
+                        "components": { "rmod:component/@alice/a/enemy": { "speed": 5 } }
                     },
-                    { "components": { "rune:component/@alice/a/enemy": {} } }
+                    { "components": { "rmod:component/@alice/a/enemy": {} } }
                 ],
                 "other": [{ "name": "not there" }]
             }"#,
@@ -401,14 +392,14 @@ mod tests {
         assert_eq!(named[0].0.as_str(), "boss");
         assert_eq!(named[0].1.translation, Vec3::new(1.0, 2.0, 0.0));
 
-        // As wasvy finds and reads them for a mod.
-        let enemy = ComponentRef::new("rune:component/@alice/a/enemy", world).unwrap();
+        // As `mod_host` finds and reads them for a mod.
+        let enemy = ComponentRef::new(world, "rmod:component/@alice/a/enemy").unwrap();
         let mut query = QueryBuilder::<FilteredEntityRef>::new(world)
-            .ref_id(enemy.component_id())
+            .ref_id(enemy.id())
             .build();
         let types = world.resource::<AppTypeRegistry>();
         let codec = world.resource::<CodecResource>();
-        let read = |entity| get_component(&entity, &enemy, types, codec).unwrap();
+        let read = |entity| enemy.get(&entity, types, codec).unwrap();
         let mut found: Vec<Value> = query
             .iter(world)
             .map(|entity| serde_json::from_slice(&read(entity)).unwrap())
@@ -451,15 +442,15 @@ mod tests {
         names
     }
 
-    /// Gives `entity` a component as wasvy does for a mod.
+    /// Gives `entity` a component as `mod_host` does for a mod.
     fn insert(app: &mut App, entity: Entity, value: &Value) {
         use bevy::ecs::system::RunSystemOnce;
         let json = value.to_string().into_bytes();
-        let run = move |mut commands: RuntimeCommands,
+        let run = move |mut commands: Commands,
                         types: Res<AppTypeRegistry>,
                         codec: Res<CodecResource>| {
-            let (path, json) = ("rune:scene".to_owned(), json.clone());
-            insert_component(&mut commands, &types, &codec, entity, path, json).unwrap();
+            let json = json.clone();
+            component::insert(&mut commands, &types, &codec, entity, "rune:scene", json).unwrap();
         };
         app.world_mut().run_system_once(run).unwrap();
     }
@@ -514,7 +505,7 @@ mod tests {
         let after: Vec<_> = children.iter(app.world()).map(|(e, _)| e).collect();
         assert_eq!(before, after);
 
-        // As with `set` of wasvy, which writes to the component that is there. What else is in it stays.
+        // As with `set` of mods, which writes to the component that is there. What else is in it stays.
         app.world_mut().spawn((Name::new("own"), ChildOf(level)));
         app.world_mut().get_mut::<InScene>(level).unwrap().name = "two".to_owned();
         app.update();

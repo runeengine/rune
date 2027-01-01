@@ -27,23 +27,14 @@ bevy = { workspace = true, features = [
     "reflect_auto_register",
     "serialize",
 ] }
+mod_host.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wasvy.workspace = true
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-# Not `wasvy`, which always turns on its devtools: a server.
-wasvy_runtime.workspace = true
 
 [features]
 # What a mod can require (see docs/design/mod-requires.md), each a feature of the same name, and `web`.
 default = ["render", "render2d", "render3d", "window", "input", "audio", "ui", "web"]
-# wasvy's devtools serve Bevy's remote protocol over HTTP in debug builds, for the wasvy CLI.
-# wasvy 0.0.11 still enables them through its own dependency on wasvy_runtime, whatever this
-# says; this keeps them out once it does not.
-dev = ["bevy/debug", "bevy/track_location", "bevy/bevy_dev_tools", "wasvy/devtools"]
+dev = ["bevy/debug", "bevy/track_location", "bevy/bevy_dev_tools"]
 # What drawing in 2D and 3D share, and the formats of images.
 render = [
     "bevy/bevy_render",

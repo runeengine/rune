@@ -12,7 +12,7 @@ mods.spinner.text = { text = "Hello from a scene" }
 
 [[entity]]
 rune.transform = { position = [0, -100] }
-mods.spinner.text = { text = "The other way", speed = -0.01 }
+mods.spinner.text = { text = "The other way", speed = -0.5 }
 
 [[entity]]
 scene = "corner" # scenes/corner.toml

@@ -31,7 +31,7 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   versions of `rune` cannot read either.
 - `rmod.toml` can name a JSON Schema of the mod's config, with `[config]`. `rune scribe publish`
   checks it. A project writes the config in `config/<alias>.toml`, which `rune run` and `rune pack`
-  check by the schema, and rpaks hold. The mod gets it as JSON. With `"x-rune-asset": "image"` in the
+  check by the schema, and rpaks hold. The mod gets it as JSON. With `"x-rmod-asset": "image"` in the
   schema, a string is the path of an image in `assets`, which has to be there. Earlier versions of `rune` cannot read
   such mods, and earlier runtimes cannot run them.
 - `rune scribe scope create`, `list`, `add` and `remove`, for the scopes that mods in a registry are

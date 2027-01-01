@@ -1,32 +1,26 @@
 //! Loading mods from their own directories.
 //!
-//! wasvy loads mods through the [`AssetServer`](bevy::asset::AssetServer), so each mod
+//! Mods are loaded through the [`AssetServer`], so each mod
 //! directory is registered as an asset source named `rmod-<name>` and its entry is loaded
 //! from there (`rmod-<name>://<entry>`). Mods therefore do not have to live in the project's
 //! assets directory: they may be anywhere, such as the shared mod store.
 //!
-//! What the project configures of a mod is a component of an entity of its own, which the mod asks for
-//! as for any other (see [`ModConfig`]). Those and the entities of the project's scene are there before any mod is
-//! loaded.
+//! What the project configures of a mod is given to it by the name of that source. The entities of the project's scene
+//! are there before any mod is loaded.
 
 use super::reader::{self, DirReader};
 use super::scene::{self, Scenes};
 use bevy::app::{App, Startup};
-use bevy::asset::AssetApp;
 use bevy::asset::io::{AssetSource, AssetSourceBuilder, AssetSourceId};
-use bevy::ecs::reflect::AppTypeRegistry;
+use bevy::asset::{AssetApp, AssetServer};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::Res;
-use bevy::log::error;
+use bevy::ecs::system::{Res, ResMut};
+use mod_host::Mods;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use wasvy::runtime as wasvy_runtime;
-use wasvy_runtime::component::insert_component;
-use wasvy_runtime::prelude::{Mods, RuntimeCommands};
-use wasvy_runtime::serialize::CodecResource;
 
 /// A mod to load at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,28 +31,9 @@ pub struct ModSource {
     pub dir: PathBuf,
     /// Wasm component to load, relative to `dir`.
     pub entry: PathBuf,
-    /// What the project configures of it, if it takes a config.
-    pub config: Option<ModConfig>,
-}
-
-/// The config that a project gives a mod.
-///
-/// Before any mod is loaded, it is the only component of an entity, `rune:config/<name>`. No Rust
-/// type stands behind it: mods get the JSON as it is here, by a query for that path. It is not
-/// checked, neither for being JSON nor by the mod's schema: whoever resolves the mods does that.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModConfig {
-    /// The mod's own name, such as `@alice/physics`: [`ModSource::name`] is what the project calls
-    /// it, which the mod cannot know.
-    pub name: String,
-    pub json: String,
-}
-
-impl ModConfig {
-    /// What the component is called.
-    fn type_path(&self) -> String {
-        format!("rune:config/{}", self.name)
-    }
+    /// The JSON of what the project configures of it, if it takes a config. It is not checked, neither for being JSON
+    /// nor by the mod's schema: whoever resolves the mods does that.
+    pub config: Option<String>,
 }
 
 impl ModSource {
@@ -76,10 +51,6 @@ impl ModSource {
 /// Asset paths of the mods to load at startup.
 #[derive(Resource)]
 struct ModEntries(Vec<String>);
-
-/// Configs of the mods to load at startup.
-#[derive(Resource)]
-struct ModConfigs(Vec<ModConfig>);
 
 /// Registers an asset source for each mod. Must run before `AssetPlugin` is added.
 pub(crate) fn register_mod_sources(
@@ -105,39 +76,24 @@ pub(crate) fn register_mod_sources(
     }
 }
 
-/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after the wasvy `ModLoaderPlugin` is added.
+/// The configs of `mods`, by the asset source of each.
+pub(crate) fn configs(mods: &[ModSource]) -> HashMap<String, String> {
+    let configs = mods.iter();
+    configs
+        .filter_map(|module| Some((module.source_id(), module.config.clone()?)))
+        .collect()
+}
+
+/// Spawns the entities of the scene `main` and loads every mod at startup. Must run after `ModHostPlugin` is added.
 pub(crate) fn load_mods_at_startup(app: &mut App, mods: &[ModSource], scenes: &Scenes) {
     let entries = mods.iter().map(ModSource::entry_asset_path).collect();
-    let configs = mods.iter().filter_map(|module| module.config.clone());
     app.insert_resource(ModEntries(entries))
-        .insert_resource(ModConfigs(configs.collect()))
-        .add_systems(
-            Startup,
-            (spawn_configs, scene::spawn_main, load_mods).chain(),
-        );
+        .add_systems(Startup, (scene::spawn_main, load_mods).chain());
     scene::add_scenes(app, scenes);
 }
 
-fn spawn_configs(
-    configs: Res<ModConfigs>,
-    mut commands: RuntimeCommands,
-    types: Res<AppTypeRegistry>,
-    codec: Res<CodecResource>,
-) {
-    for config in &configs.0 {
-        let entity = commands.spawn_empty().id();
-        let (path, json) = (config.type_path(), config.json.clone().into_bytes());
-        if let Err(e) = insert_component(&mut commands, &types, &codec, entity, path, json) {
-            error!(
-                "the config of the mod `{}` cannot be given to it: {e}",
-                config.name
-            );
-        }
-    }
-}
-
-fn load_mods(entries: Res<ModEntries>, mut mods: Mods) {
+fn load_mods(entries: Res<ModEntries>, server: Res<AssetServer>, mut mods: ResMut<Mods>) {
     for entry in &entries.0 {
-        mods.load(entry.clone());
+        mods.load(&server, entry);
     }
 }

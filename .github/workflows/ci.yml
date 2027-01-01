@@ -163,7 +163,7 @@ jobs:
     container: fedora:44
     timeout-minutes: 30
     env:
-      CRATES: -p bevy_rune -p runeengine
+      CRATES: -p runeengine_mod_host -p bevy_rune -p runeengine
     steps: &package-steps
       - name: Install system packages
         run: |
@@ -201,7 +201,7 @@ jobs:
     container: fedora:44
     timeout-minutes: 30
     env:
-      CRATES: --workspace --exclude bevy_rune --exclude runeengine
+      CRATES: --workspace --exclude runeengine_mod_host --exclude bevy_rune --exclude runeengine
     steps: *package-steps
 
   # The workflows themselves, release.yml above all: it holds the signing key and runs

@@ -339,7 +339,7 @@ fn configs_name_assets_that_are_there() {
             "properties": {
                 "enemies": { "items": { "properties": { "image": { "$ref": "#/$defs/image" } } } }
             },
-            "$defs": { "image": { "type": "string", "x-rune-asset": "image" } }
+            "$defs": { "image": { "type": "string", "x-rmod-asset": "image" } }
         }"##,
     );
     project.write("game/assets/img/a.png", "png");
@@ -491,7 +491,7 @@ fn mods_configure_those_they_depend_on() {
             "type": "object",
             "properties": {
                 "limit": { "type": "integer" },
-                "icon": { "type": "string", "x-rune-asset": "image" },
+                "icon": { "type": "string", "x-rmod-asset": "image" },
                 "text": { "type": "string" }
             }
         }"##,
@@ -520,7 +520,7 @@ fn mods_configure_those_they_depend_on() {
             "required": ["max"],
             "properties": {
                 "max": { "type": "integer", "maximum": 500 },
-                "icon": { "type": "string", "x-rune-asset": "image" },
+                "icon": { "type": "string", "x-rmod-asset": "image" },
                 "smooth": { "type": "boolean" },
                 "url": { "type": "string", "x-rmod-project-only": true }
             }
@@ -702,7 +702,7 @@ fn with_component() -> Project {
             "required": ["speed"],
             "properties": {
                 "speed": { "type": "number" },
-                "image": { "type": "string", "x-rune-asset": "image" }
+                "image": { "type": "string", "x-rmod-asset": "image" }
             }
         }"#,
     );

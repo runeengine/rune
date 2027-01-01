@@ -10,7 +10,7 @@
 [mod]
 name = "minimal_mod"
 version = "0.1.0"
-description = "Minimal wasvy mod that logs and spawns an entity on startup"
+description = "Minimal mod that logs and spawns an entity on startup"
 # Wasm component to load, relative to this file.
 entry = "minimal_mod.wasm"
 

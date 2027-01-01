@@ -309,9 +309,9 @@ fn print_created(created: &CreatedMod, dir: &Path) {
     for file in &created.kept {
         let needs = match file.to_str() {
             Some("Cargo.toml") => {
-                ", which needs `crate-type = [\"cdylib\"]` under [lib], and `wit-bindgen`"
+                ", which needs `crate-type = [\"cdylib\"]` under [lib], and `rune_mod`"
             }
-            Some("src/lib.rs") => ", which has to export what wit/world.wit says",
+            Some("src/lib.rs") => ", which has to use `rune_mod::export!`",
             _ => "",
         };
         eprintln!("note: kept {}{needs}", file.display());

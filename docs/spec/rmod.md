@@ -138,7 +138,7 @@ of the dependency's config, and its value says which item of this mod's own conf
   no value other than a table where `bind` has an item inside.
 - `config` must have nothing at or in an item that [only the project decides](#items-that-only-the-project-decides), also
   where `bind` has the item.
-- `config` must not name [assets](#keywords-of-runtimes): only a project has any. `bind` can pass one on.
+- `config` must not name [assets](#assets-in-schemas): only a project has any. `bind` can pass one on.
 
 How the configs of a project are put together is in [the rpak format](rpak.md#what-mods-write-in-configs).
 
@@ -291,9 +291,35 @@ have a `$ref` next to it.
 What checks a config by its schema must check this too, and so should what publishes a mod, for its direct
 dependencies, and what picks the mods of a project.
 
-All other keywords that start with `x-rmod-` are reserved, and must be refused.
-
 To add the keyword to an item is a breaking change of a mod.
+
+### Assets in schemas
+
+`x-rmod-asset` says that a string is the path of an asset, which the project chooses:
+
+```json
+"background": { "type": "string", "x-rmod-asset": "image" }
+```
+
+Its value must be a kind in this table:
+
+| Kind | Files |
+|---|---|
+| `"image"` | PNG, whose names end in `.png`, and JPEG, in `.jpg` or `.jpeg`. Every runtime that shows images must read these. It may read others, by their own endings |
+| `"file"` | Any |
+
+It says nothing of values that are no strings, so a schema should have `"type": "string"` next to it. The
+string in a config
+
+- must be the path of a file inside [`assets/`](rpak.md#assets), written as [those in the manifest](#paths), and
+  without `#`;
+- must end as its kind says, in upper or lower case. What is in the file need not be checked;
+- must name a file that is there, in the same case. When an rpak is made, that is one that goes in it.
+
+Tools for a runtime must refuse images that it does not read. Rune reads those whose names end in `.bmp`, `.gif` and
+`.webp` too.
+
+All other keywords that start with `x-rmod-` are reserved, and must be refused.
 
 ### Keywords of runtimes
 
@@ -302,19 +328,7 @@ Keywords that start with `x-<name>-` are for the runtime called `<name>`: `x-run
 - The tools of a runtime must refuse those of its own that they do not know.
 - They must ignore those of other runtimes, as other keywords they do not know.
 
-Rune has one, `x-rune-asset`: a string is an asset of the project. Its value must be a kind in this table:
-
-| Kind | Files |
-|---|---|
-| `"image"` | Those whose names end in `.png`, `.bmp`, `.gif`, `.jpg`, `.jpeg` or `.webp`, in upper or lower case |
-| `"file"` | Any |
-
-It says nothing of values that are no strings, so a schema should have `"type": "string"` next to it. The
-string in a config
-
-- must be the path of a file inside `assets/`, written as [those in the manifest](#paths), and without `#`;
-- must end as its kind says. What is in the file need not be checked;
-- must name a file that is there, in the same case. When an rpak is made, that is one that goes in it.
+Rune has none yet.
 
 ## Schemas of components
 

@@ -10,11 +10,10 @@ mod timing;
 
 use files::FilesReader;
 use js_sys::Array;
-use rune::{ModConfig, ModSource, RunOptions, Rune, Scenes};
+use rune::{ModSource, RunOptions, Rune, Scenes};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
-use wasvy_jco::JcoLoaderPlugin;
 use web_sys::File;
 
 /// The assets directory, and that of mods, as `FilesReader` knows them.
@@ -26,7 +25,7 @@ const MODS_DIR: &str = "mods";
 /// `assets` holds a `[path, File]` for each asset, by its path in the assets directory, and
 /// `mods` a `[name, File]` for each mod, in the order they are loaded, compiled by the
 /// compiler of this same build: anything else is unsafe to load. `configs` holds a
-/// `[name, the mod's own name, JSON]` for each mod that takes a config, and `scenes` the scenes in JSON, if the
+/// `[name, JSON]` for each mod that takes a config, and `scenes` the scenes in JSON, if the
 /// project has any.
 #[wasm_bindgen]
 pub fn start(
@@ -69,7 +68,7 @@ pub fn start(
         .with_dir_reader(move |dir| Box::new(reader.of(dir)))
         .with_canvas(canvas)
         .app()?
-        .add_plugins((JcoLoaderPlugin, timing::plugin))
+        .add_plugins(timing::plugin)
         .run();
     Ok(())
 }
@@ -84,13 +83,12 @@ fn mod_source(name: &str) -> ModSource {
 }
 
 /// The configs, by what the project calls the mods.
-fn parse_configs(configs: &Array) -> Result<HashMap<String, ModConfig>, JsError> {
+fn parse_configs(configs: &Array) -> Result<HashMap<String, String>, JsError> {
     let parse = |entry: JsValue| {
         let entry: Array = entry.dyn_into().ok()?;
         let text = |i| entry.get(i).as_string();
-        let (name, json) = (text(1)?, text(2)?);
-        Some((text(0)?, ModConfig { name, json }))
+        Some((text(0)?, text(1)?))
     };
     let parsed: Option<_> = configs.iter().map(parse).collect();
-    parsed.ok_or_else(|| JsError::new("a config is not `[name, the mod's own name, JSON]`"))
+    parsed.ok_or_else(|| JsError::new("a config is not `[name, JSON]`"))
 }

@@ -6,8 +6,8 @@ of its mods and of Rune, and scenes in scenes. It follows
 entities: "three enemies here, one of them faster", without code. Connecting them, "when the button is pressed, open
 the door", has [a design of its own](connecting.md), which builds on this.
 
-What is said here of Bevy 0.20.1 and wasvy 0.0.11 is from reading their code, and what is
-[marked so](#what-was-tried) has been run.
+What is said here of Bevy 0.20.1 and wasvy 0.0.11, which Rune was built on then, is from reading their code, and what
+is [marked so](#what-was-tried) has been run.
 
 ## In short
 
@@ -44,7 +44,7 @@ Bevy has a notation for scenes, BSN. It would be better than one of ours if it c
 - **Its files cannot be loaded.** Bevy 0.20.1 has BSN as a macro in Rust code only. Its documentation says that
   `.bsn` files are "not currently shipped". For 0.21 [the parser](https://github.com/bevyengine/bevy/pull/26043) is
   merged, and a loader is announced to follow.
-- **What mods define has no Rust type.** wasvy keeps such a component as JSON, under a name. The work on the loader
+- **What mods define has no Rust type.** `mod_host` keeps such a component as JSON, under a name. The work on the loader
   so far finds types by reflection, and nothing in it is about components without one. So most of what a scene here is
   for would likely be left out even then.
 - **It is checked too late.** `rune` checks before a runtime starts, and has no Bevy in it. JSON Schema has no
@@ -69,18 +69,20 @@ schema = "enemy.schema.json"
 - **The limits of a schema are for all of a mod's components together**, so that a registry has no more to check, and
   to keep, for a mod with many. That of the config is apart. What exactly holds is in the
   [specification](../spec/rmod.md#schemas-of-components).
-- **`x-rune-asset` works in it** as in configs: each enemy can have its own image.
+- **`x-rmod-asset` works in it** as in configs: each enemy can have its own image.
 - **`x-rmod-project-only` is refused in it.** Only the project writes scenes, so it would say nothing.
 - **Only what is for others to place is named.** What a mod keeps for itself on an entity stays as it is today, a
   name in its code.
 - **Taking a component away, or a value from it, is a breaking change**, as for configs.
 
-The mod finds it by a query, as it finds its config. The name is made of the mod's own name and the key:
+The mod finds it by a query. The name is made of the mod's own name and the key:
 
 ```rust
-const ENEMY: &str = "rune:component/@alice/enemies/enemy";
+impl Component for Enemy {
+    const NAME: &'static str = "rmod:component/@alice/enemies/enemy";
+}
 
-move_enemies.add_query(&[QueryFor::Mut(TRANSFORM.to_owned()), QueryFor::Ref(ENEMY.to_owned())]);
+fn move_enemies(enemies: Query<(Mut<Transform>, Ref<Enemy>)>) {
 ```
 
 - **It is given by Rune, not chosen**, so that two mods never mean different things by one name.
@@ -88,7 +90,7 @@ move_enemies.add_query(&[QueryFor::Mut(TRANSFORM.to_owned()), QueryFor::Ref(ENEM
   `pathfinding`](mod-config.md#what-belongs-in-a-config) which grid an entity is on, now with a schema that says what
   can be written. Nothing checks what a mod spawns by it, as nothing does now.
 - **An entity can be there before the mod or come later.** A mod gives each what it needs, such as a `Sprite`, with
-  a query for entities that have the component `Without` a mark of its own, in `Update`. One in `ModStartup` alone
+  a query for entities that have the component `Without` a mark of its own, in `Update`. One in `Startup` alone
   would miss those that come later. This is for the book, and for what `scribe new` writes.
 
 ## Scenes
@@ -186,16 +188,15 @@ in the list of mods as `scenes`:
     {
       "name": "boss",
       "rune": { "transform": { "position": [10, 0], "scale": 2 } },
-      "components": { "rune:component/@alice/enemies/enemy": { "speed": 5 } }
+      "components": { "rmod:component/@alice/enemies/enemy": { "speed": 5 } }
     }
   ]
 }
 ```
 
 - **Aliases are gone from it**: the runtime knows them no more than it does now.
-- **The runtime spawns `main` before it loads any mod**, after the configs, so mods find it in `ModStartup` too.
-- **Nothing changes in the interface of mods, nor in wasvy**, which already has a function to insert a component by its
-  name and JSON.
+- **The runtime spawns `main` before it loads any mod**, so mods find it in `Startup` too.
+- **Nothing changes in the interface of mods.** `mod_host` has a function to insert a component by its name and JSON.
 - **Runtimes from before refuse the list**, as they do not know the field. It is written only for projects that have
   scenes, so others still run there. This is as it was for configs.
 - **All scenes, not only `main`**, so that [loading others](#more-than-one-scene) changes nothing here.

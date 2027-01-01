@@ -13,9 +13,10 @@ Examples of the Rust API of a crate are in `examples` of that crate instead.
 
 - [`hello_world`](projects/hello_world): the smallest project with a mod, `minimal_mod` of the mods
   here. Tests use it too.
-- [`hello_web`](projects/hello_web): texts that a mod of its own, `spinner`, turns every frame, and
+- [`hello_web`](projects/hello_web): texts that a mod of its own, `spinner`, turns, and
   images. `scenes/main.toml` places the texts and another scene with one image, and
-  `config/spinner.toml` says how fast texts turn, and which image the mod shows. The [web prototype](../docs/design/web.md) runs it in a browser.
+  `config/spinner.toml` says how fast texts turn, and which image the mod shows. The
+  [web prototype](../docs/design/web.md) runs it in a browser.
 
 ## Mods
 
@@ -23,10 +24,11 @@ Examples of the Rust API of a crate are in `examples` of that crate instead.
 
 Here are mods that stand on their own, or that several projects use, by a `path` such as
 `../../mods/minimal_mod`. A mod that is only for one project is in `mods` of that project, which
-then works wherever it is copied to.
+then goes wherever that is copied to.
 
 Each is a mod directory, with its `rmod.toml`, and also the crate the mod is built from, written
-with [wasvy](https://github.com/wasvy-org/wasvy). `rune` reads only `rmod.toml` and the files
+with [`rune_mod`](../crates/rune_mod), which they take from this clone. To copy one elsewhere, take the `path` of
+`rune_mod` out of its `Cargo.toml`. `rune` reads only `rmod.toml` and the files
 it names, so the source is not packed with a project.
 
 The crates are not members of the workspace: each has its own `Cargo.lock`. Their components

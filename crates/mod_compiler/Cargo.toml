@@ -1,0 +1,26 @@
+[package]
+name = "runeengine_mod_compiler"
+description = "Compiles mods for mod_host to run, in a browser, with jco"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Part of the web prototype (see docs/design/web.md), which is not released.
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for browsers: elsewhere it is empty, and builds of the whole workspace take nothing of this.
+[target.'cfg(target_family = "wasm")'.dependencies]
+# What jco is made of. It wants an exact `allocator-api2`, which Cargo.lock has.
+js-component-bindgen = { version = "=2.21.1", features = ["embedded-cm-runtime"] }
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

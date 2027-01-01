@@ -1,7 +1,7 @@
 # Writing a mod
 
-Mods are written in Rust for now, with [wasvy](https://github.com/wasvy-org/wasvy). Besides
-[`rune`](installing.md), this takes [Rust](https://rustup.rs) and its target for WebAssembly
+Mods are written in Rust for now, with the library
+[`rune_mod`](https://github.com/runeengine/rune/tree/main/crates/rune_mod). Besides [`rune`](installing.md), this takes [Rust](https://rustup.rs) and its target for WebAssembly
 components:
 
 ```sh
@@ -29,8 +29,6 @@ It makes a mod that logs a message and spawns an entity when it is loaded:
   Its first line, `#:schema`, lets text editors with support for TOML, such as Taplo (Even Better TOML) and Tombi,
   complete and check it. To have that in another `rmod.toml`, copy the line.
 - `Cargo.toml` and `src/lib.rs`, the crate it is built from.
-- `wit/world.wit`, which names the systems the mod exports, and `wit/deps`, the interfaces of
-  wasvy.
 
 The mod is named as its directory, or by `--name`. Names have only lowercase letters, digits, `_`
 and `-`. To start a mod in a directory that is there, use `rune scribe init` in it: it keeps the
@@ -72,6 +70,117 @@ version = { from = "Cargo.toml" }
 
 If the mod does not work with the Rune versions of the project, `rune run` says so: `rune` in
 `[compat]` of the project's `rune.toml` and of the mod's `rmod.toml` have to agree.
+
+## Systems, components and resources
+
+A mod is made of systems: functions that run when the mod is loaded, or in every frame. `setup` says which there are
+and when they run. What a function takes says what it needs:
+
+```rust
+use rune_mod::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Enemy {
+    /// A second.
+    speed: f32,
+}
+
+impl Component for Enemy {
+    const NAME: &'static str = "rmod:component/my_mod/enemy";
+}
+
+rune_mod::export!(setup);
+
+fn setup(app: &mut App) {
+    app.add_systems(Schedule::Startup, spawn);
+    app.add_systems(Schedule::Update, walk);
+}
+
+fn spawn(commands: Commands) {
+    commands.spawn((Enemy { speed: 60.0 }, Transform::default()));
+}
+
+fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>, time: Res<Time>) {
+    for (mut transform, enemy) in enemies {
+        transform.position[0] += enemy.speed * time.delta;
+    }
+}
+```
+
+- **`Commands`** spawn and change entities, once the system has run.
+- **`Query`** goes through the entities that have some components: `Ref` to read one, `Mut` to change it too, and
+  `Entity` for the entity itself. A second type narrows it down, such as `Query<Ref<Enemy>, Without<Transform>>`.
+- **`Res<Time>`** is the time in seconds. What moves by its `delta` is as fast at any frame rate.
+- **Nothing in memory stays** from one run to the next, not even a `static`. Keep it in components, or in a
+  [resource](#keeping-something).
+- **Systems run in any order** in a frame, unless they are chained: `(walk, attack).chain()`.
+
+The name of a component says whose it is. `Transform` comes with the library, and every runtime has it. Your own are
+called `rmod:component/<name of the mod>/<component>`. Those of Bevy are `rune:bevy/` and the path of the type. A mod
+with such a one runs only with Rune, and may have to change with Bevy.
+
+### Keeping something
+
+What there is one of, such as a score, goes in a resource:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Score(u32);
+
+impl Resource for Score {
+    const NAME: &'static str = "rmod:resource/my_mod/score";
+}
+
+fn start(commands: Commands, score: Option<Res<Score>>) {
+    if score.is_none() {
+        commands.insert_resource(Score(0));
+    }
+}
+
+fn count(mut score: ResMut<Score>) {
+    score.0 += 1;
+}
+```
+
+- **`Res`** reads it, and `ResMut` changes it too. Without the resource, the system is not run, unless it takes an
+  `Option` of it as `start` does.
+- **`commands.insert_resource`** makes it, or replaces it, once the system has run.
+  `commands.remove_resource::<Score>()` takes it away.
+- **Other mods can use it** too, by its name. So `start` only makes it if it is not there.
+
+### Telling what happened
+
+Systems tell each other what happened by events, also those of other mods, which need not know who listens:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Hit {
+    points: u32,
+}
+
+impl Event for Hit {
+    const NAME: &'static str = "rmod:event/my_mod/hit";
+}
+
+fn attack(enemies: Query<Entity, With<Enemy>>, hits: EventWriter<Hit>) {
+    for enemy in enemies {
+        hits.write_about(&enemy, Hit { points: 1 });
+    }
+}
+
+fn count_hits(hits: EventReader<Hit>, mut score: ResMut<Score>) {
+    for (_enemy, hit) in hits.read() {
+        score.0 += hit.points;
+    }
+}
+```
+
+- **Each system that reads** gets each event once, in the same frame if it runs later, and else in the next.
+- **Read them in every run.** Those that a system does not read are gone after about two frames. A system that is not
+  run, since a resource is not there, reads none.
+- **What is still true later**, such as that a door is open, belongs in a component or a resource: a mod that is loaded
+  later does not get the events from before.
 
 ## What it needs to run
 
@@ -126,46 +235,40 @@ schema = "config.schema.json"
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
-    "speed": { "type": "number", "description": "Radians every frame", "default": 0.02 }
+    "speed": { "type": "number", "description": "Radians every second", "default": 1 }
   },
   "additionalProperties": false
 }
 ```
 
 The project then [writes the values](running-a-project.md#configs-of-mods), which are checked by the
-schema. The mod gets them as JSON, in a component of its own that is named after `name` in
-`rmod.toml`. A system asks for it as for any other, and gets it as a `query`, which `wit/world.wit` has to
-say too:
+schema. A system takes them as a `Config`:
 
 ```rust
-const CONFIG: &str = "rune:config/my_mod";
-
 #[derive(serde::Deserialize)]
 #[serde(default)]
-struct Config {
-    speed: f64,
+struct Settings {
+    speed: f32,
 }
 
-impl Default for Config {
+impl Default for Settings {
     fn default() -> Self {
-        Self { speed: 0.02 }
+        Self { speed: 1.0 }
     }
 }
 
-// In `setup`:
-spin.add_query(&[QueryFor::Ref(CONFIG.to_owned())]);
-
-// In the system, whose parameter `config` is that query:
-if let Some(found) = config.iter() {
-    let config: Config = serde_json::from_slice(&found.component(0).get()).unwrap();
+fn spin(settings: Config<Settings>, time: Res<Time>, transforms: Query<Mut<Transform>>) {
+    for mut transform in transforms {
+        transform.rotate_z(settings.speed * time.delta);
+    }
 }
 ```
 
 - Values that the project leaves out are missing, even those with a `default` in the schema. That is
   only for people to read, so the mod has to have the same.
-- `setup` cannot read the config, only systems can.
-- A system that asks for a large config in every frame reads all of it each time. Read such a one once, in
-  `ModStartup`.
+- In `setup`, `config::<Settings>()` gives the same. So a mod can leave out a system that is turned off.
+- A system that takes a large config in every frame reads all of it each time. Read such a one once, in
+  `Schedule::Startup`, and keep what you need in a resource.
 
 ### What only the project may decide
 
@@ -191,8 +294,8 @@ dependencies:
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// Radians every frame
-    #[schemars(range(min = -3, max = 3))]
+    /// Radians every second
+    #[schemars(range(min = -20, max = 20))]
     pub speed: f64,
 }
 ```
@@ -211,7 +314,7 @@ fn main() {
 ```
 
 `rune scribe build`, and `rune run` for a mod of the project, now write the file that `[config]` names. Commit it
-with the mod. For an asset, as below, put `#[schemars(extend("x-rune-asset" = "image"))]` before the field.
+with the mod. For an asset, as below, put `#[schemars(extend("x-rmod-asset" = "image"))]` before the field.
 
 ### Assets
 
@@ -219,19 +322,63 @@ A mod has no assets of its own, but the project can choose one for it. Say in th
 the path of an image:
 
 ```json
-"image": { "type": "string", "x-rune-asset": "image" }
+"image": { "type": "string", "x-rmod-asset": "image" }
 ```
 
 `rune run` and `rune pack` then check that the file is there. `"file"` in place of `"image"` takes any
-file. In a component, an asset is its path, so this shows the image:
+file. In a component of Bevy, an asset is its path, so this shows the image:
 
 ```rust
-let sprite = serde_json::json!({ "image": { "Path": config.image } });
-commands.spawn(&[("bevy_sprite::sprite::Sprite".to_owned(), serde_json::to_vec(&sprite).unwrap())]);
+#[derive(serde::Serialize)]
+struct Sprite {
+    image: Asset,
+}
+
+#[derive(serde::Serialize)]
+enum Asset {
+    Path(String),
+}
+
+impl Component for Sprite {
+    const NAME: &'static str = "rune:bevy/bevy_sprite::sprite::Sprite";
+}
+
+fn show(commands: Commands, settings: Config<Settings>) {
+    let image = Asset::Path(settings.image.clone());
+    commands.spawn(Sprite { image });
+}
 ```
 
 This needs `render2d` in [`requires`](#what-it-needs-to-run). Fonts cannot be used
 like this yet.
+
+PNG and JPEG are images for every runtime. Rune also takes BMP, GIF and WebP.
+
+### Reading a file
+
+What is in a file of the project, such as a level, is read in two steps, since loading takes time:
+
+```rust
+fn read_level(level: Option<Res<Level>>, settings: Config<Settings>, commands: Commands) {
+    if level.is_some() {
+        return;
+    }
+    match assets::load(&settings.level, assets::Kind::File) {
+        assets::State::Loading => {}
+        assets::State::Loaded => {
+            let bytes = assets::read(&settings.level).unwrap();
+            commands.insert_resource(Level::parse(&bytes));
+            assets::unload(&settings.level, assets::Kind::File);
+        }
+        assets::State::Failed(error) => eprintln!("cannot read the level: {error}"),
+    }
+}
+```
+
+- **`assets::load`** can be called in every frame. Only the first call starts it, and each says how far it is.
+- **`assets::read`** copies the whole file, so read it once and keep what you need, here in the resource `Level`.
+- **`assets::Kind::Image`** loads an image ahead, so that it is there at once when a component names it. It stays
+  loaded until `assets::unload`.
 
 ## Components to place
 
@@ -243,52 +390,36 @@ A config is one for the whole project. What can differ from one entity to the ne
 schema = "enemy.schema.json"
 ```
 
-Entities have it as JSON, in a component that is named after `name` in `rmod.toml` and the name here. Systems find
-them by it, here `show` and `walk`, which `wit/world.wit` has to export:
+Entities have it under the name of a component of yours, with `name` in `rmod.toml` and the name here:
 
 ```rust
-const ENEMY: &str = "rune:component/my_mod/enemy";
-const SPRITE: &str = "bevy_sprite::sprite::Sprite";
-const TRANSFORM: &str = "bevy_transform::components::transform::Transform";
-
-#[derive(Default, serde::Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Enemy {
-    /// To the right, every frame
-    speed: f64,
+    /// To the right, in a second
+    speed: f32,
 }
 
-// In `setup`:
-let show = System::new("show");
-show.add_commands();
-show.add_query(&[QueryFor::Ref(ENEMY.to_owned()), QueryFor::Without(SPRITE.to_owned())]);
-let walk = System::new("walk");
-walk.add_query(&[QueryFor::Mut(TRANSFORM.to_owned()), QueryFor::Ref(ENEMY.to_owned())]);
-app.add_systems(&Schedule::Update, &[&show, &walk]);
+impl Component for Enemy {
+    const NAME: &'static str = "rmod:component/my_mod/enemy";
+}
 
-// The systems:
-fn show(commands: Commands, new: Query) {
-    while let Some(found) = new.iter() {
-        let sprite = serde_json::json!({ "custom_size": [20, 20] });
-        let sprite = (SPRITE.to_owned(), serde_json::to_vec(&sprite).unwrap());
-        commands.entity(&found.entity()).insert(&[sprite]);
+fn show(new: Query<Entity, (With<Enemy>, Without<Sprite>)>, commands: Commands, settings: Config<Settings>) {
+    for enemy in new {
+        let image = Asset::Path(settings.image.clone());
+        commands.entity(&enemy).insert(Sprite { image });
     }
 }
 
-fn walk(enemies: Query) {
-    while let Some(found) = enemies.iter() {
-        let enemy: Enemy = serde_json::from_slice(&found.component(1).get()).unwrap();
-        let transform = found.component(0);
-        let mut value: serde_json::Value = serde_json::from_slice(&transform.get()).unwrap();
-        let x = value["translation"][0].as_f64().unwrap();
-        value["translation"][0] = (x + enemy.speed).into();
-        transform.set(&serde_json::to_vec(&value).unwrap());
+fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>, time: Res<Time>) {
+    for (mut transform, enemy) in enemies {
+        transform.position[0] += enemy.speed * time.delta;
     }
 }
 ```
 
 - The project says where an enemy is and how fast. All else that it needs, such as a `Sprite`, your mod gives it.
-- Do that in `Update`, for those that are `Without` it, and not in `ModStartup`: entities can come later too.
+- Do that in `Update`, for those that are `Without` it, and not in `Startup`: entities can come later too.
 - As in a config, values that the project leaves out are missing, so `Enemy` needs the same defaults as the schema says.
 - Mods can spawn entities with the component too, also those of other mods. `rune` does not check what they write.
 - Taking a component away, or a value from it, is a breaking change. Name only those that are for others.
@@ -316,19 +447,28 @@ A mod can show [scenes of the project](placing.md#scenes-in-scenes) too, by the 
 has what is in the scene as children:
 
 ```rust
-const SCENE: &str = "rune:scene";
+#[derive(Serialize, Deserialize)]
+struct Scene {
+    name: String,
+}
 
-let level = serde_json::json!({ "name": "level_1" });
-commands.spawn(&[(SCENE.to_owned(), serde_json::to_vec(&level).unwrap())]);
+impl Component for Scene {
+    const NAME: &'static str = "rune:scene";
+}
+
+fn start(commands: Commands) {
+    commands.spawn(Scene { name: "level_1".to_owned() });
+}
 ```
 
 To go to the next level, write another name to the component. What the last scene placed goes, and the next one's comes
-in the same frame. Here `levels` is a query for `QueryFor::Mut(SCENE.to_owned())`:
+in the same frame:
 
 ```rust
-if let Some(found) = levels.iter() {
-    let level = serde_json::json!({ "name": "level_2" });
-    found.component(0).set(&serde_json::to_vec(&level).unwrap());
+fn next_level(levels: Query<Mut<Scene>>) {
+    for mut level in levels {
+        level.name = "level_2".to_owned();
+    }
 }
 ```
 

@@ -14,7 +14,8 @@ This crate adds what that, [`rpak`](https://github.com/runeengine/rune/tree/main
 | `MANIFEST_FILE_NAME`, `LOCK_FILE_NAME`, `PROJECT_FILES` | `rune.toml` and `rune.lock` |
 | `RUNTIME_NAME` | `rune`, in `[compat]` and `[runtime.<name>]` |
 | `Feature`, `Features`, `required_features`, `check_runtime_table`, `undeclared_features`, `scene_features` | What mods, and the scenes of a project, [require of the runtime](https://github.com/runeengine/rune/blob/main/docs/spec/rmod.md#runtimes) |
-| `CONFIG_KEYWORDS`, `check_asset` | `x-rune-asset`, Rune's keyword in schemas of configs |
+| `CONFIG_KEYWORDS` | What its keywords in schemas of configs start with, `x-rune-`. There are none yet |
+| `check_asset` | Which files are images to it, for `x-rmod-asset` in such schemas |
 | `COMPONENTS` | What Rune has for [scenes](https://github.com/runeengine/rune/blob/main/docs/spec/rpak.md#scenes), such as `rune.transform`, with schemas |
 | `component_name`, `scenes_to_json` | What the runtime gets of scenes |
 
