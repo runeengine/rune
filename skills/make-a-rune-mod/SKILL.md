@@ -54,7 +54,7 @@ by what you remember.
 
 ## More
 
-- [Writing a mod](https://github.com/runeengine/rune/blob/main/book/src/writing-a-mod.md): configs, components to place, assets, and
+- [Writing a mod](https://github.com/runeengine/rune/blob/main/book/src/writing-a-mod.md): configs, components to place, signals and actions, assets, and
   using other mods. Read it before doing any of these.
 - [Running a project](https://github.com/runeengine/rune/blob/main/book/src/running-a-project.md): `rune.toml` and `config/`.
 - [Placing entities](https://github.com/runeengine/rune/blob/main/book/src/placing.md): `scenes/main.toml`.

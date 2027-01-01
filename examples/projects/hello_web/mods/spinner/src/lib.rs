@@ -3,6 +3,7 @@
 
 use rune_mod::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::f64::consts::TAU;
 
 /// What is in the config, by `config.schema.json`. What the project leaves out is as here.
 #[derive(Deserialize)]
@@ -24,7 +25,7 @@ impl Default for Settings {
 }
 
 /// The component that the project gives entities, by `text.schema.json`.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct Text {
     text: Option<String>,
     speed: Option<f32>,
@@ -32,6 +33,22 @@ struct Text {
 
 impl Component for Text {
     const NAME: &'static str = "rmod:component/spinner/text";
+}
+
+/// The signal that a text gives when it has turned once around.
+#[derive(Serialize)]
+struct Turned {}
+
+impl Event for Turned {
+    const NAME: &'static str = "rmod:signal/spinner/text/turned";
+}
+
+/// The action that turns a text the other way from now on.
+#[derive(Deserialize)]
+struct Reverse {}
+
+impl Event for Reverse {
+    const NAME: &'static str = "rmod:action/spinner/text/reverse";
 }
 
 /// Bevy's. What is left out is as Bevy has it by default.
@@ -63,7 +80,7 @@ rune_mod::export!(setup);
 fn setup(app: &mut App) {
     app.add_systems(Schedule::Startup, spawn);
     // Not only at the start, so that entities can come later.
-    app.add_systems(Schedule::Update, (show, spin));
+    app.add_systems(Schedule::Update, (show, reverse, spin));
 }
 
 fn spawn(commands: Commands, settings: Config<Settings>) {
@@ -88,9 +105,28 @@ fn show(commands: Commands, texts: Query<(Entity, Ref<Text>), Without<Text2d>>) 
     }
 }
 
-fn spin(texts: Query<(Mut<Transform>, Ref<Text>)>, settings: Config<Settings>, time: Res<Time>) {
-    for (mut transform, text) in texts {
+/// Does what the project joined to this, for the texts that it is for.
+fn reverse(reverse: EventReader<Reverse>, texts: Query<Mut<Text>>, settings: Config<Settings>) {
+    for (entity, Reverse {}) in reverse.read() {
+        if let Some(mut text) = entity.and_then(|entity| texts.get(&entity)) {
+            text.speed = Some(-text.speed.unwrap_or(settings.speed));
+            println!("Hello from spinner! A text turns the other way");
+        }
+    }
+}
+
+fn spin(
+    texts: Query<(Entity, Mut<Transform>, Ref<Text>)>,
+    settings: Config<Settings>,
+    time: Res<Time>,
+    turned: EventWriter<Turned>,
+) {
+    for (entity, mut transform, text) in texts {
         let speed = text.speed.unwrap_or(settings.speed);
         transform.rotate_z(speed * time.delta);
+        let turns = |seconds: f64| (f64::from(speed) * seconds / TAU).floor();
+        if turns(time.elapsed) != turns(time.elapsed - f64::from(time.delta)) {
+            turned.write_about(&entity, Turned {});
+        }
     }
 }

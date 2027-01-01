@@ -15,7 +15,7 @@
   `Package::configs`, `read_configs`, `config_path` and `config_to_json`, which makes the JSON
   that a mod gets.
 - The scenes of a project, `scenes/<name>.toml`: `Package::with_scenes`, `Package::scenes`, `read_scenes` and
-  `scene_path`, and `Scene`, `Entity` and `Components` from `runeengine_rpak_manifest`. A name that a scene cannot have is an
+  `scene_path`, and `Scene`, `Entity`, `Components`, `When`, `Action` and `PartOfMod` from `runeengine_rpak_manifest`. A name that a scene cannot have is an
   `Error::Scene`.
 - Mods that only others depend on, in `deps/<name>/`. They have no alias: `Package::new` and
   `Package::from_project_dir` take `None` for them, and `Package::mods` gives it.

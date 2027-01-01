@@ -4,6 +4,7 @@
 use crate::config::{Assets, Purpose};
 use crate::failures::Failures;
 use rmod::{ConfigSchema, item_key};
+use rpak::{Action, PartOfMod, When};
 use rune_manifest::{COMPONENTS, CONFIG_KEYWORDS, MANIFEST_FILE_NAME, RUNTIME_NAME, Scene};
 use scribe::ResolvedMod;
 use scribe::output::Failure;
@@ -237,7 +238,34 @@ impl Checker<'_> {
                 }
             }
         }
+        for When { signal, actions } in &entity.on {
+            let found = self.check_part(signal, "signal", |info| info.signals.keys().collect());
+            errors.extend(found.map(|e| format!("`on.{signal}`: {e}")));
+            for Action { action, .. } in actions {
+                let found = self.check_part(action, "action", |info| info.actions.keys().collect());
+                errors.extend(found.map(|e| format!("`on.{signal}`: `{action}`: {e}")));
+            }
+        }
         Ok(errors)
+    }
+
+    /// What is wrong with `part`, if its component is there but has no such `kind`. `names` gives those that it has.
+    fn check_part(
+        &self,
+        part: &PartOfMod,
+        kind: &str,
+        names: impl Fn(&rmod::ComponentInfo) -> Vec<&String>,
+    ) -> Option<String> {
+        let module = self.mods.get(part.alias.as_str())?;
+        let names = names(module.manifest.components.get(&part.component)?);
+        if names.contains(&&part.name) {
+            return None;
+        }
+        let (name, component) = (module.name, &part.component);
+        let others = listed(names.into_iter());
+        Some(format!(
+            "`{name}` has no such {kind} for `{component}`, but {others}"
+        ))
     }
 
     /// Reads the schema of `component` of the mod `alias`, if there is one and it was not read yet.

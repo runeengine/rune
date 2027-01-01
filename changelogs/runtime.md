@@ -17,6 +17,7 @@ rules of [Changelogs](../docs/design/toolchains.md#changelogs).
 - `rmod:transform`, a component, and `rmod:time`, a resource, that mods can use without depending on Bevy.
 - Mods can load images ahead, and read files in the assets of the project.
 - Mods can write and read events, also those of other mods.
+- What a scene joins a signal of a mod to is told to do its action, in the next frame.
 - Mods can make resources of their own, and read and change those of Bevy that are registered for reflection.
 - The entities that a project places in its scene `main` are there before any mod is loaded, with the components of
   mods as JSON under `rmod:component/<the mod's own name>/<component>`. In the library, it is `Scenes`.

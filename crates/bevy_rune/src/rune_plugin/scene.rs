@@ -1,5 +1,6 @@
 //! Spawning the entities that a project places.
 
+use super::connect::Connected;
 use bevy::app::{App, PostUpdate};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
@@ -46,6 +47,18 @@ struct SceneEntity {
     rune: RuneComponents,
     #[serde(default)]
     components: BTreeMap<String, Value>,
+    /// What happens when it gives a signal, by the event of that.
+    #[serde(default)]
+    on: BTreeMap<String, Vec<SceneAction>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneAction {
+    /// The place in the scene of the entity that is told to do it, if that is another one.
+    to: Option<usize>,
+    /// The event of the action.
+    r#do: String,
 }
 
 /// The components that Rune has.
@@ -182,6 +195,9 @@ pub(crate) fn add_scenes(app: &mut App, scenes: &Scenes) {
             PostUpdate,
             follow_scenes.before(TransformSystems::Propagate),
         );
+    let entities = scenes.0.values().flatten();
+    let signals: BTreeSet<_> = entities.flat_map(|entity| entity.on.keys()).collect();
+    super::connect::add_connections(app, signals);
 }
 
 /// Spawns the entities of the scene `main`, if there is one, with those of the scenes in it.
@@ -260,8 +276,9 @@ impl Spawner<'_, '_> {
         around: &mut Vec<&'a str>,
     ) -> Vec<Entity> {
         let name = *around.last().expect("there is one");
-        let entities = scenes.0[name].iter();
-        entities
+        let of_scene = &scenes.0[name];
+        let entities: Vec<_> = of_scene
+            .iter()
             .map(|entity| {
                 let id = self.spawn_entity(name, entity, parent);
                 if let Some(scene) = &entity.scene {
@@ -269,7 +286,15 @@ impl Spawner<'_, '_> {
                 }
                 id
             })
-            .collect()
+            .collect();
+        // Once all are there, since any can be told to do something.
+        for (entity, id) in of_scene.iter().zip(&entities) {
+            if !entity.on.is_empty() {
+                let connected = connected(entity, *id, &entities);
+                self.commands.entity(*id).insert(connected);
+            }
+        }
+        entities
     }
 
     /// Spawns `entity` of the scene `scene`, without what is in the one that it names.
@@ -315,6 +340,21 @@ impl Spawner<'_, '_> {
             self.commands.entity(*entity).try_despawn();
         }
     }
+}
+
+/// What `entity`, which is spawned as `id`, is joined to, if `entities` are those of its scene.
+fn connected(entity: &SceneEntity, id: Entity, entities: &[Entity]) -> Connected {
+    let mut connected = Connected::default();
+    for (signal, actions) in &entity.on {
+        for SceneAction { to, r#do } in actions {
+            let to = to.map_or(Some(&id), |index| entities.get(index));
+            match to {
+                Some(to) => connected.add(signal, *to, r#do),
+                None => error!("`{signal}` leads to an entity that is not in its scene"),
+            }
+        }
+    }
+    connected
 }
 
 #[cfg(test)]

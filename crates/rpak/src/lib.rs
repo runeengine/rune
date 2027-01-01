@@ -21,7 +21,7 @@ pub use package::{
     Package,
 };
 pub use rmod::config_to_json;
-pub use rpak_manifest::{Components, Entity, ProjectFiles, Scene};
+pub use rpak_manifest::{Action, Components, Entity, PartOfMod, ProjectFiles, Scene, When};
 
 use std::fmt;
 use std::path::PathBuf;

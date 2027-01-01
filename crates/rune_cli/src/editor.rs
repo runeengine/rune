@@ -75,12 +75,16 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
     };
 
     let mut of_mods = Map::new();
+    // By alias, and the actions as they are written in `do`.
+    let mut signals = Map::new();
+    let mut actions = Vec::new();
     for module in mods {
         let Some(alias) = &module.alias else {
             continue;
         };
         let manifest = rmod::Manifest::from_mod_dir(&module.dir).map_err(|e| e.to_string())?;
         let mut components = Map::new();
+        let mut of_components = Map::new();
         for (name, component) in &manifest.components {
             let path = module.dir.join(&component.schema);
             let schema = fs::read_to_string(&path).map_err(|e| error(&path, &e))?;
@@ -91,6 +95,28 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
                 name.clone(),
                 embed(&schema, &[&in_entity[..], &at].concat()),
             );
+            if !component.signals.is_empty() {
+                let list = |signal: &rmod::SignalInfo| {
+                    let mut list = json!({ "$ref": "#/$defs/actions" });
+                    if let Some(description) = &signal.description {
+                        list["description"] = json!(description);
+                    }
+                    list
+                };
+                let lists = component.signals.iter();
+                let lists = lists.map(|(signal, info)| (signal.clone(), list(info)));
+                of_components.insert(name.clone(), only(lists.collect()));
+            }
+            for (action, info) in &component.actions {
+                let mut known = json!({ "const": format!("mods.{alias}.{name}.{action}") });
+                if let Some(description) = &info.description {
+                    known["description"] = json!(description);
+                }
+                actions.push(known);
+            }
+        }
+        if !of_components.is_empty() {
+            signals.insert(alias.clone(), only(of_components));
         }
         if !components.is_empty() {
             let mut schema = only(components);
@@ -125,6 +151,9 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
         "scene".to_owned(),
         json!({ "type": "string", "description": "All that is in `scenes/<name>.toml`, placed by this entity" }),
     );
+    let mut on = only(Map::from_iter([("mods".to_owned(), only(signals))]));
+    on["description"] = "What happens when a component of this entity gives a signal".into();
+    entity.insert("on".to_owned(), on);
     for (key, components, description) in [
         ("mods", of_mods, "Components of the mods in `rune.toml`"),
         (RUNTIME_NAME, of_rune, "Components that Rune has"),
@@ -138,7 +167,24 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
         "type": "object",
         "properties": { "entity": { "type": "array", "description": "What is there from the start" } },
         "additionalProperties": false,
+        "$defs": { "actions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "to": { "type": "string", "description": "The name of an entity in this scene. Without it, it is this one" },
+                    "do": { "description": "`mods.<mod>.<component>.<action>`" },
+                },
+                "required": ["do"],
+                "additionalProperties": false,
+            },
+        } },
     });
+    // `oneOf` may not be empty.
+    schema["$defs"]["actions"]["items"]["properties"]["do"]["oneOf"] = match actions.is_empty() {
+        true => json!([false]),
+        false => actions.into(),
+    };
     schema["properties"]["entity"]["items"] = only(entity);
     Ok(schema)
 }

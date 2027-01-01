@@ -691,7 +691,8 @@ fn with_component() -> Project {
     project.write(
         "ui/rmod.toml",
         "[mod]\nname = \"@alice/ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
-         [components.enemy]\nschema = \"enemy.schema.json\"\n",
+         [components.enemy]\nschema = \"enemy.schema.json\"\n\
+         signals.hit = {}\nactions.wake = { description = \"Wakes it\" }\n",
     );
     project.write(
         "ui/enemy.schema.json",
@@ -785,6 +786,32 @@ fn scenes_are_checked_and_packed() {
 }
 
 #[test]
+fn what_scenes_join_is_checked() {
+    let project = with_component();
+    let button = "mods.ui.enemy = { speed = 1 }";
+    for (joined, expected) in [
+        (
+            "hurt = [{ do = 'mods.ui.enemy.wake' }]",
+            "`on.mods.ui.enemy.hurt`: `@alice/ui` has no such signal for `enemy`, but `hit`",
+        ),
+        (
+            "hit = [{ do = 'mods.ui.enemy.walk' }]",
+            "`on.mods.ui.enemy.hit`: `mods.ui.enemy.walk`: `@alice/ui` has no such action for `enemy`, but `wake`",
+        ),
+        (
+            "hit = [{ to = 'b', do = 'mods.ui.enemy.wake' }]",
+            "no entity in this scene is called \"b\"",
+        ),
+    ] {
+        let scene = format!("[[entity]]\n{button}\non.mods.ui.enemy.{joined}\n");
+        project.write("game/scenes/main.toml", &scene);
+        let output = project.pack(&["game"]);
+        assert_fails(&output, "scenes/main.toml: entity 1: ");
+        assert_fails(&output, expected);
+    }
+}
+
+#[test]
 fn other_runtimes_that_the_project_names_can_have_components() {
     let project = with_component();
     project.write("game/scenes/main.toml", "[[entity]]\nother.light = {}\n");
@@ -824,6 +851,22 @@ fn editors_get_a_schema_of_scenes() {
             true,
         ),
         ("other.light = { any = 1 }", true),
+        (
+            "name = 'a'\nmods.ui.enemy.speed = 1\n\
+             on.mods.ui.enemy.hit = [{ do = 'mods.ui.enemy.wake' }, { to = 'a', do = 'mods.ui.enemy.wake' }]",
+            true,
+        ),
+        ("mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = []", true),
+        (
+            "mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = [{}]",
+            false,
+        ),
+        ("mods.ui.enemy.speed = 1\non.mods.ui.enemy.hurt = []", false),
+        (
+            "mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = [{ do = 'mods.ui.enemy.walk' }]",
+            false,
+        ),
+        ("on.rune.camera.on = []", false),
         ("name = 1", false),
         ("mods.ui.enemy = {}", false),
         ("mods.ui.foe = {}", false),

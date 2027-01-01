@@ -3,9 +3,12 @@
 use rmod::{config_to_json, is_valid_runtime_name, item_key};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 /// The key of the entities in a scene.
 const ENTITY: &str = "entity";
+/// The key of the components of mods in an entity, and before the alias in the path of what a mod has.
+const MODS: &str = "mods";
 
 /// The values of components, by whose they are, a mod or a runtime, and by the names of the components.
 pub type Components = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
@@ -20,6 +23,10 @@ pub type Components = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
 ///
 /// [[entity]]
 /// scene = "camp"                           # all that is in `scenes/camp.toml`
+///
+/// [[entity]]
+/// mods.ui.button = {}
+/// on.mods.ui.button.pressed = [{ to = "boss", do = "mods.enemies.enemy.wake" }]
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Scene {
@@ -36,6 +43,66 @@ pub struct Entity {
     pub mods: Components,
     /// Those of runtimes, by the names of the runtimes.
     pub runtimes: Components,
+    /// What happens when its components give signals.
+    pub on: Vec<When>,
+}
+
+/// What happens when a component of an [`Entity`] gives a signal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct When {
+    pub signal: PartOfMod,
+    pub actions: Vec<Action>,
+}
+
+/// What an entity is told to do.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Action {
+    /// The name of the entity, in the same scene. Without it, it is the one that gives the signal.
+    pub to: Option<String>,
+    pub action: PartOfMod,
+}
+
+/// A signal or an action of a component of a mod, `mods.<alias>.<component>.<name>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartOfMod {
+    pub alias: String,
+    pub component: String,
+    pub name: String,
+}
+
+impl fmt::Display for PartOfMod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let parts = [&self.alias, &self.component, &self.name].map(|part| item_key(part));
+        write!(f, "{MODS}.{}", parts.join("."))
+    }
+}
+
+impl PartOfMod {
+    /// Whether `entity` has the component that it is of.
+    fn is_in(&self, entity: &Entity) -> bool {
+        let of_mod = entity.mods.get(&self.alias);
+        of_mod.is_some_and(|components| components.contains_key(&self.component))
+    }
+
+    fn component_path(&self) -> String {
+        format!(
+            "{MODS}.{}.{}",
+            item_key(&self.alias),
+            item_key(&self.component)
+        )
+    }
+
+    /// Reads one as [`Display`](fmt::Display) writes it.
+    fn parse(path: &str) -> Option<Self> {
+        let [MODS, alias, component, name] = path.split('.').collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        Some(Self {
+            alias: alias.to_owned(),
+            component: component.to_owned(),
+            name: name.to_owned(),
+        })
+    }
 }
 
 impl Scene {
@@ -69,11 +136,55 @@ impl Scene {
             errors.extend(found.iter().map(|e| format!("{entity_is}: {e}")));
             scene.entities.push(entity);
         }
+        for (index, entity) in scene.entities.iter().enumerate() {
+            let found = scene.check_on(entity);
+            let entity_is = entity.describe(index);
+            errors.extend(found.iter().map(|e| format!("{entity_is}: {e}")));
+        }
         if errors.is_empty() {
             Ok(scene)
         } else {
             Err(errors)
         }
+    }
+
+    /// The place in `entities` of the one that is called `name`.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        let mut entities = self.entities.iter();
+        entities.position(|entity| entity.name.as_deref() == Some(name))
+    }
+
+    /// What is wrong with `on` of `entity`: entities that are not there, or do not have the components.
+    fn check_on(&self, entity: &Entity) -> Vec<String> {
+        let mut errors = Vec::new();
+        for When { signal, actions } in &entity.on {
+            if !signal.is_in(entity) {
+                let component = signal.component_path();
+                errors.push(format!("`on.{signal}`: it has no `{component}`"));
+            }
+            for Action { to, action } in actions {
+                let (target, target_is) = match to {
+                    None => (entity, "it".to_owned()),
+                    Some(name) => match self.find(name) {
+                        Some(index) => {
+                            let target = &self.entities[index];
+                            (target, target.describe(index))
+                        }
+                        None => {
+                            errors.push(format!(
+                                "`on.{signal}`: no entity in this scene is called {name:?}"
+                            ));
+                            continue;
+                        }
+                    },
+                };
+                if !action.is_in(target) {
+                    let component = action.component_path();
+                    errors.push(format!("`on.{signal}`: {target_is} has no `{component}`"));
+                }
+            }
+        }
+        errors
     }
 }
 
@@ -94,7 +205,7 @@ impl Entity {
                     Value::String(scene) => entity.scene = Some(scene),
                     _ => errors.push("`scene` must be a string, the name of a scene".to_owned()),
                 },
-                "mods" => {
+                MODS => {
                     let Some(mods) = into_table(value) else {
                         errors.push("`mods` must be a table".to_owned());
                         continue;
@@ -104,6 +215,7 @@ impl Entity {
                         entity.mods.insert(alias, components(&path, value, errors));
                     }
                 }
+                "on" => read_on(value, &mut entity.on, errors),
                 _ if is_valid_runtime_name(&key) => {
                     let components = components(&key, value, errors);
                     entity.runtimes.insert(key, components);
@@ -149,6 +261,87 @@ fn components(
     components
 }
 
+/// Adds what `value`, the `on` of an entity, says to `on`.
+fn read_on(value: Value, on: &mut Vec<When>, errors: &mut Vec<String>) {
+    let mut table = |path: &str, value| {
+        into_table(value).unwrap_or_else(|| {
+            errors.push(format!("`{path}` must be a table"));
+            Map::new()
+        })
+    };
+    let mut lists = Vec::new();
+    let mut unknown = Vec::new();
+    for (key, value) in table("on", value) {
+        if key != MODS {
+            unknown.push(key);
+            continue;
+        }
+        for (alias, value) in table("on.mods", value) {
+            let path = format!("on.mods.{}", item_key(&alias));
+            for (component, value) in table(&path, value) {
+                let path = format!("{path}.{}", item_key(&component));
+                for (name, value) in table(&path, value) {
+                    let (alias, component) = (alias.clone(), component.clone());
+                    lists.push((
+                        PartOfMod {
+                            alias,
+                            component,
+                            name,
+                        },
+                        value,
+                    ));
+                }
+            }
+        }
+    }
+    for key in unknown {
+        errors.push(format!(
+            "there is no `on.{}`, only `on.mods`",
+            item_key(&key)
+        ));
+    }
+    for (signal, value) in lists {
+        let Value::Array(list) = value else {
+            errors.push(format!(
+                "`on.{signal}` must be a list, such as `[{{ to = \"<name>\", do = \"mods.<mod>.<component>.<action>\" }}]`"
+            ));
+            continue;
+        };
+        let actions = list.into_iter().filter_map(|value| {
+            let action = read_action(value);
+            action
+                .map_err(|e| errors.push(format!("`on.{signal}`: {e}")))
+                .ok()
+        });
+        let actions = actions.collect();
+        on.push(When { signal, actions });
+    }
+}
+
+fn read_action(value: Value) -> Result<Action, String> {
+    let fields = into_table(value).ok_or("each action must be a table")?;
+    let (mut to, mut action) = (None, None);
+    for (key, value) in fields {
+        match (key.as_str(), value) {
+            ("to", Value::String(name)) => to = Some(name),
+            ("to", _) => return Err("`to` must be a string, the name of an entity".to_owned()),
+            ("do", value) => {
+                let path = value.as_str().and_then(PartOfMod::parse);
+                action =
+                    Some(path.ok_or("`do` must be written as `mods.<mod>.<component>.<action>`")?);
+            }
+            _ => {
+                return Err(format!(
+                    "there is no `{}`, only `to` and `do`",
+                    item_key(&key)
+                ));
+            }
+        }
+    }
+    let action = action.ok_or("`do` is missing")?;
+    Ok(Action { to, action })
+}
+
 fn into_table(value: Value) -> Option<Map<String, Value>> {
     match value {
         Value::Object(table) => Some(table),
@@ -189,6 +382,31 @@ mod tests {
     }
 
     #[test]
+    fn signals_lead_to_actions() {
+        let scene = Scene::parse(
+            "[[entity]]\nmods.ui.button = {}\non.mods.ui.button.pressed = [\n\
+             { to = 'gate', do = 'mods.castle.door.open' }, { do = 'mods.ui.button.hide' }]\n\
+             [[entity]]\nname = 'gate'\nmods.castle.door = {}\n",
+        )
+        .unwrap();
+        let [When { signal, actions }] = scene.entities[0].on.as_slice() else {
+            panic!("{scene:?}");
+        };
+        assert_eq!(signal.to_string(), "mods.ui.button.pressed");
+        let actions: Vec<_> = actions
+            .iter()
+            .map(|action| (action.to.as_deref(), action.action.to_string()))
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                (Some("gate"), "mods.castle.door.open".to_owned()),
+                (None, "mods.ui.button.hide".to_owned())
+            ]
+        );
+    }
+
+    #[test]
     fn all_that_is_wrong_is_said() {
         for (toml, expected) in [
             ("a = ", &["TOML"][..]),
@@ -215,6 +433,38 @@ mod tests {
                 &["entity 2 (\"a\"): there is another"],
             ),
             ("[[entity]]\nengine.a.b = nan", &["no such number"]),
+            ("[[entity]]\non = 1", &["`on` must"]),
+            (
+                "[[entity]]\non.engine.a.b = []\non.mods.a = 1\non.mods.b.c = 1\non.mods.b.d.e = 1",
+                &[
+                    "no `on.engine`",
+                    "`on.mods.a` must",
+                    "`on.mods.b.c` must",
+                    "`on.mods.b.d.e` must",
+                ],
+            ),
+            (
+                "[[entity]]\nmods.a.b = {}\non.mods.a.b.c = [1, {}, { do = 1 }, { do = 'a.b.c' }, \
+                 { to = 1, do = 'mods.a.b.d' }, { do = 'mods.a.b.d', with = {} }]",
+                &[
+                    "`on.mods.a.b.c`: each action must",
+                    "`do` is missing",
+                    "`do` must be",
+                    "`do` must be",
+                    "`to` must",
+                    "no `with`",
+                ],
+            ),
+            (
+                "[[entity]]\non.mods.a.b.c = [{ to = 'x', do = 'mods.a.b.d' }, { do = 'mods.a.b.d' }, \
+                 { to = 'y', do = 'mods.a.b.d' }]\n[[entity]]\nname = 'y'",
+                &[
+                    "entity 1: `on.mods.a.b.c`: it has no `mods.a.b`",
+                    "is called \"x\"",
+                    "`on.mods.a.b.c`: it has no `mods.a.b`",
+                    "entity 2 (\"y\") has no `mods.a.b`",
+                ],
+            ),
         ] {
             let errors = Scene::parse(toml).unwrap_err();
             assert_eq!(errors.len(), expected.len(), "{toml}: {errors:?}");

@@ -29,6 +29,13 @@ impl<D: QueryItem, F: QueryFilter> SystemParam for Query<D, F> {
     }
 }
 
+impl<D: QueryItem, F> Query<D, F> {
+    /// What it gives of `entity`, such as one that an event is about. `None` if that does not fit, or is gone.
+    pub fn get(&self, entity: &Entity) -> Option<D> {
+        Some(D::take(&self.0.get(entity)?, &mut 0))
+    }
+}
+
 impl<D: QueryItem, F> Iterator for Query<D, F> {
     type Item = D;
 

@@ -424,6 +424,60 @@ fn walk(enemies: Query<(Mut<Transform>, Ref<Enemy>)>, time: Res<Time>) {
 - Mods can spawn entities with the component too, also those of other mods. `rune` does not check what they write.
 - Taking a component away, or a value from it, is a breaking change. Name only those that are for others.
 
+### Signals and actions
+
+Projects can [join](placing.md#when-something-happens) what happens to your component to what others can do, without
+your mods knowing each other. Name the signals that it gives, and the actions that it can be told to do:
+
+```toml
+[components.enemy]
+schema = "enemy.schema.json"
+signals.died = { description = "It has no life left" }
+actions.stop = {}
+```
+
+Both are [events](#telling-what-happened) about an entity, under these names, with an empty object as their value:
+
+```rust
+#[derive(Serialize)]
+struct Died {}
+
+impl Event for Died {
+    const NAME: &'static str = "rmod:signal/my_mod/enemy/died";
+}
+
+#[derive(Deserialize)]
+struct Stop {}
+
+impl Event for Stop {
+    const NAME: &'static str = "rmod:action/my_mod/enemy/stop";
+}
+
+fn die(enemies: Query<(Entity, Ref<Life>)>, died: EventWriter<Died>, commands: Commands) {
+    for (enemy, life) in enemies {
+        if life.0 == 0 {
+            died.write_about(&enemy, Died {});
+            commands.entity(&enemy).despawn();
+        }
+    }
+}
+
+fn stop(stop: EventReader<Stop>, enemies: Query<Mut<Enemy>>) {
+    for (entity, Stop {}) in stop.read() {
+        if let Some(mut enemy) = entity.and_then(|entity| enemies.get(&entity)) {
+            enemy.speed = 0.0;
+        }
+    }
+}
+```
+
+- **Write signals with `write_about`.** One that does not say which entity it is about leads to nothing.
+- **`get` of a query** gives what the entity has, or `None` if it does not fit or is gone.
+- **An action comes one frame after the signal**, also if the entity that gave it is gone by then.
+- Taking a signal or an action away is a breaking change, as for a component.
+
+### Schemas of components from your code
+
 To make the schemas of structs, [as for a config](#a-schema-from-your-code), put those in `src/components.rs`, and
 print all in `examples/component_schemas.rs`, by the names of the components. The files that `rmod.toml` names are written in the
 same way:
@@ -479,7 +533,7 @@ fn next_level(levels: Query<Mut<Scene>>) {
   [your config](#taking-a-config) rather than in your code, so that the project can call its scenes as it likes.
 
 [`hello_web`](https://github.com/runeengine/rune/tree/main/examples/projects/hello_web) has a mod
-with a config, an image and a component that the project places.
+with a config, an image and a component that the project places, whose signal and action its scene joins.
 
 ## Configuring the mods you use
 

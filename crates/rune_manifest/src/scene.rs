@@ -1,7 +1,7 @@
 //! What Rune has in the scenes of a project: components of its own, and what the runtime gets of a scene.
 
 use crate::RUNTIME_NAME;
-use rpak_manifest::Scene;
+use rpak_manifest::{PartOfMod, Scene, When};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -17,6 +17,16 @@ pub fn component_name(name: &str, component: &str) -> String {
     format!("rmod:component/{name}/{component}")
 }
 
+/// The event by which an entity with `component`, of the mod whose own name is `name`, gives `signal`.
+fn signal_name(name: &str, component: &str, signal: &str) -> String {
+    format!("rmod:signal/{name}/{component}/{signal}")
+}
+
+/// The event by which an entity with `component`, of the mod whose own name is `name`, is told to do `action`.
+fn action_name(name: &str, component: &str, action: &str) -> String {
+    format!("rmod:action/{name}/{component}/{action}")
+}
+
 /// What the runtime gets of `scenes`, which are by their names. `mod_name` gives the own name of a mod by the alias
 /// that the project has for it. Nothing else is checked.
 ///
@@ -24,11 +34,17 @@ pub fn component_name(name: &str, component: &str) -> String {
 /// {
 ///   "main": [
 ///     { "name": "boss", "rune": { "camera": {} }, "components": { "rmod:component/a/b": {} } },
+///     {
+///       "components": { "rmod:component/c/d": {} },
+///       "on": { "rmod:signal/c/d/pressed": [{ "to": 0, "do": "rmod:action/a/b/open" }] }
+///     },
 ///     { "scene": "camp" }
 ///   ],
 ///   "camp": []
 /// }
 /// ```
+///
+/// `to` is the place of an entity in its scene, or missing for the entity itself.
 pub fn scenes_to_json<'a>(
     scenes: &BTreeMap<String, Scene>,
     mod_name: impl Fn(&str) -> Option<&'a str>,
@@ -37,15 +53,40 @@ pub fn scenes_to_json<'a>(
     for (scene_name, scene) in scenes {
         let mut entities = Vec::new();
         for (index, entity) in scene.entities.iter().enumerate() {
+            let failed = |e: String| {
+                let entity = entity.describe(index);
+                format!("scene `{scene_name}`: {entity}: {e}")
+            };
+            let mod_name = |alias: &str| {
+                let missing = || failed(format!("there is no mod `{alias}` in [mods]"));
+                mod_name(alias).ok_or_else(missing)
+            };
             let mut components = Map::new();
             for (alias, of_mod) in &entity.mods {
-                let name = mod_name(alias).ok_or_else(|| {
-                    let entity = entity.describe(index);
-                    format!("scene `{scene_name}`: {entity}: there is no mod `{alias}` in [mods]")
-                })?;
+                let name = mod_name(alias)?;
                 for (component, values) in of_mod {
                     components.insert(component_name(name, component), json!(values));
                 }
+            }
+            let event = |part: &PartOfMod, event_name: fn(&str, &str, &str) -> String| {
+                let name = mod_name(&part.alias)?;
+                Ok::<_, String>(event_name(name, &part.component, &part.name))
+            };
+            let mut on = Map::new();
+            for When { signal, actions } in &entity.on {
+                let mut list = Vec::new();
+                for action in actions {
+                    let mut fields = Map::new();
+                    if let Some(to) = &action.to {
+                        let missing = || failed(format!("no entity is called {to:?}"));
+                        let index = scene.find(to).ok_or_else(missing)?;
+                        fields.insert("to".to_owned(), json!(index));
+                    }
+                    let name = event(&action.action, action_name)?;
+                    fields.insert("do".to_owned(), json!(name));
+                    list.push(Value::Object(fields));
+                }
+                on.insert(event(signal, signal_name)?, list.into());
             }
             let mut fields = Map::new();
             if let Some(name) = &entity.name {
@@ -59,6 +100,9 @@ pub fn scenes_to_json<'a>(
             }
             if !components.is_empty() {
                 fields.insert("components".to_owned(), components.into());
+            }
+            if !on.is_empty() {
+                fields.insert("on".to_owned(), on.into());
             }
             entities.push(Value::Object(fields));
         }
@@ -75,7 +119,9 @@ mod tests {
     fn the_runtime_gets_scenes_without_aliases() {
         let scene = Scene::parse(
             "[[entity]]\nname = 'boss'\nmods.foes.enemy = { speed = 5 }\n\
-             rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\nscene = 'camp'\n",
+             rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\nscene = 'camp'\n\
+             [[entity]]\nmods.foes.drum = {}\non.mods.foes.drum.hit = [\n\
+             { to = 'boss', do = 'mods.foes.enemy.wake' }, { do = 'mods.foes.drum.stop' }]\n",
         );
         let scenes = [("main".to_owned(), scene.unwrap())].into();
         let name = |alias: &str| (alias == "foes").then_some("@alice/enemies");
@@ -87,7 +133,14 @@ mod tests {
                     "rune": { "transform": { "position": [1, 2] } },
                     "components": { "rmod:component/@alice/enemies/enemy": { "speed": 5 } }
                 },
-                { "scene": "camp" }
+                { "scene": "camp" },
+                {
+                    "components": { "rmod:component/@alice/enemies/drum": {} },
+                    "on": { "rmod:signal/@alice/enemies/drum/hit": [
+                        { "to": 0, "do": "rmod:action/@alice/enemies/enemy/wake" },
+                        { "do": "rmod:action/@alice/enemies/drum/stop" }
+                    ] }
+                }
             ] })
         );
         let error = scenes_to_json(&scenes, |_| None).unwrap_err();

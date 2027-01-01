@@ -25,6 +25,9 @@ interface types {
 	/// - `rmod:transform`, a component, and `rmod:time`, a resource, are there in every runtime.
 	/// - `rmod:component/<mod>/<name>` is a component that the mod describes in its `rmod.toml`.
 	/// - `rmod:resource/<mod>/<name>` is a resource of the mod, and `rmod:event/<mod>/<name>` an event.
+	/// - `rmod:signal/<mod>/<component>/<name>` is an event about an entity with the component, by which the mod says
+	///   what has happened, and `rmod:action/<mod>/<component>/<name>` one by which it is told what to do. The value of
+	///   both is an object. What a project joins a signal to gets its action in the next frame.
 	/// - `rune:bevy/<type path>` is a type of Bevy, which only Rune has.
 	/// - Any other without `rmod:` or `rune:` before it is one that mods have among themselves.
 	type name = string;
@@ -108,6 +111,8 @@ interface ecs {
 	resource query {
 		/// The next one, or `none` after the last.
 		iter: func() -> option<query-result>;
+		/// What it has of `entity`. `none` if that does not have what was asked for, or is gone.
+		get: func(entity: borrow<entity>) -> option<query-result>;
 	}
 
 	resource query-result {

@@ -31,7 +31,7 @@ mod lock;
 mod scene;
 
 pub use lock::{LockError, LockedMod, Lockfile, Source};
-pub use scene::{Components, Entity, Scene};
+pub use scene::{Action, Components, Entity, PartOfMod, Scene, When};
 
 use rmod::{Compat, NotForRuntime, RuntimeTables, ScopedRequirement};
 use semver::{Version, VersionReq};

@@ -209,6 +209,10 @@ rune.transform = { position = [10, 0] }  # a component that the runtime `rune` h
 
 [[entity]]
 scene = "camp"                           # all that is in scenes/camp.toml
+
+[[entity]]
+mods.ui.button = {}
+on.mods.ui.button.pressed = [{ to = "boss", do = "mods.enemies.enemy.wake" }]
 ```
 
 The top level must have nothing but `[[entity]]`, and an entity nothing but these, all of which are optional:
@@ -219,6 +223,7 @@ The top level must have nothing but `[[entity]]`, and an entity nothing but thes
 | `scene` | The name of another scene, [which is in the entity](#scenes-in-scenes) |
 | `mods.<alias>.<component>` | The values of a [component](rmod.md#componentsname) of a mod, by the alias it has in `[mods]` |
 | `<runtime>.<component>` | The values of a component that a [runtime](rmod.md#runtimes) has |
+| `on.mods.<alias>.<component>.<signal>` | What happens when a component of the entity [gives a signal](#signals-and-actions) |
 
 - The values of a component are a table. Without any, it is there with `{}`: an entity has only the components that
   are written.
@@ -243,6 +248,23 @@ An entity with `scene` has all entities of that scene in it. They are there when
 - There must be such a scene. None may be in itself, through others too, whether `main` has it or not.
 - It may be in any number of entities. Each has entities of its own, so a name can be in the project more than once.
 - How the components of the entity affect what is in it, such as its place, is up to the runtime.
+
+### Signals and actions
+
+`on` joins the [signals](rmod.md#componentsname) of the components of an entity to actions. Each signal has a list of
+tables with nothing but
+
+| Key | | |
+|---|---|---|
+| `do` | Required | The action, as `mods.<alias>.<component>.<action>` |
+| `to` | Optional | The `name` of the entity that is told to do it, in the same scene. Without it, it is the entity itself |
+
+- The entity must have the component of the signal in the scene, and the one of `to` that of the action. Their mods must
+  declare both.
+- When the entity gives the signal, each entity in the list is told once to do its action. In which order is up to the
+  runtime, and how mods give signals and learn of actions.
+- Where a scene is [in several entities](#scenes-in-scenes), `to` is the one that was placed with the entity.
+- An entity that is gone is told nothing.
 
 ## Assets
 

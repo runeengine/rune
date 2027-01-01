@@ -1,12 +1,6 @@
 # Connecting what a project places
 
-Status: draft design. Mods can declare signals and actions, the first of [the steps](#steps). Nothing can join them
-yet, but [a way for them to travel](#what-was-tried) was tried.
-
-It was written when mods had the interface of wasvy, which has no events. They now have
-[one of Rune's own](mod-api.md), with [events](mod-api.md#events), and the names of components of mods start with
-`rmod:component/`. Whether signals and actions should be events, [as was thought there](mod-api.md#connecting), is to be
-decided before the second step. What a project and a mod write does not depend on it.
+Status: built for entities, the first two of [the steps](#steps). Actions of a whole mod, and values, are designed.
 
 "When the button is pressed, open the door", with a button and a door of mods whose authors do not know each other,
 and without code. The project [places](placing.md) both, and says which button opens which door. That is
@@ -17,7 +11,7 @@ and without code. The project [places](placing.md) both, and says which button o
 1. A mod says in `rmod.toml` which **signals** its components give, and which **actions** they take.
 2. A scene joins them: `on` of an entity says what happens when one of its components gives a signal.
 3. `rune` checks that all of these exist before anything runs.
-4. The runtime passes them on, as components. Nothing changes in the interface of mods, nor in wasvy.
+4. The runtime passes them on. To a mod, both are [events](mod-api.md#events) about an entity.
 
 ```toml
 # rmod.toml of @alice/ui
@@ -148,59 +142,45 @@ error: scenes/main.toml: entity 1: `on.mods.ui.button.pressed`: entity 2 ("gate"
 
 ## How they travel
 
-wasvy has no events for mods. What mods do have is components that they can give to entities, look for, and remove.
-That is enough:
+Both are events about an entity, whose names follow from what the mod declares:
 
-1. The mod of the button gives the entity the component `rune:signal/@alice/ui/button/pressed`, with `{}`.
-2. At the start of the next frame, the runtime takes it away, and gives `gate` the component
-   `rune:action/@bob/castle/door/open`.
-3. The mod of the door finds that with a query, opens the door, and removes the component.
+1. The mod of the button writes the event `rmod:signal/@alice/ui/button/pressed` about the entity.
+2. At the start of the next frame, the runtime reads it, and writes `rmod:action/@bob/castle/door/open` about `gate`.
+3. The mod of the door reads that, and looks up the door by a query.
 
 ```rust
 // In the mod of the button, in any system.
-commands.entity(&button.entity()).insert(&[(PRESSED.to_owned(), b"{}".to_vec())]);
+pressed.write_about(&button, Pressed {});
 
-// In the mod of the door, with a query for Ref(DOOR) and Ref(OPEN).
-while let Some(door) = doors.iter() {
-    commands.entity(&door.entity()).remove(&[OPEN.to_owned()]);
-    // Open it.
+// In the mod of the door.
+fn open(open: EventReader<Open>, doors: Query<Mut<Door>>) {
+    for (entity, Open {}) in open.read() {
+        if let Some(mut door) = entity.and_then(|entity| doors.get(&entity)) {
+            door.is_open = true;
+        }
+    }
 }
 ```
 
 - **The names are those of the mods themselves**, as for [components](placing.md#passing-them-to-the-runtime). A mod
   knows neither the aliases of the project nor the other mod.
-- **The value of an action is a list**, with one table for each time: `[{}]`, or `[{ "points": 5 }, { "points": 1 }]`.
-  Two coins that are taken in the same frame are two times. A door can ignore how many there are.
-- **It stays until the mod removes it**, and what comes in the meantime is added to the list. So it does not matter in
-  which schedule a mod looks: in `FixedUpdate`, which runs not at all in some frames and twice in others, it would
-  otherwise miss some. A mod that never removes one that it declares has a list that grows.
-- **A signal is given at most once in a frame** by an entity, as it can have the component only once.
+- **`query.get(entity)`** came to the interface for this: without it, a mod that reads an event about an entity could
+  not read what that has.
+- **The value is an object**, `{}` until there are [values](#values). Two coins that are taken in the same frame are
+  two events.
+- **Nobody has to clean up.** [Events](mod-api.md#events) go by themselves, and a system in `FixedUpdate` still gets
+  each once.
 - **A frame later**, always. Passing them on within the frame would depend on the order in which mods run.
-- **Actions of a whole mod** come on an entity of their own, which the runtime makes, as it does for
-  [configs](mod-config.md#passing-them-to-the-mod).
-- **A signal that the project joins to nothing** stays on the entity, where nobody looks at it. Giving it again
-  changes nothing.
+- **The last signal of an entity counts**, also if it is despawned in the same frame: a coin that is taken is gone by
+  the time that it is passed on. So the runtime keeps what such an entity was joined to until then.
+- **Actions of a whole mod** are events about no entity.
+- **A signal that the project joins to nothing** is an event that nobody reads.
 
 The runtime finds the entity for `to` when it spawns the scene, since only then it knows which of ten gates it is. If
-it is gone by the time of the signal, nothing happens. Only entities with `on` are looked at in each frame.
+it is gone by the time of the signal, nothing happens. Without `on` in any scene, nothing runs for it.
 
 In the JSON of [all scenes](placing.md#passing-them-to-the-runtime), an entity has `on` with the full names and, for
 `to`, the number of the entity in its scene.
-
-## What was tried
-
-With two mods, a button and a door, in the native runtime without a window. The runtime's part was written by hand in
-a program around it:
-
-| | |
-|---|---|
-| A signal leads to actions on another entity and for a whole mod, one frame later | Yes |
-| With a scene that is there twice, each button opens the door of its own | Yes |
-| Two buttons for one door in one frame are two times in its list | Yes |
-| Values arrive, four times `{ "amount": 5 }` from four buttons | Yes |
-| Taking an action in `FixedUpdate` gets each once | Yes |
-
-Not tried: in the browser, and with very many entities.
 
 ## Steps
 
@@ -208,8 +188,8 @@ Each is of use without the next.
 
 1. **In mods** (done): `signals` and `actions` of components in `rmod.toml`, checked by `scribe publish` and the registry,
    and shown on its pages.
-2. **In scenes**: `on` with `do` and `to`, checked by `rune run` and `rune pack`, in the schema for editors, and
-   passed on by the runtime. An example, and the book.
+2. **In scenes** (done): `on` with `do` and `to`, checked by `rune run` and `rune pack`, in the schema for editors, and
+   passed on by the runtime. `hello_web` has an example, and the book a part on it.
 3. **Actions of a whole mod**.
 4. **Values**: `schema` of an action, and `with`.
 
@@ -224,9 +204,10 @@ Each is of use without the next.
   placed, and mods can show any scene anywhere, so `rune` could not check it.
 - **Signals that all mods hear, by a name that the project makes up**: nothing would say who gives and who takes them,
   and a mistyped name could not be told from one that is not used yet.
-- **A new interface for mods**, with functions to send and receive. It would be clearer to read, but wasvy's interface
-  is not ours, and [what there is](#how-they-travel) does it.
-- **Removing actions after one frame**, so that mods do not have to. Those who look in `FixedUpdate` would miss some.
+- **Components instead of events**, as it was first designed, when mods had no events: the button gives itself a
+  component for the signal, and the runtime the door one for the action, with a list of all times. It worked when tried,
+  but each mod would have to remove what it has done, and one that forgets has a list that grows.
+- **Functions of their own in the interface**, to send and receive: events do all of it.
 - **Conditions**, such as "only if the key was found". That is programming, and up to a mod: one that takes `try`, and
   gives `opened` or `refused`.
 
@@ -237,5 +218,6 @@ Each is of use without the next.
   which signals and actions it has, as a mod does.
 - **What Rune has to give and take itself**, such as showing another scene, or removing an entity. Each is an action
   that many games need, and a mod could do it too.
-- **Mods that depend on each other** can give actions as well, by their names. Whether that should be part of the
-  contract is not decided: what they write would replace a list that was not taken yet.
+- **Mods that depend on each other** can write actions as well, by their names. Whether that should be part of the
+  contract is not decided.
+- **A mod that gives a signal it does not declare** is not told. Nothing can be joined to it, so nothing happens.

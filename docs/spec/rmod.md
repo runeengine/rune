@@ -104,7 +104,7 @@ entities and is for no one else need not be named.
 
 Each key of `signals` and `actions` must be a [bare name](#names), and there may be at most 64 in each. The value is a
 table, which may have a `description` for people, and nothing else. They are for projects to join: when this button is
-pressed, open that door.
+pressed, open that door. In an rpak, [scenes](rpak.md#signals-and-actions) do so.
 
 A component is known by its name and that of the mod. How a mod finds it on entities, and gives it to them, is up
 to the runtime. So is how it gives a signal, and learns of an action.

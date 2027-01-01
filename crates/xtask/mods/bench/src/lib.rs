@@ -204,10 +204,18 @@ fn check(
 }
 
 /// Runs in each frame, and would say more if it got an event twice.
-fn hear(hits: EventReader<Hit>, over: EventReader<Over>, commands: Commands) {
+fn hear(
+    hits: EventReader<Hit>,
+    over: EventReader<Over>,
+    all: Query<Entity>,
+    states: Query<Ref<State>>,
+    commands: Commands,
+) {
     for (entity, hit) in hits.read() {
         println!("interface: hit {}", hit.0);
         if let Some(entity) = entity {
+            assert!(all.get(&entity).is_some());
+            assert!(states.get(&entity).is_none());
             commands.entity(&entity).insert(Hurt(hit.0));
         }
     }

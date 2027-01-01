@@ -24,14 +24,16 @@ pub struct Event {
 }
 
 /// How far a system has read.
-pub type Cursor = MessageCursor<Event>;
+pub(crate) type Cursor = MessageCursor<Event>;
+
+const THERE: &str = "nobody removes it";
 
 /// The events, by name. Each has a component whose value is [`Messages`] of [`Event`].
 #[derive(Resource, Default)]
 struct Events(HashMap<String, ComponentId>);
 
 /// Drops events that were there for two updates, when Bevy drops its own.
-pub fn plugin(app: &mut App) {
+pub(crate) fn plugin(app: &mut App) {
     let system = update
         .run_if(message_update_condition)
         // That is what makes the condition false again.
@@ -61,18 +63,53 @@ fn component(world: &mut World, name: &str) -> ComponentId {
     id
 }
 
+/// Reads the events of one name, for the runtime itself. What was before it is made is not among them.
+pub struct Reader {
+    id: ComponentId,
+    cursor: Cursor,
+}
+
+impl Reader {
+    pub fn new(world: &mut World, name: &str) -> Self {
+        let id = component(world, name);
+        let cursor = messages(world, id).get_cursor_current();
+        Self { id, cursor }
+    }
+
+    /// Those since the last time, oldest first.
+    pub fn read(&mut self, world: &World) -> Vec<Event> {
+        self.cursor
+            .read(messages(world, self.id))
+            .cloned()
+            .collect()
+    }
+}
+
+/// Writes an event called `name`, for the runtime itself.
+pub fn write(world: &mut World, name: &str, event: Event) {
+    let id = component(world, name);
+    let messages = world.get_resource_mut_by_id(id).expect(THERE);
+    // SAFETY: the values of this component are `Messages<Event>`.
+    unsafe { messages.with_type::<Messages<Event>>() }.write(event);
+}
+
+/// The events of `id`, which [`component`] gave.
+fn messages(world: &World, id: ComponentId) -> &Messages<Event> {
+    let messages = world.get_resource_by_id(id).expect(THERE);
+    // SAFETY: the values of this component are `Messages<Event>`.
+    unsafe { messages.deref::<Messages<Event>>() }
+}
+
 /// What a param for the event `name` gives, the query for it, and where to start reading: a mod that
 /// is loaded later misses what was before.
-pub fn resolve(
+pub(crate) fn resolve(
     name: &str,
     writes: bool,
     world: &mut World,
 ) -> Result<(Fetched, BoxedBuilder, Cursor)> {
     let types = world.resource::<AppTypeRegistry>().clone();
     let id = component(world, event_name(name, &types)?);
-    let messages = world.get_resource_by_id(id).expect("nobody removes it");
-    // SAFETY: the values of this component are `Messages<Event>`.
-    let cursor = unsafe { messages.deref::<Messages<Event>>() }.get_cursor_current();
+    let cursor = messages(world, id).get_cursor_current();
     let fetched = Fetched {
         component: Component::Events(id),
         mutable: writes,
@@ -85,27 +122,15 @@ mod tests {
     use super::*;
 
     fn write(world: &mut World, name: &str, value: &str) {
-        let id = component(world, name);
-        let messages = world.get_resource_mut_by_id(id).unwrap();
-        // SAFETY: the values of this component are `Messages<Event>`.
-        unsafe { messages.with_type::<Messages<Event>>() }.write(Event {
-            entity: None,
-            value: value.into(),
-        });
+        let (entity, value) = (None, value.into());
+        super::write(world, name, Event { entity, value });
     }
 
-    fn read(world: &mut World, name: &str, cursor: &mut Cursor) -> Vec<String> {
-        let id = component(world, name);
-        let messages = world.get_resource_by_id(id).unwrap();
-        // SAFETY: the values of this component are `Messages<Event>`.
-        let events = cursor.read(unsafe { messages.deref::<Messages<Event>>() });
+    fn read(world: &mut World, reader: &mut Reader) -> Vec<String> {
+        let events = reader.read(world).into_iter();
         events
-            .map(|event| String::from_utf8(event.value.clone()).unwrap())
+            .map(|event| String::from_utf8(event.value).unwrap())
             .collect()
-    }
-
-    fn starts(world: &mut World, name: &str) -> Cursor {
-        resolve(name, false, world).unwrap().2
     }
 
     #[test]
@@ -114,26 +139,26 @@ mod tests {
         app.init_resource::<AppTypeRegistry>().add_plugins(plugin);
         let world = app.world_mut();
         write(world, "hit", "0");
-        let mut first = starts(world, "hit");
-        let mut second = starts(world, "hit");
-        let mut other = starts(world, "over");
+        let mut first = Reader::new(world, "hit");
+        let mut second = Reader::new(world, "hit");
+        let mut other = Reader::new(world, "over");
         write(world, "hit", "1");
         write(world, "hit", "2");
-        assert_eq!(read(world, "hit", &mut first), ["1", "2"]);
-        assert!(read(world, "hit", &mut first).is_empty());
-        assert!(read(world, "over", &mut other).is_empty());
+        assert_eq!(read(world, &mut first), ["1", "2"]);
+        assert!(read(world, &mut first).is_empty());
+        assert!(read(world, &mut other).is_empty());
 
         app.update();
         write(app.world_mut(), "hit", "3");
-        assert_eq!(read(app.world_mut(), "hit", &mut first), ["3"]);
-        assert_eq!(read(app.world_mut(), "hit", &mut second), ["1", "2", "3"]);
+        assert_eq!(read(app.world_mut(), &mut first), ["3"]);
+        assert_eq!(read(app.world_mut(), &mut second), ["1", "2", "3"]);
 
         // It is not asked for two updates.
         write(app.world_mut(), "hit", "4");
         app.update();
         app.update();
         write(app.world_mut(), "hit", "5");
-        assert_eq!(read(app.world_mut(), "hit", &mut second), ["5"]);
+        assert_eq!(read(app.world_mut(), &mut second), ["5"]);
     }
 
     /// As with Bevy's own, or systems in `FixedUpdate` would miss some.
@@ -146,11 +171,11 @@ mod tests {
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                 std::time::Duration::ZERO,
             ));
-        let mut cursor = starts(app.world_mut(), "hit");
+        let mut cursor = Reader::new(app.world_mut(), "hit");
         write(app.world_mut(), "hit", "1");
         for _ in 0..5 {
             app.update();
         }
-        assert_eq!(read(app.world_mut(), "hit", &mut cursor), ["1"]);
+        assert_eq!(read(app.world_mut(), &mut cursor), ["1"]);
     }
 }

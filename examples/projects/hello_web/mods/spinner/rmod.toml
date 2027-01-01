@@ -11,6 +11,8 @@ schema = "config.schema.json"
 
 [components.text]
 schema = "text.schema.json"
+signals.turned = { description = "It has turned once around" }
+actions.reverse = { description = "Turns it the other way from now on" }
 
 [runtime.rune]
 # It shows text and an image.

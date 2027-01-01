@@ -488,6 +488,19 @@ impl ecs::HostQuery for Host {
         Ok(Some(self.table.push(QueryResult { query, entity })?))
     }
 
+    fn get(
+        &mut self,
+        query: Resource<Query>,
+        entity: Resource<EntityId>,
+    ) -> wasmtime::Result<Option<Resource<QueryResult>>> {
+        let Query { index: query, .. } = *self.table.get(&query)?;
+        let EntityId(entity) = *self.table.get(&entity)?;
+        if !trap(world::matches(query, entity))? {
+            return Ok(None);
+        }
+        Ok(Some(self.table.push(QueryResult { query, entity })?))
+    }
+
     fn drop(&mut self, query: Resource<Query>) -> wasmtime::Result<()> {
         self.table.delete(query)?;
         Ok(())

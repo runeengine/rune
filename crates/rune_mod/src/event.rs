@@ -14,6 +14,9 @@ pub trait Event: 'static {
     /// What all mods call it:
     ///
     /// - `rmod:event/<mod>/<name>` is an event of a mod.
+    /// - `rmod:signal/<mod>/<component>/<name>` says what has happened to an entity with a component of the mod, and
+    ///   `rmod:action/<mod>/<component>/<name>` tells one what to do. A project joins them. Write signals with
+    ///   [`EventWriter::write_about`]. The value is an object, such as a struct with braces: `struct Open {}`.
     /// - Any other, without `rmod:` or `rune:` before it, is one that mods have among themselves.
     const NAME: &'static str;
 }

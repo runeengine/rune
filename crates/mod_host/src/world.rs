@@ -186,6 +186,11 @@ pub fn entities(query: usize) -> Result<Vec<Entity>> {
     })
 }
 
+/// Whether `entity` is among those that `query` matches.
+pub fn matches(query: usize, entity: Entity) -> Result<bool> {
+    access(|r| Ok(r.params.queries.get_mut(query).contains(entity)))
+}
+
 pub fn get(query: usize, entity: Entity, index: usize) -> Result<Vec<u8>> {
     access(|r| {
         let component = r.fetched(query, index)?.component.clone();

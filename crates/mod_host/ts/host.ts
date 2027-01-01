@@ -274,6 +274,9 @@ class Query {
     if (this.next >= this.entities.length) return undefined;
     return new QueryResult(this.id, this.entities[this.next++]);
   }
+  get({ entity }: Entity): QueryResult | undefined {
+    return host.matches(this.id, entity) ? new QueryResult(this.id, entity) : undefined;
+  }
 }
 
 class Res {

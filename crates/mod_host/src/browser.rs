@@ -130,6 +130,10 @@ impl Host {
         Ok(entities.into_iter().map(Entity::to_bits).collect())
     }
 
+    pub fn matches(&self, query: usize, entity: u64) -> Result<bool, JsError> {
+        js(world::matches(query, Entity::from_bits(entity)))
+    }
+
     pub fn get(&self, query: usize, entity: u64, index: usize) -> Result<Vec<u8>, JsError> {
         js(world::get(query, Entity::from_bits(entity), index))
     }

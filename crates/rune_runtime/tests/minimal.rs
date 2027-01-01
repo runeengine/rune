@@ -68,6 +68,25 @@ fn mods_find_what_a_scene_places() {
 }
 
 #[test]
+fn a_signal_reaches_what_the_scene_joins_it_to() {
+    let temp = tempfile::tempdir().unwrap();
+    let scenes = temp.path().join("scenes.json");
+    let json = r#"{ "main": [
+        {
+            "components": { "rmod:component/spinner/text": { "speed": 20 } },
+            "on": { "rmod:signal/spinner/text/turned": [
+                { "to": 1, "do": "rmod:action/spinner/text/reverse" }
+            ] }
+        },
+        { "components": { "rmod:component/spinner/text": { "speed": 0 } } }
+    ] }"#;
+    std::fs::write(&scenes, json).unwrap();
+    let project_dir = example("projects/hello_web");
+    let reversed = "A text turns the other way";
+    runs(project_dir, vec![spinner()], Some(scenes), reversed);
+}
+
+#[test]
 fn mods_go_from_one_scene_to_the_next() {
     let temp = tempfile::tempdir().unwrap();
     let scenes = temp.path().join("scenes.json");

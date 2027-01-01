@@ -10,9 +10,11 @@ name = "greeting"
 rune.transform = { scale = 2 }
 mods.spinner.text = { text = "Hello from a scene" }
 
+# Each time it has turned once around, the other text changes its direction.
 [[entity]]
 rune.transform = { position = [0, -100] }
-mods.spinner.text = { text = "The other way", speed = -0.5 }
+mods.spinner.text = { text = "The other way", speed = -2 }
+on.mods.spinner.text.turned = [{ to = "greeting", do = "mods.spinner.text.reverse" }]
 
 [[entity]]
 scene = "corner" # scenes/corner.toml

@@ -1,5 +1,6 @@
 mod builder;
 mod codec;
+mod connect;
 mod mods;
 mod reader;
 mod scene;

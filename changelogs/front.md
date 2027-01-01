@@ -75,11 +75,13 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   check that. Earlier versions of `rune` ignore it.
 - `rmod.toml` can name components that others can give entities, with `[components.<name>]` and a JSON Schema of their
   values. `rune scribe publish` checks them. Earlier versions of `rune` cannot read such mods.
-- Components in `rmod.toml` can have `signals`, which they give, and `actions`, which they take. Nothing joins them
-  yet. Earlier versions of `rune` cannot read such mods.
+- Components in `rmod.toml` can have `signals`, which they give, and `actions`, which they take. Earlier versions
+  of `rune` cannot read such mods.
 - A project can place entities in `scenes/main.toml`, with components of its mods and Rune's own `rune.transform`,
   `rune.sprite` and `rune.camera`. `rune run` and `rune pack` check them by their schemas, and rpaks hold them.
   Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
+- A scene can join a signal to actions of entities, without code: with `on.mods.ui.button.pressed = [{ to = "gate",
+  do = "mods.castle.door.open" }]`, a button of one mod opens a door of another.
 - A scene can have others in it, with `scene = "camp"`. `rune run` and `rune pack` refuse one that is in
   itself or not there.
 - A mod can say what it requires of the runtime, with `requires = ["render2d"]` in `[runtime.rune]` of `rmod.toml`.

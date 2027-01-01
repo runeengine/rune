@@ -104,6 +104,8 @@ async fn demo_works(browser: &Browser, site: &Site, screenshot: Option<&Path>) -
     let url = format!("{}?rpak=hello_web.rpak", site.url);
     let cached = |files, mods| Cached { files, mods };
     let (page, first) = runs(browser, &url).await?;
+    // What the scene joins.
+    page.wait_for_log("A text turns the other way").await?;
     same(
         "kept before the first run",
         &first.cached,

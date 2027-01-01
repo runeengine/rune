@@ -5,7 +5,7 @@ pub mod component;
 #[cfg_attr(target_family = "wasm", path = "browser.rs")]
 #[cfg_attr(not(target_family = "wasm"), path = "native.rs")]
 mod engine;
-mod event;
+pub mod event;
 mod mods;
 mod names;
 mod query;

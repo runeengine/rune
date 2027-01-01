@@ -13,6 +13,10 @@ const COMPONENT: &str = "rmod:component/";
 const RESOURCE: &str = "rmod:resource/";
 /// Before the name of a mod and its event.
 const EVENT: &str = "rmod:event/";
+/// Before the name of a mod, its component and a signal of that. An event about the entity that gives it.
+const SIGNAL: &str = "rmod:signal/";
+/// Before the name of a mod, its component and an action of that. An event about the entity that is to do it.
+const ACTION: &str = "rmod:action/";
 /// Before what only Rune has.
 const OF_RUNE: &str = "rune:";
 /// Before the path of a type.
@@ -73,7 +77,8 @@ pub fn event_name<'a>(name: &'a str, types: &AppTypeRegistry) -> Result<&'a str>
     if of_bevy(name, types)?.is_some() {
         bail!("mods cannot use events of Bevy, such as `{name}`");
     }
-    if !name.starts_with(EVENT) && is_kept_free(name) {
+    let of_mods = [EVENT, SIGNAL, ACTION];
+    if !of_mods.iter().any(|kind| name.starts_with(kind)) && is_kept_free(name) {
         bail!("this runtime has no event `{name}`");
     }
     Ok(name)
@@ -215,7 +220,12 @@ mod tests {
     fn events_have_names_of_their_own() {
         let types = AppTypeRegistry::default();
         types.write().register::<Transform>();
-        for name in ["rmod:event/@alice/a/hit", "hit"] {
+        for name in [
+            "rmod:event/@alice/a/hit",
+            "rmod:signal/@alice/a/button/pressed",
+            "rmod:action/@alice/a/door/open",
+            "hit",
+        ] {
             assert_eq!(event_name(name, &types).unwrap(), name);
         }
         let of_bevy = "rune:bevy/bevy_transform::components::transform::Transform";
