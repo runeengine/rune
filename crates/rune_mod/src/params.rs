@@ -1,4 +1,4 @@
-//! What systems can take, but for queries and resources.
+//! What systems can take, but for queries, resources and events.
 
 use crate::api::rmod::api::app::{self, Param};
 use crate::api::rmod::api::{config as api_config, ecs};

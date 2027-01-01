@@ -1,6 +1,7 @@
 //! Finds the systems a mod declares, and builds them for a world.
 
 use crate::engine::Module;
+use crate::event::{self, Cursor};
 use crate::query::{self, Fetched, QueryFor};
 use crate::resource::{self, ResourceFor};
 use crate::world::{self, Params, running};
@@ -9,6 +10,7 @@ use bevy::ecs::system::{BoxedSystem, LocalBuilder, SystemParamBuilder};
 use bevy::log::trace;
 use bevy::prelude::*;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 use wasvy_runtime::asset::ModDiscovery;
 use wasvy_runtime::schedule::ModScheduleName;
@@ -35,14 +37,18 @@ pub enum ParamFor {
     Commands,
     Query(Vec<QueryFor>),
     Resource(ResourceFor),
+    EventReader(String),
+    EventWriter(String),
 }
 
-/// What a system is called with. Queries and resources are by their index among the queries of the system.
+/// What a system is called with. All but commands are by their index among the queries of the system.
 #[derive(Clone, Copy)]
 pub enum Param {
     Commands,
     Query(usize),
     Resource(usize),
+    EventReader(usize),
+    EventWriter(usize),
 }
 
 /// The `schedule` of the interface.
@@ -127,6 +133,8 @@ struct Input {
     name: String,
     params: Vec<Param>,
     queries: Vec<Vec<Fetched>>,
+    /// How far it has read the events it asks for, by the index of their queries.
+    cursors: HashMap<usize, Cursor>,
 }
 
 impl FromWorld for Input {
@@ -145,6 +153,7 @@ impl ModSystemBuild for Factory {
         let mut params = Vec::new();
         let mut queries = Vec::new();
         let mut builders = Vec::new();
+        let mut cursors = HashMap::new();
         for param in &self.params {
             let index = queries.len();
             let access = access.clone();
@@ -162,6 +171,17 @@ impl ModSystemBuild for Factory {
                     let (fetched, builder) = resource::resolve(resource, world, access)?;
                     (vec![fetched], builder)
                 }
+                ParamFor::EventReader(name) => {
+                    params.push(Param::EventReader(index));
+                    let (fetched, builder, cursor) = event::resolve(name, false, world, access)?;
+                    cursors.insert(index, cursor);
+                    (vec![fetched], builder)
+                }
+                ParamFor::EventWriter(name) => {
+                    params.push(Param::EventWriter(index));
+                    let (fetched, builder, _) = event::resolve(name, true, world, access)?;
+                    (vec![fetched], builder)
+                }
             };
             queries.push(fetched);
             builders.push(builder);
@@ -172,6 +192,7 @@ impl ModSystemBuild for Factory {
             name: self.name.clone(),
             params,
             queries,
+            cursors,
         };
         let system = (LocalBuilder(input), world::params(builders))
             .build_state(world)
@@ -181,9 +202,10 @@ impl ModSystemBuild for Factory {
     }
 }
 
-fn run(input: Local<Input>, mut params: Params) -> bevy::ecs::error::Result {
+fn run(mut input: Local<Input>, mut params: Params) -> bevy::ecs::error::Result {
+    let input = &mut *input;
     trace!("Running system \"{}\"", input.name);
-    let result = running(&mut params, &input.queries, || {
+    let result = running(&mut params, &input.queries, &mut input.cursors, || {
         input.module.run(input.id, &input.params)
     });
     result.map_err(|e| e.context(format!("mod system `{}` failed", input.name)))?;

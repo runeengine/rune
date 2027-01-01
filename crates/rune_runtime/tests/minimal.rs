@@ -79,6 +79,9 @@ fn mods_use_the_interface() {
     let expected = [
         "interface: changed",
         "interface: found 2",
+        "interface: hit 1",
+        "interface: hit 2",
+        "interface: hurt 2",
         "interface: counted 3",
     ];
     assert_eq!(said, expected);

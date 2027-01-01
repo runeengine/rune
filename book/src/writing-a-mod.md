@@ -144,6 +144,39 @@ fn count(mut score: ResMut<Score>) {
   is not there.
 - **Other mods can use it** too, by its name.
 
+### Telling what happened
+
+Systems tell each other what happened by events, also those of other mods, which need not know who listens:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Hit {
+    points: u32,
+}
+
+impl Event for Hit {
+    const NAME: &'static str = "rmod:event/my_mod/hit";
+}
+
+fn attack(enemies: Query<Entity, With<Enemy>>, hits: EventWriter<Hit>) {
+    for enemy in enemies {
+        hits.write_about(&enemy, Hit { points: 1 });
+    }
+}
+
+fn count_hits(hits: EventReader<Hit>, mut score: ResMut<Score>) {
+    for (_enemy, hit) in hits.read() {
+        score.0 += hit.points;
+    }
+}
+```
+
+- **Each system that reads** gets each event once, in the same frame if it runs later, and else in the next.
+- **Read them in every run.** Those that a system does not read are gone after about two frames. A system that is not
+  run, since a resource is not there, reads none.
+- **What is still true later**, such as that a door is open, belongs in a component or a resource: a mod that is loaded
+  later does not get the events from before.
+
 ## Using other mods
 
 A mod that needs others names them in `rmod.toml`, with the versions that will do:

@@ -19,11 +19,11 @@ interface types {
 	/// A value as JSON, in UTF-8.
 	type json = list<u8>;
 
-	/// What a component or a resource is called:
+	/// What a component, a resource or an event is called:
 	///
 	/// - `rmod:transform`, a component, and `rmod:time`, a resource, are there in every runtime.
 	/// - `rmod:component/<mod>/<name>` is a component that the mod describes in its `rmod.toml`.
-	/// - `rmod:resource/<mod>/<name>` is a resource of the mod.
+	/// - `rmod:resource/<mod>/<name>` is a resource of the mod, and `rmod:event/<mod>/<name>` an event.
 	/// - `rune:bevy/<type path>` is a type of Bevy, which only Rune has.
 	/// - Any other without `rmod:` or `rune:` before it is one that mods have among themselves.
 	type name = string;
@@ -31,6 +31,8 @@ interface types {
 
 interface app {
 	use ecs.{commands, query, query-for, res, resource-for};
+	use events.{event-reader, event-writer};
+	use types.{name};
 
 	/// Takes the systems of the mod. Only there during `setup`.
 	resource app {
@@ -50,12 +52,16 @@ interface app {
 		add-commands: func();
 		add-query: func(query: list<query-for>);
 		add-resource: func(access: resource-for);
+		add-event-reader: func(event: name);
+		add-event-writer: func(event: name);
 	}
 
 	variant param {
 		commands(commands),
 		query(query),
 		%resource(res),
+		event-reader(event-reader),
+		event-writer(event-writer),
 	}
 
 	enum schedule {
@@ -135,6 +141,29 @@ interface ecs {
 		mut(name),
 		%with(name),
 		without(name),
+	}
+}
+
+/// What happened, for systems of any mod that want to know.
+interface events {
+	use ecs.{entity};
+	use types.{json};
+
+	record event {
+		/// What it is about, such as the button that was pressed. It may be gone by now.
+		entity: option<entity>,
+		value: json,
+	}
+
+	resource event-reader {
+		/// The events since this system last read them, oldest first. Those that it does not read are dropped after
+		/// two frames, or two fixed steps if those are further apart.
+		read: func() -> list<event>;
+	}
+
+	resource event-writer {
+		/// At once, for systems that run later in this frame. Others get it in the next one.
+		write: func(entity: option<borrow<entity>>, value: json);
 	}
 }
 

@@ -44,6 +44,8 @@ how to go on.
   components, or in a `Resource`, which there is one of.
 - **A system that takes a `Res` or `ResMut` is not run** while there is no such resource. With `Option` around it, it
   is.
+- **`EventWriter` and `EventReader`** tell other systems what happened, also those of other mods. Each that reads gets
+  each event once.
 - **Systems cannot capture anything.** The compiler refuses closures that do.
 
 It is made for the interface `rmod:api`, in `wit`, which `rune_mod::api` has as it is. A new version of that is a

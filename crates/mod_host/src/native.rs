@@ -6,7 +6,7 @@ use crate::system::{Declaration, Param, ParamFor, Schedule};
 use crate::world;
 use anyhow::{Result, anyhow, bail};
 use bevy::ecs::entity::Entity;
-use bindings::rmod::api::{app, config, ecs, types};
+use bindings::rmod::api::{app, config, ecs, events, types};
 use bindings::{Guest, GuestPre};
 use std::sync::Arc;
 use wasmtime::Store;
@@ -28,6 +28,8 @@ mod bindings {
             "rmod:api/ecs.query": super::Query,
             "rmod:api/ecs.query-result": super::QueryResult,
             "rmod:api/ecs.res": super::Res,
+            "rmod:api/events.event-reader": super::EventReader,
+            "rmod:api/events.event-writer": super::EventWriter,
         },
     });
 }
@@ -114,6 +116,12 @@ impl Module {
                     Param::Commands => app::Param::Commands(table.push(Commands)?),
                     Param::Query(index) => app::Param::Query(table.push(Query::new(*index))?),
                     Param::Resource(index) => app::Param::Resource(table.push(Res(*index))?),
+                    Param::EventReader(index) => {
+                        app::Param::EventReader(table.push(EventReader(*index))?)
+                    }
+                    Param::EventWriter(index) => {
+                        app::Param::EventWriter(table.push(EventWriter(*index))?)
+                    }
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -184,6 +192,12 @@ pub struct System(usize);
 /// By its index among the queries.
 pub struct Res(usize);
 
+/// By its index among the queries.
+pub struct EventReader(usize);
+
+/// By its index among the queries.
+pub struct EventWriter(usize);
+
 pub struct Query {
     index: usize,
     /// What is left of the entities it matches, once the mod has asked for the first.
@@ -214,6 +228,7 @@ pub struct ComponentOf {
 impl types::Host for Host {}
 impl app::Host for Host {}
 impl ecs::Host for Host {}
+impl events::Host for Host {}
 
 impl config::Host for Host {
     fn get(&mut self) -> wasmtime::Result<types::Json> {
@@ -281,6 +296,26 @@ impl app::HostSystem for Host {
         };
         let params = &mut self.declaration(&system)?.params;
         params.push(ParamFor::Resource(access));
+        Ok(())
+    }
+
+    fn add_event_reader(
+        &mut self,
+        system: Resource<System>,
+        event: types::Name,
+    ) -> wasmtime::Result<()> {
+        let params = &mut self.declaration(&system)?.params;
+        params.push(ParamFor::EventReader(event));
+        Ok(())
+    }
+
+    fn add_event_writer(
+        &mut self,
+        system: Resource<System>,
+        event: types::Name,
+    ) -> wasmtime::Result<()> {
+        let params = &mut self.declaration(&system)?.params;
+        params.push(ParamFor::EventWriter(event));
         Ok(())
     }
 
@@ -444,6 +479,48 @@ impl ecs::HostRes for Host {
 
     fn drop(&mut self, resource: Resource<Res>) -> wasmtime::Result<()> {
         self.table.delete(resource)?;
+        Ok(())
+    }
+}
+
+impl events::HostEventReader for Host {
+    fn read(&mut self, reader: Resource<EventReader>) -> wasmtime::Result<Vec<events::Event>> {
+        let EventReader(query) = *self.table.get(&reader)?;
+        let mut read = Vec::new();
+        for event in trap(world::read_events(query))? {
+            let entity = event.entity;
+            let entity = entity.map(|entity| self.table.push(EntityId(entity)));
+            read.push(events::Event {
+                entity: entity.transpose()?,
+                value: event.value,
+            });
+        }
+        Ok(read)
+    }
+
+    fn drop(&mut self, reader: Resource<EventReader>) -> wasmtime::Result<()> {
+        self.table.delete(reader)?;
+        Ok(())
+    }
+}
+
+impl events::HostEventWriter for Host {
+    fn write(
+        &mut self,
+        writer: Resource<EventWriter>,
+        entity: Option<Resource<EntityId>>,
+        value: types::Json,
+    ) -> wasmtime::Result<()> {
+        let EventWriter(query) = *self.table.get(&writer)?;
+        let entity = match entity {
+            Some(entity) => Some(self.table.get(&entity)?.0),
+            None => None,
+        };
+        trap(world::write_event(query, entity, value))
+    }
+
+    fn drop(&mut self, writer: Resource<EventWriter>) -> wasmtime::Result<()> {
+        self.table.delete(writer)?;
         Ok(())
     }
 }

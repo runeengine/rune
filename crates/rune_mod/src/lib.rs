@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod event;
 mod params;
 mod query;
 mod resource;
@@ -22,6 +23,7 @@ pub use system::run;
 
 pub use api::rmod::api::app::Schedule;
 pub use api::rmod::api::ecs::Entity;
+pub use event::{Event, EventReader, EventWriter};
 pub use params::{Bundle, Commands, Config, EntityCommands, Params, SystemParam, config};
 pub use query::{Mut, Query, QueryFilter, QueryItem, Ref, With, Without};
 pub use resource::{Res, ResMut, Resource};
@@ -32,8 +34,8 @@ pub use transform::Transform;
 /// What most mods use.
 pub mod prelude {
     pub use crate::{
-        App, Commands, Component, Config, Entity, IntoSystems, Mut, Query, Ref, Res, ResMut,
-        Resource, Schedule, Time, Transform, With, Without, config,
+        App, Commands, Component, Config, Entity, Event, EventReader, EventWriter, IntoSystems,
+        Mut, Query, Ref, Res, ResMut, Resource, Schedule, Time, Transform, With, Without, config,
     };
 }
 

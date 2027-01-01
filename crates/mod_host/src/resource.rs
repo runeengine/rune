@@ -40,34 +40,49 @@ fn of_mods(world: &mut World, name: &str) -> ComponentId {
     if let Some(id) = world.get_resource_or_init::<OfMods>().0.get(name) {
         return *id;
     }
-    // SAFETY: a `Json` can be dropped like this, and sent and shared between threads.
+    let id = register::<Json>(world, name);
+    world.resource_mut::<OfMods>().0.insert(name.to_owned(), id);
+    id
+}
+
+/// Registers a component called `name`, whose values are `T`. Each call makes another one.
+pub fn register<T: Send + Sync + 'static>(world: &mut World, name: &str) -> ComponentId {
+    // SAFETY: a `T` can be dropped like this, and sent and shared between threads.
     let descriptor = unsafe {
         ComponentDescriptor::new_with_layout(
             name.to_owned(),
             StorageType::SparseSet,
-            Layout::new::<Json>(),
-            Some(|value| value.drop_as::<Json>()),
+            Layout::new::<T>(),
+            Some(|value| value.drop_as::<T>()),
             true,
             false,
             ComponentCloneBehavior::Ignore,
             None,
         )
     };
-    let id = world.register_component_with_descriptor(descriptor);
-    world.resource_mut::<OfMods>().0.insert(name.to_owned(), id);
-    id
+    world.register_component_with_descriptor(descriptor)
 }
 
 /// Makes the resource of mods `name`, or replaces its value.
 pub fn insert(world: &mut World, name: &str, value: Vec<u8>) {
     let id = of_mods(world, name);
+    // SAFETY: it was registered for this type.
+    unsafe { insert_by_id(world, id, Json(value)) };
+}
+
+/// Makes the component `id` a resource with this value, or replaces its value.
+///
+/// # Safety
+///
+/// `id` has to be from [`register`] for the same `T`, in this world.
+pub unsafe fn insert_by_id<T: Send + Sync + 'static>(world: &mut World, id: ComponentId, value: T) {
     let known = world.resource_entities().get(id);
-    OwningPtr::make(Json(value), |value| {
+    OwningPtr::make(value, |value| {
         let mut entity = match known {
             Some(entity) => world.entity_mut(entity),
             None => world.spawn_empty(),
         };
-        // SAFETY: the component is of this world, and its values are `Json`.
+        // SAFETY: the caller says that the component is of this world, and has such values.
         unsafe { entity.insert_by_id(id, value) };
         if known.is_none() {
             entity.insert(IsResource::new(id));
@@ -108,7 +123,13 @@ pub fn resolve(
             (component.component_id(), Component::Other(component))
         }
     };
-    let builder: BoxedBuilder = QueryParamBuilder::new_box(move |builder| {
+    let builder = query(id, mutable, access);
+    Ok((Fetched { component, mutable }, builder))
+}
+
+/// The query for the one entity that has the resource `id`, within `access`.
+pub fn query(id: ComponentId, mutable: bool, access: FilteredAccess) -> BoxedBuilder {
+    QueryParamBuilder::new_box(move |builder| {
         builder.extend_access(access);
         if mutable {
             builder.mut_id(id);
@@ -116,8 +137,7 @@ pub fn resolve(
             builder.ref_id(id);
         }
         builder.with_id(IS_RESOURCE);
-    });
-    Ok((Fetched { component, mutable }, builder))
+    })
 }
 
 #[cfg(test)]

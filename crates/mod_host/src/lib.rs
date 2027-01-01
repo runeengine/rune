@@ -3,6 +3,7 @@
 #[cfg_attr(target_family = "wasm", path = "browser.rs")]
 #[cfg_attr(not(target_family = "wasm"), path = "native.rs")]
 mod engine;
+mod event;
 mod names;
 mod query;
 mod resource;
@@ -27,6 +28,7 @@ pub struct ModHostPlugin {
 impl Plugin for ModHostPlugin {
     fn build(&self, app: &mut App) {
         let configs = self.configs.iter();
+        app.add_plugins(event::plugin);
         app.register_asset_loader(ModLoader {
             engine: Engine::new(),
             configs: configs

@@ -41,6 +41,36 @@ impl Resource for Count {
     const NAME: &'static str = "rmod:resource/bench/count";
 }
 
+/// How much was hit, once [`step`] knows it.
+#[derive(Serialize, Deserialize)]
+struct Stepped(u32);
+
+impl Resource for Stepped {
+    const NAME: &'static str = "rmod:resource/bench/stepped";
+}
+
+#[derive(Serialize, Deserialize)]
+struct Hit(u32);
+
+impl Event for Hit {
+    const NAME: &'static str = "rmod:event/bench/hit";
+}
+
+/// Nobody writes it.
+#[derive(Serialize, Deserialize)]
+struct Over;
+
+impl Event for Over {
+    const NAME: &'static str = "rmod:event/bench/over";
+}
+
+#[derive(Serialize, Deserialize)]
+struct Hurt(u32);
+
+impl Component for Hurt {
+    const NAME: &'static str = "rmod:component/bench/hurt";
+}
+
 /// Is only made once [`Count`] is gone.
 #[derive(Serialize, Deserialize)]
 struct Done;
@@ -110,12 +140,17 @@ fn move_all(query: Query<Mut<Transform>, With<Marker>>) {
 fn setup_interface(app: &mut App) {
     // Each finds what the one before it did, so it also says whether they run in order.
     app.add_systems(Schedule::Startup, prepare);
-    app.add_systems(Schedule::Update, (change, check).chain());
+    app.add_systems(Schedule::Update, (change, check, hear, hurt).chain());
+    app.add_systems(Schedule::FixedUpdate, step);
     app.add_systems(Schedule::Update, (count, finish).chain());
     app.add_systems(Schedule::Update, never);
 }
 
-fn prepare(commands: Commands, count: Option<Res<Count>>) {
+fn prepare(commands: Commands, count: Option<Res<Count>>, hits: EventWriter<Hit>) {
+    // All systems of the mod are there already, and get these.
+    hits.write(Hit(1));
+    hits.write_about(&commands.spawn_empty().id(), Hit(2));
+
     assert!(count.is_none());
     commands.insert_resource(Count(10));
     commands.insert_resource(Count(0));
@@ -150,6 +185,32 @@ fn check(
     }
 }
 
+/// Runs in each frame, and would say more if it got an event twice.
+fn hear(hits: EventReader<Hit>, over: EventReader<Over>, commands: Commands) {
+    for (entity, hit) in hits.read() {
+        println!("interface: hit {}", hit.0);
+        if let Some(entity) = entity {
+            commands.entity(&entity).insert(Hurt(hit.0));
+        }
+    }
+    assert_eq!(over.read().count(), 0);
+}
+
+fn hurt(hurt: Query<(Entity, Ref<Hurt>)>, commands: Commands) {
+    for (entity, hurt) in hurt {
+        println!("interface: hurt {}", hurt.0);
+        commands.entity(&entity).despawn();
+    }
+}
+
+/// There may be frames before this runs for the first time, and it still gets all.
+fn step(hits: EventReader<Hit>, commands: Commands) {
+    let sum: u32 = hits.read().map(|(_, hit)| hit.0).sum();
+    if sum > 0 {
+        commands.insert_resource(Stepped(sum));
+    }
+}
+
 fn count(
     mut count: ResMut<Count>,
     mut speed: ResMut<VirtualTime>,
@@ -171,8 +232,14 @@ fn count(
     }
 }
 
-fn finish(count: Option<Res<Count>>, done: Option<Res<Done>>, commands: Commands) {
+fn finish(
+    count: Option<Res<Count>>,
+    done: Option<Res<Done>>,
+    stepped: Res<Stepped>,
+    commands: Commands,
+) {
     if count.is_none() && done.is_none() {
+        assert_eq!(stepped.0, 3);
         println!("interface: removed");
         commands.insert_resource(Done);
     }
