@@ -69,10 +69,10 @@ three ways. It has nothing to do with [how the package was compressed](archive-c
 | **Plain** | Files that do not get smaller, such as PNG. Also sent as they are |
 | **[Difference](#differences)** | Files of older versions. Has to be made whole before it is sent |
 
-1. **When it is published**, a file is compressed with Brotli at a fast level (5), so that publishing does not wait. If that does not save at least
-   1%, it is stored plain, and stays so.
-2. **Later, a job** replaces it with Brotli at a higher level (9), or with a difference. It reads the new object back and
-   checks its hash before the old one goes.
+1. **When it is published**, a file is compressed with Brotli at level 9. If that does not save at least 1%, it is stored plain. Either way it
+   is done: a whole file is not compressed again later.
+2. **Later, a job** makes [differences](#differences), and whole files of them again. It reads the new object back and checks its hash before the
+   old one goes.
 3. **Files that wait for the job are watched.** What is to be done is recorded with the blob, not only in a queue. A job that fails is
    run again, a regular search finds what was forgotten, and somebody is told when files wait for more than two days
    without [a limit](#limits-for-each-account) being the reason.
@@ -98,8 +98,8 @@ How fast the levels are, for esbuild on one core of a cloud machine:
 | Bytes | 4,209,985 | 3,482,718 | 3,162,977 | 3,130,271 | 3,063,452 | 2,778,308 | 2,678,528 |
 | MB of plain contents per second | 194 | 56 | 33 | 25 | 9 | 0.7 | 0.4 |
 
-Level 5 is the last before it gets slow for little gain, and 9 the last before it gets very slow. `workerd`, which Workers run on, took 0.4 seconds for the same file and made
-the same bytes.
+Level 9 is the last before it gets very slow. In `workerd`, which Workers run on, it got through 8 MB a second too, also for a file of 55 MB that was
+compressed while it came in. 1 GiB then takes over two minutes of the five that a Worker can be allowed; the default is 30 seconds.
 
 ### Differences
 
@@ -130,7 +130,7 @@ newest release.
 - another package contains the file too;
 - the file is in the newest version again, as newer ones were yanked or a new one has it once more.
 
-The job does this, first with the fast level. Until then it is still sent, from the difference.
+The job does this, with Brotli at level 9 as when publishing. Until then it is still sent, from the difference.
 
 ### Versions few read
 
@@ -164,12 +164,12 @@ page, scribe ─┬─► files' own domain ──► cache ──► public buc
    bucket. No Worker runs, and what the cache has costs nothing.
 2. **If it is not there** (404), the client asks the registry for it. That has the [cache in front of its
    Worker](https://developers.cloudflare.com/workers/cache/), which so only runs if the cache has nothing. It makes the file whole, compresses it with Brotli at
-   level 5 and sends that.
+   level 5 and sends that: someone is waiting for it, and it is not stored.
 
 - **The registry answers for any published file**, whole ones too, so that it does not matter if one changes its form meanwhile.
 - **A new form is written before the old one is deleted**, for the same reason.
-- **How long it is cached** is in the metadata of each object: a year and `immutable` for those that are done, an hour for those that
-  [wait for the job](#encodings), so that the smaller form takes over soon.
+- **Cached for a year**, with `immutable`, which is in the metadata of each object. Whole files are not replaced by smaller ones later, so none has to
+  be cached for less.
 - **`no-transform`** is there too, so that Cloudflare sends what is stored. Clients have to understand Brotli, as browsers do over HTTPS.
   Our own need it added.
 - **A cache rule** has to make everything on that domain cacheable, as Cloudflare else goes by file extensions, which blobs do not have.
@@ -232,7 +232,7 @@ Pro plans. So the client takes it apart:
 1. It sends the index, which has the size of every file. The registry refuses what goes over [a limit](#limits-for-each-account), else answers
    which blobs are missing. Those it has are needed by this upload, for a day.
 2. It sends each missing blob, large ones in parts.
-3. The blob Worker unpacks and hashes what arrives, as a stream, compresses it with fast Brotli, and stores it in the private bucket, only if the
+3. The blob Worker unpacks and hashes what arrives, as a stream, compresses it with Brotli, and stores it in the private bucket, only if the
    hash and size are right.
 4. The client asks to publish, and says [how archives are to be compressed](archive-compression.md#in-a-registry). The registry reads the
    manifest, lockfile, configs, scenes and schemas, and makes the checks that reading an archive does.
@@ -240,8 +240,8 @@ Pro plans. So the client takes it apart:
    name, version and content hash of the lockfile. Those of any other have to be in the rpak. If the files of one are not
    stored here yet, as it is from a registry that does not share the bucket, they are downloaded and stored.
 6. The blobs are marked as needed by this version, and only then is it recorded.
-7. The files move to the public bucket, and wait for the job. Until they are there, [the registry sends them](#sending-files).
-8. Files that this leaves out of the newest version wait for the job as well, to become [differences](#differences). So do those of this
+7. The files move to the public bucket. Until they are there, [the registry sends them](#sending-files).
+8. Files that this leaves out of the newest version wait for the job, to become [differences](#differences). So do those of this
    version, if it is not the newest itself. Yanking does the same, for the files of the versions it changes the newest to and from.
 
 **A blob counts as there only if something published needs it.** Otherwise one could find out what somebody else is
@@ -294,14 +294,14 @@ An account is one of [those shared by the registries](shared-accounts.md), so th
 - **Stored in all** counts each file that a package of the account contains once, at the size it is stored with now. A file that
   others contain too counts in full for each, so that nobody's use changes with what others do.
 - **Over the first three, publishing is refused**, before anything is uploaded, saying which limit it is and when or how it can go on.
-- **Over the last, files wait** until the next day, and are sent as they are until then. The fast Brotli when publishing does not
+- **Over the last, files wait** until the next day, and are sent as they are until then. Brotli when publishing does not
   count.
 - **More on request**: someone who needs it asks, and the limits of that account are raised.
 - **For all accounts together** there are limits for each day too, as many accounts could be made to get around these. Somebody is told
   before they are reached, and when they are. Publishing is then refused, or the job waits, for everyone without raised limits.
 
-The job gets through about 8 MB a second with Brotli, and 1.5 MB with differences. So 10 minutes are some 5 GB of plain contents with the
-first and 0.9 GB with the second, and 60 minutes some 30 GB and 5 GB. Only who replaces many files every day has to wait.
+The job gets through about 1.5 MB a second. So 10 minutes are some 0.9 GB of plain contents, and 60 minutes some 5 GB. Only who replaces many
+files every day has to wait.
 
 ## What it costs
 
@@ -317,22 +317,20 @@ Storage gets cheaper, and reading dearer where the cache has nothing, as R2 char
 - **Blobs never change**, so Cloudflare's cache and browsers can keep them for long.
 - **What goes through a Worker** costs $0.30 per million requests besides, even from its cache: for the billion files above it would be
   $300. That is why whole files do not.
-- **Writing** costs $4.50 per million, three or four times for each blob: uploaded, published, by the job, and as a difference.
+- **Writing** costs $4.50 per million, two or three times for each blob: uploaded, published, and as a difference.
+- **Brotli when publishing** takes 1.7 seconds for the 14 MB of esbuild, which is $0.00003.
 - **Making archives and files from differences** costs computing each time that the cache has none ($0.02 per million milliseconds).
 
-**The job pays off slowly.** In a Container with one CPU and 6 GiB, a second costs $0.000035:
+**Differences pay off within a year.** In a Container with one CPU and 6 GiB, a second costs $0.000035. For esbuild it takes 10 seconds, or $0.0003, and
+saves 2.37 MB next to Brotli, which is $0.000044 a month. That is made up for after 8 months. Cloudflare's paid plan includes 250 minutes a
+month at that size, which is enough for some 1,500 such files.
 
-| esbuild | Takes | Costs | Saves, next to Brotli 5 | Pays off after |
-|---|---|---|---|---|
-| Brotli 9 | 1.7 s | $0.00006 | 0.10 MB, $0.0000018 a month | Some 3 years |
-| Difference | 10 s | $0.0003 | 2.47 MB, $0.000046 a month | 7 months |
-
-Cloudflare's paid plan includes 250 minutes a month at that size, which is enough for some 1,300 such files with both.
-
-**Not level 11**: it would save another 0.38 MB, but takes 33 seconds, and storing less would only pay for that after some 13 years.
+**Not level 11 for whole files**: it would save another 0.38 MB, but takes 33 seconds, and storing less would only pay for that after some 13 years.
 
 ## Why not
 
+- **A fast level when publishing, and a higher one later**: every file would be written twice, and cached only for a short time until then. It saves
+  a second or so when publishing.
 - **Unpacking archives in the Worker** as they come: this is what is done for mods, but rpaks do not fit in its memory, and
   all of one would be uploaded for each change.
 - **xz, or whatever is smallest, for whole files**: it takes 13 to 16% less than Brotli at level 9, but browsers do not undo it, so that each file would have
@@ -351,12 +349,12 @@ Cloudflare's paid plan includes 250 minutes a month at that size, which is enoug
 ## Steps
 
 1. [Archives in any compression](archive-compression.md), checked by their content hash only.
-2. The blob Worker with both buckets, who contains and needs what, fast Brotli and plain files, but without removing. With it the
+2. The blob Worker with both buckets, who contains and needs what, Brotli and plain files, but without removing. With it the
    domain for files, and Brotli in our clients.
 3. The rpak registry on top of it, which has no uploads to change yet, with the [limits](#limits-for-each-account).
 4. The rmod registry stores files there. It has to before rpaks can be published that leave mods out, and bundled ones
    made. As [nothing has to stay compatible](../../CONTRIBUTING.md#compatibility), mods are published again.
-5. The job: first differences, which save the most, then Brotli at level 9, then Infrequent Access. Each is of use by itself, and works on what is
+5. The job: first differences, then Infrequent Access. Each is of use by itself, and works on what is
    stored already.
 6. Removing.
 
@@ -368,8 +366,6 @@ Cloudflare's paid plan includes 250 minutes a month at that size, which is enoug
 - **Differences for clients**: one that has the version before could get just the difference.
 - **16 steps, 64 MiB**, the 1% for plain files and the limits for accounts are guesses, and those for all accounts together have no
   numbers yet.
-- **Level 9 when publishing already**: it is fast enough for that, perhaps in a Worker too. Whole files would then be done at once, and the job
-  would only make differences.
 - **Versions cannot be deleted**, so an account that has reached what it may store can only ask for more.
 - **One Durable Object for everything** is simple, but its storage ends at 10 GB. Splitting it by the first digits of the
   hash would do, as each blob is decided on by itself.
