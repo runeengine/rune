@@ -1,0 +1,129 @@
+# Names of mods in several registries
+
+Status: draft design, nothing of it is implemented. Today a name says nothing of a registry, and only one is used at a
+time: the one in `RUNE_REGISTRY`, or given with `--registry`.
+
+How a mod is named once there is more than one registry, when two of them can each have an `@alice/enemies`, made by
+different people.
+
+## Problem
+
+- **Published names are for good.** A mod names those it depends on in `rmod.toml`, which its content hash covers. What a
+  name means has to be settled before there is a second registry.
+- **One name is taken for one mod** everywhere: a project has [one version of it](../spec/rpak.md#what-mods-depend-on),
+  `deps/` has one directory, and other mods reach its components [by it](mod-api.md#names), in compiled code.
+- **Who is meant depends on a setting.** With another `RUNE_REGISTRY`, `@alice/enemies@1` gets whatever that registry calls
+  so. Somebody can take the name of a private mod in a public registry, and wait for a machine without the setting.
+
+## The name has the registry in it
+
+| Written | The mod |
+|---|---|
+| `@alice/enemies` | The one in `rmod.io` |
+| `mods.example.com/@alice/enemies` | The one in the registry of that host |
+| `enemies` | One in no registry: given by `path`, or added to the store by hand. As today |
+
+```toml
+[mods]
+enemies = "@alice/enemies@0.1"
+bosses = "mods.example.com/@alice/enemies@2"
+```
+
+**This is the whole name, wherever a mod is named**: `name` in its own `rmod.toml`, `[mods]`, `[dependencies]`, `rpak.lock`, `deps/`, the
+store, components and messages. Two mods are the same if their names are the same text, as now. So nothing else has to learn of
+registries: the two mods above are as different as `@alice/enemies` and `@bob/enemies`, and a project can have both.
+
+```text
+deps/mods.example.com/@alice/enemies/rmod.toml
+rmod:component/mods.example.com/@alice/enemies/enemy
+```
+
+### Rules
+
+- **The host** is a DNS name in lowercase, with at least one `.`, in its ASCII form. It has no port, path or scheme. So it cannot
+  be taken for a bare name, which has no `.`, nor for a scope, which starts with `@`.
+- **A name with a host has a scope**: registries only take mods in one.
+- **`rmod.io/` is refused**, as each mod is to have one name only.
+- **A name means the same everywhere**, in a project, in a mod, and in whichever registry that mod is. A mod in
+  `mods.example.com` that depends on `@bob/paths` gets the one in `rmod.io`, and writes the host for one beside it.
+- **Scopes belong to a registry.** `@alice` in two of them need not be the same person. So whatever shows a name shows the
+  host too, and never shortens it.
+
+### Where a registry is
+
+It is at `https://<host>/`. A setting of the user can give another address for a host, and replaces `RUNE_REGISTRY` for
+getting mods:
+
+```toml
+[registries]
+"rmod.io" = "https://mirror.example.com/rmod"     # a mirror
+"mods.example.com" = "http://localhost:8080"      # one that is being tested
+```
+
+The name stays that of the registry, whatever it is reached by. The entries of the
+[known registries](rpak-mods.md#known-registries) can have an address too, so that one can move without a change to any mod.
+
+`scribe publish` and `scribe search` still take `--registry`. Publishing takes the registry from the name if there is none.
+
+### In the lockfile
+
+`source` no longer has an address, which would say the same as the name, or contradict it. It is `registry` or `local`:
+
+```toml
+[[mod]]
+name = "mods.example.com/@alice/enemies"
+version = "2.0.1"
+source = "registry"
+content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517"
+```
+
+So a lockfile is the same with and without a mirror, and whoever makes an rpak cannot put any address they like in it: what is
+left is the host of a registry, which is [only asked if it is known or set up](rpak-mods.md#which-registries-are-asked).
+
+## Publishing
+
+- **A registry takes only mods with its own name in theirs**: those without a host if it is `rmod.io`, and those with its own if
+  not. It knows its host from a setting, as it may be reached by another.
+- **Dependencies can be in other registries.** That they are there is checked where they are. Today all have to be in the
+  same one.
+- **A known registry takes only dependencies in known registries**, as not everyone could get the others. One of a company can allow
+  its own and the known ones.
+- **The same mod in two registries is two mods**, with a name each, and so with other content hashes. Their components are not the same
+  either. An author should choose one.
+
+## Why not
+
+- **A short name for each registry**, as in `other:@alice/enemies`: someone has to hand them out, and one's own registry would have
+  none, or one that means something else elsewhere. Hosts are handed out already. Names get longer, but
+  are written once, with a short alias. `:` cannot be in the path of a file on Windows either.
+- **A field**, as in `{ name = "@alice/enemies", registry = "..." }`: all that knows a mod by its name would need
+  both, compiled mods too, which name components as text.
+- **Leaving it to the project** to say which registry a scope is from: the same published mod would then get other dependencies in each
+  project.
+- **Names without a host meaning the registry that the mod is in**: it is convenient for one's own registry, but a mod would depend
+  on something else once it moves from a `path` to a registry.
+- **One name for only one mod in all registries**: they would have to agree on each new one.
+- **A host for `rmod.io` too**: it is longer for nearly every mod, to say what goes without saying.
+
+## Costs
+
+- **Changing the host of a registry** does not change its mods: they keep the old name, and it needs an address in the list or in
+  settings.
+- **Whoever gets a domain that has run out** can publish new versions under its names. What is locked is safe, by its content hash.
+- **Mods in one's own registry** have to write its host in each dependency there.
+
+## Steps
+
+All of it changes names or the lockfile, so it comes before the [rpaks that leave mods out](rpak-mods.md#steps) and before mods are
+published in earnest. Mods in `rmod.io` keep their names.
+
+1. Names with a host in `rmod_manifest` and `rpak_manifest`, and in both specifications.
+2. `source` in the lockfile, the setting for addresses, and asking several registries in `scribe`.
+3. The checks when publishing, in `rmod_registry`.
+
+## Open questions
+
+- **Names of projects** are written [as those of mods](rpak-format.md#names), and the same rule would do for registries of rpaks. Which one
+  goes without a host is to be settled with the first.
+- **Checking dependencies elsewhere** when that registry does not answer: refusing is safe, but lets one that is down stop
+  publishing in another.

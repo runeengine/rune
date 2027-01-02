@@ -40,7 +40,7 @@ again could run something that the author never tried.
 
 1. Look for each by its content hash where mods are kept: the store of [scribe](../../crates/scribe), or the
    [browser's storage](#in-a-browser).
-2. Download the others from the registry that the lockfile names, by name and version.
+2. Download the others from [the registry that the name of each says](registry-names.md), by name and version.
 3. Check the content hash of each, whatever the registry says of it, and keep it.
 
 Yanked versions are downloaded too, as for any project with a lockfile. Natively `scribe::install` does all of this
@@ -48,7 +48,7 @@ for project directories. Here it must take only what is locked, and fail where t
 
 ### Which registries are asked
 
-Whoever makes an rpak writes its lockfile, and so the addresses in it. Opening a file must not make a machine
+Whoever makes an rpak writes its lockfile, and so the hosts in the names there. Opening a file must not make a machine
 send requests to wherever it says, such as to a server in the user's own network.
 
 - **Asked**: the [known registries](#known-registries), and those that the user has set up.
@@ -62,8 +62,8 @@ There can be more than one registry that everyone is expected to reach, as JSR c
 about one registry: they are about a list, which has only `https://rmod.io` at first. Adding another is a change to the
 list, not to the format.
 
-- **Nothing in an rpak says that a registry is known.** The lockfile has the address of the one each mod is from, and mods of
-  several can be in one project.
+- **Nothing in an rpak says that a registry is known.** The [name of each mod](registry-names.md) says which one it is from, and mods
+  of several can be in one project.
 - **The list comes with Rune**, and is given to `rpak` and `scribe` by what uses them, as
   [all that is Rune's own](rpak-format.md#what-the-crates-know-of-runtimes). Another runtime can have another list.
 - **An older Rune does not know a newer registry.** It refuses as above, and says that a newer Rune may know it, or that
@@ -78,8 +78,8 @@ To be on it, a registry
 Each entry says two things apart: whether the registry is asked, and whether `rune pack` leaves its mods out. One that is
 to go from the list first loses only the second, so that rpaks that are around still run.
 
-**Another API** than that of [`rmod_api`](../../crates/rmod_api) is possible. `registry+` in the lockfile means that one, so another
-gets a word of its own there, and a client in scribe and in the page. All else stays, since files are checked by content hash
+**Another API** than that of [`rmod_api`](../../crates/rmod_api) is possible. The entry in the list, or the setting of the user, says which
+one a registry has, and scribe and the page need a client for it. All else stays, since files are checked by content hash
 wherever they are from.
 
 ### When it fails
@@ -117,7 +117,7 @@ only where there is no compiled one from this build of jco.
 - **OPFS belongs to an origin**: two sites with the same mod each download it.
 - **It can be cleared, or be out of reach**, as in some frames. A mod that is gone is downloaded again. Without
   OPFS the page is to hold mods in memory, where today it fails.
-- **Which registries**: a page exported with an rpak may ask those its lockfile names, as whoever put it up chose
+- **Which registries**: a page exported with an rpak may ask those its mods are from, as whoever put it up chose
   both. One that opens any file goes by [the rule above](#which-registries-are-asked).
 - **A content security policy** of the site has to allow connecting to the registry.
 - **Each registry learns** the address of whoever plays, and which mods. Whoever puts up a page should know that.
@@ -166,6 +166,8 @@ A registry for rpaks can offer a bundled one of each version as a download. It
 
 ## Steps
 
+[Names that say which registry](registry-names.md#steps) come first, as they change the lockfile.
+
 1. CORS and caching in `rmod_registry`.
 2. The project hash in `rpak`, used for saves and by the page.
 3. Reading archives with mods missing, and being given them: in `rpak`, which knows no registry. The specification
@@ -178,10 +180,6 @@ them.
 
 ## Open questions
 
-- **The same name in two registries**: `@alice/enemies` can be someone else's in each. The lockfile tells them apart, but
-  `[mods]` and the dependencies of mods have only the name, and a project can have [only one mod of
-  it](../spec/rpak.md#what-mods-depend-on). It has to be settled before there is a second registry: how a name says which
-  one it means, and whether the two can be in one project.
 - **A list that is updated by itself**, signed as the [index of runtimes](releasing.md) is, so that an older Rune learns of a
   newer registry.
 - **Mirrors**: whether a registry that is gone can be replaced by another with the same files. The content hash

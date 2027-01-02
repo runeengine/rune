@@ -41,6 +41,7 @@ Mods in a registry are too, instead of having flat names, each with its owners, 
 - Scopes have the characters of logins: lowercase letters, digits and `-`, by the same rules
   (`scopes::is_valid_name` in `registry_core`).
 - Some names are [reserved](#reserved-names).
+- With more than one registry, a name is to [say which one it is from](registry-names.md).
 
 ### Reserved names
 
