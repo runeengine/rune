@@ -231,7 +231,9 @@ Each is of use without the next.
   sent together the first time, or the archive be used for that.
 - **Starting before everything is there**: the runtime could ask for assets as it needs them. It
   would need to wait for downloads, and games to show that they do.
-- **The rpak registry**: whether it takes archives and serves an index and blobs of them, so that
-  updates of published games are small too.
+- **The rpak registry**: that it stores and serves an index and blobs, so that updates of published games are
+  small too, is designed in [Storing each file once](registry-storage.md).
+- **Mods that are left out**: [rpaks are to leave out](rpak-mods.md) the mods that a registry has. An index then does not
+  list them, and a build is identified by the project hash described there.
 - **The size limit**: 1 GiB protects the memory of whoever unpacks an archive. Without holding files
   in memory, an index could allow more.
