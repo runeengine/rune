@@ -1,10 +1,19 @@
 # Names of mods in several registries
 
-Status: draft design, nothing of it is implemented. Today a name says nothing of a registry, and only one is used at a
+Status: draft design, nothing of it is implemented. Today a scope is written with an `@`, as in `@alice/enemies`, which the
+specifications and the other design documents still have. A name says nothing of a registry, and only one is used at a
 time: the one in `RUNE_REGISTRY`, or given with `--registry`.
 
-How a mod is named once there is more than one registry, when two of them can each have an `@alice/enemies`, made by
-different people.
+How a mod is named once there is more than one registry, when two of them can each have an `alice/enemies`, made by
+different people. Each mark in a name gets one meaning:
+
+```text
+github.com:alice/enemies@0.1
+│          │     │       └─ versions, where a mod is asked for
+│          │     └───────── name
+│          └─────────────── scope
+└────────────────────────── registry, left out for rmod.io
+```
 
 ## Problem
 
@@ -12,44 +21,66 @@ different people.
   name means has to be settled before there is a second registry.
 - **One name is taken for one mod** everywhere: a project has [one version of it](../spec/rpak.md#what-mods-depend-on),
   `deps/` has one directory, and other mods reach its components [by it](mod-api.md#names), in compiled code.
-- **Who is meant depends on a setting.** With another `RUNE_REGISTRY`, `@alice/enemies@1` gets whatever that registry calls
+- **Who is meant depends on a setting.** With another `RUNE_REGISTRY`, `alice/enemies@1` gets whatever that registry calls
   so. Somebody can take the name of a private mod in a public registry, and wait for a machine without the setting.
 
 ## The name has the registry in it
 
 | Written | The mod |
 |---|---|
-| `@alice/enemies` | The one in `rmod.io` |
-| `mods.example.com:@alice/enemies` | The one in the registry of that host |
+| `alice/enemies` | The one in `rmod.io` |
+| `mods.example.com:alice/enemies` | The one in the registry of that host |
 | `enemies` | One in no registry: given by `path`, or added to the store by hand. As today |
 
 ```toml
 [mods]
-enemies = "@alice/enemies@0.1"
-bosses = "mods.example.com:@alice/enemies@2"
+enemies = "alice/enemies@0.1"
+bosses = "mods.example.com:alice/enemies@2"
 ```
 
 **This is the whole name, wherever a mod is named**: `name` in its own `rmod.toml`, `[mods]`, `[dependencies]`, `rpak.lock`, `deps/`, the
 store, components and messages. Two mods are the same if their names are the same text, as now. So nothing else has to learn of
-registries: the two mods above are as different as `@alice/enemies` and `@bob/enemies`, and a project can have both.
-
-**Only in paths is the `:` a `/`**, as Windows allows none in the name of a file, and [the format](../spec/rmod.md#paths) none in a path.
-Each can be told from the other, as a scope starts with `@` and a host does not:
+registries: the two mods above are as different as `alice/enemies` and `bob/enemies`, and a project can have both.
 
 ```text
-deps/mods.example.com/@alice/enemies/rmod.toml
-rmod:component/mods.example.com:@alice/enemies/enemy
+rmod:component/alice/enemies/enemy
+rmod:component/mods.example.com:alice/enemies/enemy
 ```
+
+### In paths
+
+In `deps/` and in the store, the host is a directory of its own, for `rmod.io` too:
+
+| Name | Directory |
+|---|---|
+| `alice/enemies` | `deps/rmod.io/alice/enemies/` |
+| `mods.example.com:alice/enemies` | `deps/mods.example.com/alice/enemies/` |
+| `enemies` | `deps/enemies/` |
+
+- **There is no `:`**, as Windows allows none in the name of a file, and [the format](../spec/rmod.md#paths) none in a path.
+- **The name follows from the directory**: only a host has a `.`. Without `rmod.io`, `deps/alice/enemies/` could also be a directory
+  inside a mod called `alice`.
+
+### Without an `@`
+
+npm marks scopes with one because it had names without a scope first, and JSR works with npm. Here registries have only taken mods in a
+scope, and the `/` shows that there is one.
+
+- **The `@` only parts a name from versions.** It was both, so what reads a name had to look for the second one.
+- **PowerShell** takes an `@` at the start of an argument for syntax of its own, so that names had to be in quotes.
+- **On GitHub**, `@alice` in an issue or a commit notifies whoever is called so there.
+- **What is lost**: people who know npm see less quickly that it is a scope. And a command that takes either a name or a path cannot
+  tell `alice/my_game` from a directory. None does today. One that is to would have paths start with `./`.
 
 ### Rules
 
-- **The host** is a DNS name in lowercase, with at least one `.`, in its ASCII form. It has no port, path or scheme, and a `:` after it. So it cannot
-  be taken for a bare name, which has no `.`, nor for a scope, which starts with `@`.
+- **The host** is a DNS name in lowercase, with at least one `.`, in its ASCII form. It has no port, path or scheme, and a
+  `:` after it. So it cannot be taken for a scope or a bare name, which have neither.
 - **A name with a host has a scope**: registries only take mods in one.
 - **`rmod.io:` is refused**, as each mod is to have one name only.
 - **A name means the same everywhere**, in a project, in a mod, and in whichever registry that mod is. A mod in
-  `mods.example.com` that depends on `@bob/paths` gets the one in `rmod.io`, and writes the host for one beside it.
-- **Scopes belong to a registry.** `@alice` in two of them need not be the same person. So whatever shows a name shows the
+  `mods.example.com` that depends on `bob/paths` gets the one in `rmod.io`, and writes the host for one beside it.
+- **Scopes belong to a registry.** `alice` in two of them need not be the same person. So whatever shows a name shows the
   host too, and never shortens it.
 
 ### Where a registry is
@@ -74,7 +105,7 @@ The name stays that of the registry, whatever it is reached by. The entries of t
 
 ```toml
 [[mod]]
-name = "mods.example.com:@alice/enemies"
+name = "mods.example.com:alice/enemies"
 version = "2.0.1"
 source = "registry"
 content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517"
@@ -101,7 +132,7 @@ Mods can come from releases on GitHub too, without a registry. Nothing does this
 
 ```toml
 [mods]
-enemies = "github.com:@alice/enemies@0.1"     # github.com/alice/enemies
+enemies = "github.com:alice/enemies@0.1"     # github.com/alice/enemies
 ```
 
 | | |
@@ -144,12 +175,12 @@ for projects only, with a `source` of its own in the lockfile, and such mods are
 
 ## Why not
 
-- **A short name for each registry**, as in `other:@alice/enemies`: someone has to hand them out, and one's own registry would have
+- **A short name for each registry**, as in `other:alice/enemies`: someone has to hand them out, and one's own registry would have
   none, or one that means something else elsewhere. Hosts are handed out already. Names get longer, but
   are written once, with a short alias.
-- **A `/` after the host**, as in `github.com/@alice/enemies`: names would be the same in paths. But it looks like an address, which it is
+- **A `/` after the host**, as in `github.com/alice/enemies`: names would be the same in paths. But it looks like an address, which it is
   not, and where the registry ends and the name in it begins is harder to see.
-- **A field**, as in `{ name = "@alice/enemies", registry = "..." }`: all that knows a mod by its name would need
+- **A field**, as in `{ name = "alice/enemies", registry = "..." }`: all that knows a mod by its name would need
   both, compiled mods too, which name components as text.
 - **Leaving it to the project** to say which registry a scope is from: the same published mod would then get other dependencies in each
   project.
@@ -168,12 +199,14 @@ for projects only, with a `source` of its own in the lockfile, and such mods are
 ## Steps
 
 All of it changes names or the lockfile, so it comes before the [rpaks that leave mods out](rpak-mods.md#steps) and before mods are
-published in earnest. Mods in `rmod.io` keep their names.
+published in earnest: names are in what the content hash covers. In January 2027 `rmod.io` has one mod, for testing, which is
+published again.
 
-1. Names with a host in `rmod_manifest` and `rpak_manifest`, and in both specifications.
-2. `source` in the lockfile, the setting for addresses, and asking several registries in `scribe`.
-3. The checks when publishing, in `rmod_registry`.
-4. [GitHub](#github), which needs nothing else of this to wait for it.
+1. Names without the `@`, everywhere at once: both specifications, the crates, the registry, examples, the book and the skill.
+2. Names with a host in `rmod_manifest` and `rpak_manifest`, and in both specifications.
+3. `source` in the lockfile, the setting for addresses, and asking several registries in `scribe`.
+4. The checks when publishing, in `rmod_registry`.
+5. [GitHub](#github), which needs nothing else of this to wait for it.
 
 ## Open questions
 
