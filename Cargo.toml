@@ -43,14 +43,14 @@ worker_common = { package = "runeengine_worker_common", path = "crates/worker_co
 bevy = { version = "0.20.1", default-features = false }
 log = "0.4.35"
 # Only what running components takes.
-wasmtime = { version = "50.0.5", default-features = false, features = [
+wasmtime = { version = "52.0.1", default-features = false, features = [
     "anyhow",
     "component-model",
     "cranelift",
     "runtime",
     "std",
 ] }
-wasmtime-wasi = { version = "50.0.5", default-features = false, features = ["p2"] }
+wasmtime-wasi = { version = "52.0.1", default-features = false, features = ["p2"] }
 
 # Browsers
 js-sys = "0.3"

@@ -45,5 +45,9 @@ updates:
     # Compatible updates come as one pull request; each breaking one comes on its own, since
     # it may need code changes.
     groups:
+      # Of the same version always, since one takes the types of the other: raised apart, they do
+      # not compile. First, since a dependency goes to the first group that has it.
+      wasmtime:
+        patterns: ["wasmtime", "wasmtime-wasi"]
       cargo:
         update-types: ["minor", "patch"]
