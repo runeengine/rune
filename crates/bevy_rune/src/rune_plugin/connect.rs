@@ -1,6 +1,6 @@
 //! Passing on the signals that entities give, as the actions that the project joined them to.
 //!
-//! Both are events of mods, about an entity. See `docs/design/connecting.md`.
+//! Both are events of mods, about an entity, or an action about none if it is of a whole mod. See `docs/design/connecting.md`.
 
 use bevy::app::{App, First};
 use bevy::ecs::component::Component;
@@ -14,14 +14,14 @@ use bevy::log::warn;
 use mod_host::event::{self, Event, Reader};
 use std::collections::HashMap;
 
-/// What happens when its entity gives signals: by the event of each, the entities that are told to do something, with the
-/// event of that.
+/// What happens when its entity gives signals: by the event of each, the entities that are told to do something, or none
+/// for a mod itself, with the event of that.
 #[derive(Component, Debug, Clone, Default)]
 #[component(on_remove = keep)]
-pub(crate) struct Connected(HashMap<String, Vec<(Entity, String)>>);
+pub(crate) struct Connected(HashMap<String, Vec<(Option<Entity>, String)>>);
 
 impl Connected {
-    pub(crate) fn add(&mut self, signal: &str, to: Entity, action: &str) {
+    pub(crate) fn add(&mut self, signal: &str, to: Option<Entity>, action: &str) {
         let actions = self.0.entry(signal.to_owned()).or_default();
         actions.push((to, action.to_owned()));
     }
@@ -71,8 +71,8 @@ fn pass_on(world: &mut World) {
                 let connected = world.get::<Connected>(from).or_else(gone);
                 let actions = connected.and_then(|connected| connected.0.get(signal));
                 for (to, action) in actions.cloned().unwrap_or_default() {
-                    if world.get_entity(to).is_ok() {
-                        let (entity, value) = (Some(to), b"{}".to_vec());
+                    if to.is_none_or(|to| world.get_entity(to).is_ok()) {
+                        let (entity, value) = (to, b"{}".to_vec());
                         event::write(world, &action, Event { entity, value });
                     }
                 }
@@ -92,6 +92,7 @@ mod tests {
 
     const PRESSED: &str = "rmod:signal/ui/button/pressed";
     const OPEN: &str = "rmod:action/castle/door/open";
+    const ADD: &str = "rmod:action/score/add";
     const HIDE: &str = "rmod:action/ui/button/hide";
 
     fn started(scenes: &Value) -> App {
@@ -107,7 +108,7 @@ mod tests {
     /// A button that opens the gate of its scene, and hides.
     fn with_gate() -> Value {
         json!([
-            { "name": "button", "on": { PRESSED: [{ "to": 1, "do": OPEN }, { "do": HIDE }] } },
+            { "name": "button", "on": { PRESSED: [{ "to": 1, "do": OPEN }, { "to": 0, "do": HIDE }, { "do": ADD }] } },
             { "name": "gate" }
         ])
     }
@@ -141,6 +142,7 @@ mod tests {
         let (button, gate) = (named(&mut app, "button")[0], named(&mut app, "gate")[0]);
         let mut open = Reader::new(app.world_mut(), OPEN);
         let mut hide = Reader::new(app.world_mut(), HIDE);
+        let mut add = Reader::new(app.world_mut(), ADD);
         press(&mut app, Some(button));
         press(&mut app, Some(button));
         // That of what is joined to nothing, and of nobody.
@@ -150,6 +152,9 @@ mod tests {
         app.update();
         assert_eq!(told(&app, &mut open), [gate, gate]);
         assert_eq!(told(&app, &mut hide), [button, button]);
+        let added: Vec<_> = add.read(app.world());
+        assert_eq!(added.len(), 2);
+        assert!(added.iter().all(|event| event.entity.is_none()));
         app.update();
         assert!(told(&app, &mut open).is_empty());
     }

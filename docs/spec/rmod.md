@@ -58,6 +58,9 @@ schema = "enemy.schema.json"
 signals.died = {}                             # optional
 actions.hit = { description = "Hurts it" }    # optional
 
+[actions.alert]                               # optional
+description = "All enemies look for the player"
+
 [dependencies]                                # optional
 pathfinding = "@bob/pathfinding@1.2"
 ui = "0.3"
@@ -108,6 +111,11 @@ pressed, open that door. In an rpak, [scenes](rpak.md#signals-and-actions) do so
 
 A component is known by its name and that of the mod. How a mod finds it on entities, and gives it to them, is up
 to the runtime. So is how it gives a signal, and learns of an action.
+
+### `[actions.<name>]`
+
+Names something that the mod itself can be told to do, and not one entity, such as `add` for a score. The names and
+tables are as those of the `actions` of a component. How the mod learns of it is up to the runtime.
 
 ### `[dependencies]`
 

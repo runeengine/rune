@@ -91,7 +91,10 @@ fn mods_go_from_one_scene_to_the_next() {
     let temp = tempfile::tempdir().unwrap();
     let scenes = temp.path().join("scenes.json");
     let json = r#"{
-        "one": [{ "components": { "rmod:component/bench/placed": "first" } }],
+        "one": [{
+            "components": { "rmod:component/bench/placed": "first" },
+            "on": { "rmod:signal/bench/placed/shown": [{ "do": "rmod:action/bench/next" }] }
+        }],
         "two": [{ "components": { "rmod:component/bench/placed": "second" } }]
     }"#;
     std::fs::write(&scenes, json).unwrap();
@@ -102,7 +105,8 @@ fn mods_go_from_one_scene_to_the_next() {
         Some(scenes),
         "scene: second",
     );
-    assert_eq!(said, ["scene: first"]);
+    // The mod is told a frame after its signal.
+    assert_eq!(said, ["scene: first", "scene: first"]);
 }
 
 /// As `interface_works` in `crates/xtask/src/web/test.rs`, in a browser.

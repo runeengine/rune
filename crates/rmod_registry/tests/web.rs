@@ -338,7 +338,8 @@ async fn a_mod_shows_its_components() {
     let (app, registry) = registry().await;
     let manifest = "[components.enemy]\nschema = \"enemy.json\"\nsignals.died = {}\n\
                     actions.hit.description = \"Hurts <it>\"\n\
-                    [components.solid]\nschema = \"solid.json\"\n";
+                    [components.solid]\nschema = \"solid.json\"\n\
+                    [actions.add]\ndescription = \"Adds a point\"\n";
     let enemy = r#"{ "properties": { "speed": { "type": "number", "default": 2 } } }"#;
     let schemas = Schemas {
         config: None,
@@ -357,6 +358,7 @@ async fn a_mod_shows_its_components() {
         "<h3><code>solid</code></h3><p class=\"muted\">None.</p>",
         "<h4>Signals</h4><table><tr><td><code>died</code></td><td></td></tr></table>",
         "<h4>Actions</h4><table><tr><td><code>hit</code></td><td>Hurts &lt;it&gt;</td></tr></table>",
+        "<table><tr><td><code>add</code></td><td>Adds a point</td></tr></table>",
     ] {
         assert!(html.contains(part), "{part}: {html}");
     }
@@ -365,4 +367,5 @@ async fn a_mod_shows_its_components() {
     assert!(!html.contains("<h2>Config</h2>"), "{html}");
     let (_, html) = get(&app, "/mods/@alice/ui").await;
     assert!(!html.contains("<h2>Components</h2>"), "{html}");
+    assert!(!html.contains("<h2>Actions</h2>"), "{html}");
 }

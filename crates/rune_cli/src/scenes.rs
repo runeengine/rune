@@ -210,9 +210,9 @@ impl Checker<'_> {
         for (alias, components) in &entity.mods {
             if !self.mods.contains_key(alias.as_str()) {
                 errors.push(format!(
-                    "`mods.{}`: there is no such mod in [mods] of {MANIFEST_FILE_NAME}, which has {}",
+                    "`mods.{}`: {}",
                     item_key(alias),
-                    listed(self.mods.keys())
+                    self.no_such_mod()
                 ));
                 continue;
             }
@@ -241,8 +241,17 @@ impl Checker<'_> {
         for When { signal, actions } in &entity.on {
             let found = self.check_part(signal, "signal", |info| info.signals.keys().collect());
             errors.extend(found.map(|e| format!("`on.{signal}`: {e}")));
-            for Action { action, .. } in actions {
-                let found = self.check_part(action, "action", |info| info.actions.keys().collect());
+            for action in actions {
+                let (action, found) = match action {
+                    Action::OfEntity { action, .. } => (
+                        action.to_string(),
+                        self.check_part(action, "action", |info| info.actions.keys().collect()),
+                    ),
+                    Action::OfMod { alias, name } => (
+                        format!("mods.{}.{}", item_key(alias), item_key(name)),
+                        self.check_mod_action(alias, name),
+                    ),
+                };
                 errors.extend(found.map(|e| format!("`on.{signal}`: `{action}`: {e}")));
             }
         }
@@ -266,6 +275,26 @@ impl Checker<'_> {
         Some(format!(
             "`{name}` has no such {kind} for `{component}`, but {others}"
         ))
+    }
+
+    /// What is wrong with `action` of the whole mod `alias`.
+    fn check_mod_action(&self, alias: &str, action: &str) -> Option<String> {
+        let Some(module) = self.mods.get(alias) else {
+            return Some(self.no_such_mod());
+        };
+        let actions = &module.manifest.actions;
+        if actions.contains_key(action) {
+            return None;
+        }
+        let (name, others) = (module.name, listed(actions.keys()));
+        Some(format!("`{name}` has no such action itself, but {others}"))
+    }
+
+    fn no_such_mod(&self) -> String {
+        format!(
+            "there is no such mod in [mods] of {MANIFEST_FILE_NAME}, which has {}",
+            listed(self.mods.keys())
+        )
     }
 
     /// Reads the schema of `component` of the mod `alias`, if there is one and it was not read yet.

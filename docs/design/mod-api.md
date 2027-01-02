@@ -275,7 +275,7 @@ What is missing is mostly the text that is typed.
 
 [Connecting](connecting.md) a button to a door needs little more from the interface. A signal and an action are both
 events, with names that follow from what mods declare in `rmod.toml`: `rmod:signal/<mod>/<component>/<name>` and
-`rmod:action/<mod>/<component>/<name>`. Where a project joins them, the runtime reads the one and writes the other.
+`rmod:action/<mod>/<component>/<name>`, or `rmod:action/<mod>/<name>` for a whole mod. Where a project joins them, the runtime reads the one and writes the other.
 Neither mod knows of the other. `entity` says which button was pressed, and which door is to open.
 
 With `query.get(entity)`, a mod reads and changes what the entity of an event has.

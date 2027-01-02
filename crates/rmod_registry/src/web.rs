@@ -361,6 +361,12 @@ where
             }
         }
 
+        @if !shown.manifest.actions.is_empty() {
+            h2 { "Actions" }
+            p { "Projects can tell the mod to do these when something happens." }
+            (signals_rows(shown.manifest.actions.iter().map(|(name, info)| (name, &info.description))))
+        }
+
         h2 { "Dependencies" }
         @if shown.manifest.dependencies.is_empty() {
             p.muted { "None." }
@@ -428,12 +434,19 @@ fn signals_table<'a>(
     html! {
         @if signals.len() > 0 {
             h4 { (title) }
-            table {
-                @for (name, description) in signals {
-                    tr {
-                        td { code { (name) } }
-                        td { @if let Some(description) = description { (description) } }
-                    }
+            (signals_rows(signals))
+        }
+    }
+}
+
+/// A table of signals or actions, by their names, with their descriptions.
+fn signals_rows<'a>(signals: impl Iterator<Item = (&'a String, &'a Option<String>)>) -> Html {
+    html! {
+        table {
+            @for (name, description) in signals {
+                tr {
+                    td { code { (name) } }
+                    td { @if let Some(description) = description { (description) } }
                 }
             }
         }

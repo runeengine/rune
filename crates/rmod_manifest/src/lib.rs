@@ -24,6 +24,8 @@
 //! [components.enemy]                       # optional: a component that others can give entities
 //! schema = "enemy.schema.json"             # JSON Schema of its values
 //!
+//! [actions.pause]                          # optional: what projects can tell the mod to do
+//!
 //! [dependencies]                           # optional
 //! physics = "@alice/physics@1.2"           # a mod of a registry, and the versions that will do
 //! ```
@@ -73,7 +75,7 @@ pub const MANIFEST_FILE_NAME: &str = "rmod.toml";
 /// Most components a mod can name.
 const MAX_COMPONENTS: usize = 64;
 
-/// Most signals, and most actions, a component can have.
+/// Most signals, and most actions, a component can have, and most actions a mod itself.
 const MAX_SIGNALS: usize = 64;
 
 /// Contents of an `rmod.toml` file.
@@ -91,6 +93,9 @@ pub struct Manifest {
     /// The components of the mod that others can give entities, by their names.
     #[serde(default)]
     pub components: BTreeMap<String, ComponentInfo>,
+    /// What the mod itself can be told to do, by the names of the actions.
+    #[serde(default)]
+    pub actions: BTreeMap<String, ActionInfo>,
     /// Mods this mod depends on, by their own names, not the aliases the manifest gives them.
     #[serde(default, deserialize_with = "dependency::read_dependencies")]
     pub dependencies: BTreeMap<String, Dependency>,
@@ -137,7 +142,7 @@ pub struct SignalInfo {
     pub description: Option<String>,
 }
 
-/// An action of a [component](ComponentInfo).
+/// An action of a [component](ComponentInfo), or of a whole mod.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionInfo {
@@ -216,9 +221,11 @@ impl Manifest {
         }
         for (name, component) in &self.components {
             check_bare_name("component", name, "")?;
-            check_signals("signal", component.signals.keys(), name)?;
-            check_signals("action", component.actions.keys(), name)?;
+            let owner = format!("component `{name}`");
+            check_signals("signal", component.signals.keys(), &owner)?;
+            check_signals("action", component.actions.keys(), &owner)?;
         }
+        check_signals("action", self.actions.keys(), "a mod")?;
         if self.components.len() > MAX_COMPONENTS {
             return Err(Error::Invalid(format!(
                 "a mod can have at most {MAX_COMPONENTS} components"
@@ -254,18 +261,18 @@ fn check_bare_name(what: &str, name: &str, whose: &str) -> Result<(), Error> {
     )))
 }
 
-/// Checks `names`, those of the signals or actions, which `what` says, of `component`.
+/// Checks `names`, those of the signals or actions, which `what` says, of `owner`.
 fn check_signals<'a>(
     what: &str,
     names: impl ExactSizeIterator<Item = &'a String>,
-    component: &str,
+    owner: &str,
 ) -> Result<(), Error> {
     if names.len() > MAX_SIGNALS {
         return Err(Error::Invalid(format!(
-            "component `{component}` can have at most {MAX_SIGNALS} {what}s"
+            "{owner} can have at most {MAX_SIGNALS} {what}s"
         )));
     }
-    let whose = format!(" of component `{component}`");
+    let whose = format!(" of {owner}");
     for name in names {
         check_bare_name(what, name, &whose)?;
     }
@@ -674,6 +681,24 @@ mod tests {
         ] {
             let error = parse(more).unwrap_err().to_string();
             assert!(error.contains(expected), "{more}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_mod_has_actions_itself() {
+        let parse = |more: &str| format!("{MINIMAL}\n{more}").parse::<Manifest>();
+        let manifest = parse("[actions.add]\n[actions.reset]\ndescription = \"Back to 0\"\n");
+        let actions = manifest.unwrap().actions;
+        assert_eq!(actions["add"], ActionInfo::default());
+        assert_eq!(actions["reset"].description.as_deref(), Some("Back to 0"));
+
+        let many: String = (0..65).map(|i| format!("[actions.a{i}]\n")).collect();
+        for (more, expected) in [
+            (many.as_str(), "a mod can have at most 64 actions"),
+            ("[actions.Add]", "action name `Add` of a mod"),
+        ] {
+            let error = parse(more).unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
         }
     }
 }

@@ -82,6 +82,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   Earlier runtimes cannot run such a project. Earlier versions of `rune` ignore its scenes, and cannot read its rpak.
 - A scene can join a signal to actions of entities, without code: with `on.mods.ui.button.pressed = [{ to = "gate",
   do = "mods.castle.door.open" }]`, a button of one mod opens a door of another.
+- `[actions.<name>]` in `rmod.toml` is what a mod itself can be told to do. Scenes join signals to it with
+  `do = "mods.score.add"`. Earlier versions of `rune` cannot read such mods.
 - A scene can have others in it, with `scene = "camp"`. `rune run` and `rune pack` refuse one that is in
   itself or not there.
 - A mod can say what it requires of the runtime, with `requires = ["render2d"]` in `[runtime.rune]` of `rmod.toml`.

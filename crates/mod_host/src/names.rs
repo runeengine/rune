@@ -15,7 +15,8 @@ const RESOURCE: &str = "rmod:resource/";
 const EVENT: &str = "rmod:event/";
 /// Before the name of a mod, its component and a signal of that. An event about the entity that gives it.
 const SIGNAL: &str = "rmod:signal/";
-/// Before the name of a mod, its component and an action of that. An event about the entity that is to do it.
+/// Before the name of a mod, its component and an action of that. An event about the entity that is to do it. Without a
+/// component, it is an action of the mod itself.
 const ACTION: &str = "rmod:action/";
 /// Before what only Rune has.
 const OF_RUNE: &str = "rune:";

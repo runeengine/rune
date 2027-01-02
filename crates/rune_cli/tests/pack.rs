@@ -692,7 +692,8 @@ fn with_component() -> Project {
         "ui/rmod.toml",
         "[mod]\nname = \"@alice/ui\"\nversion = \"0.2.0\"\nentry = \"ui.wasm\"\n\
          [components.enemy]\nschema = \"enemy.schema.json\"\n\
-         signals.hit = {}\nactions.wake = { description = \"Wakes it\" }\n",
+         signals.hit = {}\nactions.wake = { description = \"Wakes it\" }\n\
+         [actions.add]\n",
     );
     project.write(
         "ui/enemy.schema.json",
@@ -799,6 +800,14 @@ fn what_scenes_join_is_checked() {
             "`on.mods.ui.enemy.hit`: `mods.ui.enemy.walk`: `@alice/ui` has no such action for `enemy`, but `wake`",
         ),
         (
+            "hit = [{ do = 'mods.ui.ad' }]",
+            "`on.mods.ui.enemy.hit`: `mods.ui.ad`: `@alice/ui` has no such action itself, but `add`",
+        ),
+        (
+            "hit = [{ do = 'mods.iu.add' }]",
+            "`mods.iu.add`: there is no such mod in [mods] of rune.toml, which has `ui`",
+        ),
+        (
             "hit = [{ to = 'b', do = 'mods.ui.enemy.wake' }]",
             "no entity in this scene is called \"b\"",
         ),
@@ -857,6 +866,14 @@ fn editors_get_a_schema_of_scenes() {
             true,
         ),
         ("mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = []", true),
+        (
+            "mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = [{ do = 'mods.ui.add' }]",
+            true,
+        ),
+        (
+            "mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = [{ do = 'mods.ui.ad' }]",
+            false,
+        ),
         (
             "mods.ui.enemy.speed = 1\non.mods.ui.enemy.hit = [{}]",
             false,

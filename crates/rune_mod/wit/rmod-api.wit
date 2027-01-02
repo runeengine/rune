@@ -26,8 +26,9 @@ interface types {
 	/// - `rmod:component/<mod>/<name>` is a component that the mod describes in its `rmod.toml`.
 	/// - `rmod:resource/<mod>/<name>` is a resource of the mod, and `rmod:event/<mod>/<name>` an event.
 	/// - `rmod:signal/<mod>/<component>/<name>` is an event about an entity with the component, by which the mod says
-	///   what has happened, and `rmod:action/<mod>/<component>/<name>` one by which it is told what to do. The value of
-	///   both is an object. What a project joins a signal to gets its action in the next frame.
+	///   what has happened, and `rmod:action/<mod>/<component>/<name>` one by which it is told what to do.
+	///   `rmod:action/<mod>/<name>` tells the mod itself, and is about no entity. The value of each is an object.
+	///   What a project joins a signal to gets its action in the next frame.
 	/// - `rune:bevy/<type path>` is a type of Bevy, which only Rune has.
 	/// - Any other without `rmod:` or `rune:` before it is one that mods have among themselves.
 	type name = string;

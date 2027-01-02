@@ -9,6 +9,9 @@ use std::fmt;
 const ENTITY: &str = "entity";
 /// The key of the components of mods in an entity, and before the alias in the path of what a mod has.
 const MODS: &str = "mods";
+/// What is wrong with `do` of an action.
+const DO: &str = "`do` must be written as `mods.<mod>.<component>.<action>`, or as `mods.<mod>.<action>` for one of a \
+                  whole mod";
 
 /// The values of components, by whose they are, a mod or a runtime, and by the names of the components.
 pub type Components = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
@@ -54,12 +57,16 @@ pub struct When {
     pub actions: Vec<Action>,
 }
 
-/// What an entity is told to do.
+/// What something is told to do.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Action {
-    /// The name of the entity, in the same scene. Without it, it is the one that gives the signal.
-    pub to: Option<String>,
-    pub action: PartOfMod,
+pub enum Action {
+    OfEntity {
+        /// The name of the entity, in the same scene. Without it, it is the one that gives the signal.
+        to: Option<String>,
+        action: PartOfMod,
+    },
+    /// Of a mod itself, `mods.<alias>.<name>`.
+    OfMod { alias: String, name: String },
 }
 
 /// A signal or an action of a component of a mod, `mods.<alias>.<component>.<name>`.
@@ -77,6 +84,34 @@ impl fmt::Display for PartOfMod {
     }
 }
 
+impl Action {
+    /// Reads `path`, as `do` has it, and `to`.
+    fn parse(path: &str, to: Option<String>) -> Result<Self, String> {
+        let [MODS, alias, rest @ ..] = &path.split('.').collect::<Vec<_>>()[..] else {
+            return Err(DO.to_owned());
+        };
+        let alias = (*alias).to_owned();
+        match rest {
+            [name] if to.is_none() => Ok(Self::OfMod {
+                alias,
+                name: (*name).to_owned(),
+            }),
+            [_] => Err(format!(
+                "`{path}` is for the whole mod, and not for what `to` names"
+            )),
+            [component, name] => {
+                let action = PartOfMod {
+                    alias,
+                    component: (*component).to_owned(),
+                    name: (*name).to_owned(),
+                };
+                Ok(Self::OfEntity { to, action })
+            }
+            _ => Err(DO.to_owned()),
+        }
+    }
+}
+
 impl PartOfMod {
     /// Whether `entity` has the component that it is of.
     fn is_in(&self, entity: &Entity) -> bool {
@@ -90,18 +125,6 @@ impl PartOfMod {
             item_key(&self.alias),
             item_key(&self.component)
         )
-    }
-
-    /// Reads one as [`Display`](fmt::Display) writes it.
-    fn parse(path: &str) -> Option<Self> {
-        let [MODS, alias, component, name] = path.split('.').collect::<Vec<_>>()[..] else {
-            return None;
-        };
-        Some(Self {
-            alias: alias.to_owned(),
-            component: component.to_owned(),
-            name: name.to_owned(),
-        })
     }
 }
 
@@ -162,7 +185,10 @@ impl Scene {
                 let component = signal.component_path();
                 errors.push(format!("`on.{signal}`: it has no `{component}`"));
             }
-            for Action { to, action } in actions {
+            for action in actions {
+                let Action::OfEntity { to, action } = action else {
+                    continue;
+                };
                 let (target, target_is) = match to {
                     None => (entity, "it".to_owned()),
                     Some(name) => match self.find(name) {
@@ -320,16 +346,13 @@ fn read_on(value: Value, on: &mut Vec<When>, errors: &mut Vec<String>) {
 
 fn read_action(value: Value) -> Result<Action, String> {
     let fields = into_table(value).ok_or("each action must be a table")?;
-    let (mut to, mut action) = (None, None);
+    let (mut to, mut path) = (None, None);
     for (key, value) in fields {
         match (key.as_str(), value) {
             ("to", Value::String(name)) => to = Some(name),
             ("to", _) => return Err("`to` must be a string, the name of an entity".to_owned()),
-            ("do", value) => {
-                let path = value.as_str().and_then(PartOfMod::parse);
-                action =
-                    Some(path.ok_or("`do` must be written as `mods.<mod>.<component>.<action>`")?);
-            }
+            ("do", Value::String(value)) => path = Some(value),
+            ("do", _) => return Err(DO.to_owned()),
             _ => {
                 return Err(format!(
                     "there is no `{}`, only `to` and `do`",
@@ -338,8 +361,7 @@ fn read_action(value: Value) -> Result<Action, String> {
             }
         }
     }
-    let action = action.ok_or("`do` is missing")?;
-    Ok(Action { to, action })
+    Action::parse(&path.ok_or("`do` is missing")?, to)
 }
 
 fn into_table(value: Value) -> Option<Map<String, Value>> {
@@ -385,7 +407,8 @@ mod tests {
     fn signals_lead_to_actions() {
         let scene = Scene::parse(
             "[[entity]]\nmods.ui.button = {}\non.mods.ui.button.pressed = [\n\
-             { to = 'gate', do = 'mods.castle.door.open' }, { do = 'mods.ui.button.hide' }]\n\
+             { to = 'gate', do = 'mods.castle.door.open' }, { do = 'mods.ui.button.hide' }, \
+             { do = 'mods.score.add' }]\n\
              [[entity]]\nname = 'gate'\nmods.castle.door = {}\n",
         )
         .unwrap();
@@ -393,17 +416,21 @@ mod tests {
             panic!("{scene:?}");
         };
         assert_eq!(signal.to_string(), "mods.ui.button.pressed");
-        let actions: Vec<_> = actions
-            .iter()
-            .map(|action| (action.to.as_deref(), action.action.to_string()))
-            .collect();
-        assert_eq!(
-            actions,
-            [
-                (Some("gate"), "mods.castle.door.open".to_owned()),
-                (None, "mods.ui.button.hide".to_owned())
-            ]
-        );
+        let of_entity = |to: Option<&str>, [alias, component, name]: [&str; 3]| Action::OfEntity {
+            to: to.map(str::to_owned),
+            action: PartOfMod {
+                alias: alias.to_owned(),
+                component: component.to_owned(),
+                name: name.to_owned(),
+            },
+        };
+        let add = Action::OfMod {
+            alias: "score".to_owned(),
+            name: "add".to_owned(),
+        };
+        let open = of_entity(Some("gate"), ["castle", "door", "open"]);
+        let hide = of_entity(None, ["ui", "button", "hide"]);
+        assert_eq!(*actions, [open, hide, add]);
     }
 
     #[test]
@@ -445,7 +472,8 @@ mod tests {
             ),
             (
                 "[[entity]]\nmods.a.b = {}\non.mods.a.b.c = [1, {}, { do = 1 }, { do = 'a.b.c' }, \
-                 { to = 1, do = 'mods.a.b.d' }, { do = 'mods.a.b.d', with = {} }]",
+                 { to = 1, do = 'mods.a.b.d' }, { do = 'mods.a.b.d', with = {} }, \
+                 { to = 'x', do = 'mods.a.d' }, { do = 'mods.a' }, { do = 'mods.a.b.c.d' }]",
                 &[
                     "`on.mods.a.b.c`: each action must",
                     "`do` is missing",
@@ -453,6 +481,9 @@ mod tests {
                     "`do` must be",
                     "`to` must",
                     "no `with`",
+                    "`mods.a.d` is for the whole mod",
+                    "`do` must be",
+                    "`do` must be",
                 ],
             ),
             (

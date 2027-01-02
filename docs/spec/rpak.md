@@ -212,7 +212,10 @@ scene = "camp"                           # all that is in scenes/camp.toml
 
 [[entity]]
 mods.ui.button = {}
-on.mods.ui.button.pressed = [{ to = "boss", do = "mods.enemies.enemy.wake" }]
+on.mods.ui.button.pressed = [
+    { to = "boss", do = "mods.enemies.enemy.wake" },
+    { do = "mods.enemies.alert" },       # for the whole mod
+]
 ```
 
 The top level must have nothing but `[[entity]]`, and an entity nothing but these, all of which are optional:
@@ -256,12 +259,12 @@ tables with nothing but
 
 | Key | | |
 |---|---|---|
-| `do` | Required | The action, as `mods.<alias>.<component>.<action>` |
-| `to` | Optional | The `name` of the entity that is told to do it, in the same scene. Without it, it is the entity itself |
+| `do` | Required | The action, as `mods.<alias>.<component>.<action>`, or `mods.<alias>.<action>` for [one of the mod itself](rmod.md#actionsname) |
+| `to` | Optional | The `name` of the entity that is told to do it, in the same scene. Without it, it is the entity itself. It must not be there for an action of a mod itself |
 
-- The entity must have the component of the signal in the scene, and the one of `to` that of the action. Their mods must
-  declare both.
-- When the entity gives the signal, each entity in the list is told once to do its action. In which order is up to the
+- The entity must have the component of the signal in the scene, and the one that is told that of the action, unless
+  a mod itself is. Their mods must declare both.
+- When the entity gives the signal, each in the list is told once to do its action. In which order is up to the
   runtime, and how mods give signals and learn of actions.
 - Where a scene is [in several entities](#scenes-in-scenes), `to` is the one that was placed with the entity.
 - An entity that is gone is told nothing.

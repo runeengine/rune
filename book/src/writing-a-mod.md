@@ -471,6 +471,15 @@ fn stop(stop: EventReader<Stop>, enemies: Query<Mut<Enemy>>) {
 }
 ```
 
+What is not for one entity, such as to add to a score, is an action of the mod itself. It is declared as `[actions.add]`,
+and its event, `rmod:action/my_mod/add`, is about no entity:
+
+```rust
+fn add(add: EventReader<Add>, mut score: ResMut<Score>) {
+    score.0 += add.read().count() as u32;
+}
+```
+
 - **Write signals with `write_about`.** One that does not say which entity it is about leads to nothing.
 - **`get` of a query** gives what the entity has, or `None` if it does not fit or is gone.
 - **An action comes one frame after the signal**, also if the entity that gave it is gone by then.

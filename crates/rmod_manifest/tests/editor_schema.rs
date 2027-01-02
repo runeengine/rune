@@ -33,6 +33,7 @@ fn it_takes_what_is_read() {
         with("[config]\nschema = \"config.schema.json\"\n"),
         with("[components.a-b_1]\nschema = \"a.json\"\n[components.b]\nschema = \"b/b.json\"\n"),
         with("[components]\n"),
+        with("[actions.a-b_1]\n[actions.b]\ndescription = \"B\"\n"),
         with(
             "[components.a]\nschema = \"a.json\"\nsignals.a-b_1 = {}\nactions.b.description = \"B\"\n",
         ),
@@ -79,6 +80,9 @@ fn it_refuses_common_mistakes() {
         with("[components.a]\nschema = \"a.json\"\nsignals = [\"b\"]\n"),
         with("[components.a]\nschema = \"a.json\"\nsignals.B = {}\n"),
         with("[components.a]\nschema = \"a.json\"\nactions.b = { name = \"b\" }\n"),
+        with("[actions]\na = \"b\"\n"),
+        with("[actions.A]\n"),
+        with("[signals.a]\n"),
         with("[dependencies]\nb = \"@a/b\"\n"),
         with("[dependencies]\n\"@a/b\" = \"1\"\n"),
         with("[dependencies]\nb = {}\n"),

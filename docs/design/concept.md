@@ -103,7 +103,7 @@ This is apart from being buildless. A game in plain JavaScript is buildless, and
 | Choose mods, from a registry or a directory | Yes |
 | [Configure them and give them assets](mod-config.md) | Yes |
 | [Place what they define](placing.md) in scenes | Yes |
-| [Connect](connecting.md) what is placed | Yes, for entities. Not yet for [a whole mod](connecting.md#actions-of-a-whole-mod), nor with values |
+| [Connect](connecting.md) what is placed | Yes, but not yet with [values](connecting.md#values) |
 | Have code that a mod asks for | Not designed |
 
 Until all of it is there, many games need a mod of their own, and so a build of that mod.

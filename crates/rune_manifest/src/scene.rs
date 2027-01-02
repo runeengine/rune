@@ -1,7 +1,7 @@
 //! What Rune has in the scenes of a project: components of its own, and what the runtime gets of a scene.
 
 use crate::RUNTIME_NAME;
-use rpak_manifest::{PartOfMod, Scene, When};
+use rpak_manifest::{Action, PartOfMod, Scene, When};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -27,6 +27,11 @@ fn action_name(name: &str, component: &str, action: &str) -> String {
     format!("rmod:action/{name}/{component}/{action}")
 }
 
+/// The event by which the mod whose own name is `name` is itself told to do `action`.
+fn mod_action_name(name: &str, action: &str) -> String {
+    format!("rmod:action/{name}/{action}")
+}
+
 /// What the runtime gets of `scenes`, which are by their names. `mod_name` gives the own name of a mod by the alias
 /// that the project has for it. Nothing else is checked.
 ///
@@ -36,7 +41,10 @@ fn action_name(name: &str, component: &str, action: &str) -> String {
 ///     { "name": "boss", "rune": { "camera": {} }, "components": { "rmod:component/a/b": {} } },
 ///     {
 ///       "components": { "rmod:component/c/d": {} },
-///       "on": { "rmod:signal/c/d/pressed": [{ "to": 0, "do": "rmod:action/a/b/open" }] }
+///       "on": { "rmod:signal/c/d/pressed": [
+///         { "to": 0, "do": "rmod:action/a/b/open" },
+///         { "do": "rmod:action/e/add" }
+///       ] }
 ///     },
 ///     { "scene": "camp" }
 ///   ],
@@ -44,7 +52,7 @@ fn action_name(name: &str, component: &str, action: &str) -> String {
 /// }
 /// ```
 ///
-/// `to` is the place of an entity in its scene, or missing for the entity itself.
+/// `to` is the place of an entity in its scene. Without it, the action is of a whole mod.
 pub fn scenes_to_json<'a>(
     scenes: &BTreeMap<String, Scene>,
     mod_name: impl Fn(&str) -> Option<&'a str>,
@@ -76,15 +84,20 @@ pub fn scenes_to_json<'a>(
             for When { signal, actions } in &entity.on {
                 let mut list = Vec::new();
                 for action in actions {
-                    let mut fields = Map::new();
-                    if let Some(to) = &action.to {
-                        let missing = || failed(format!("no entity is called {to:?}"));
-                        let index = scene.find(to).ok_or_else(missing)?;
-                        fields.insert("to".to_owned(), json!(index));
-                    }
-                    let name = event(&action.action, action_name)?;
-                    fields.insert("do".to_owned(), json!(name));
-                    list.push(Value::Object(fields));
+                    list.push(match action {
+                        Action::OfEntity { to, action } => {
+                            let to = match to {
+                                Some(to) => scene
+                                    .find(to)
+                                    .ok_or_else(|| failed(format!("no entity is called {to:?}")))?,
+                                None => index,
+                            };
+                            json!({ "to": to, "do": event(action, action_name)? })
+                        }
+                        Action::OfMod { alias, name } => {
+                            json!({ "do": mod_action_name(mod_name(alias)?, name) })
+                        }
+                    });
                 }
                 on.insert(event(signal, signal_name)?, list.into());
             }
@@ -121,7 +134,7 @@ mod tests {
             "[[entity]]\nname = 'boss'\nmods.foes.enemy = { speed = 5 }\n\
              rune.transform = { position = [1, 2] }\nother.light = {}\n[[entity]]\nscene = 'camp'\n\
              [[entity]]\nmods.foes.drum = {}\non.mods.foes.drum.hit = [\n\
-             { to = 'boss', do = 'mods.foes.enemy.wake' }, { do = 'mods.foes.drum.stop' }]\n",
+             { to = 'boss', do = 'mods.foes.enemy.wake' }, { do = 'mods.foes.drum.stop' }, { do = 'mods.foes.flee' }]\n",
         );
         let scenes = [("main".to_owned(), scene.unwrap())].into();
         let name = |alias: &str| (alias == "foes").then_some("@alice/enemies");
@@ -138,7 +151,8 @@ mod tests {
                     "components": { "rmod:component/@alice/enemies/drum": {} },
                     "on": { "rmod:signal/@alice/enemies/drum/hit": [
                         { "to": 0, "do": "rmod:action/@alice/enemies/enemy/wake" },
-                        { "do": "rmod:action/@alice/enemies/drum/stop" }
+                        { "to": 2, "do": "rmod:action/@alice/enemies/drum/stop" },
+                        { "do": "rmod:action/@alice/enemies/flee" }
                     ] }
                 }
             ] })

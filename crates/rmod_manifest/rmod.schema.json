@@ -89,6 +89,10 @@
         }
       }
     },
+    "actions": {
+      "description": "What the mod itself can be told to do, by names such as `pause`. Projects join signals to them",
+      "$ref": "#/$defs/signals"
+    },
     "dependencies": {
       "description": "The mods this one needs, by names that only this file uses",
       "type": "object",

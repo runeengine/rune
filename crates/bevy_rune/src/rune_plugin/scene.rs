@@ -55,7 +55,7 @@ struct SceneEntity {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SceneAction {
-    /// The place in the scene of the entity that is told to do it, if that is another one.
+    /// The place in the scene of the entity that is told to do it. Without it, that is a mod itself.
     to: Option<usize>,
     /// The event of the action.
     r#do: String,
@@ -290,7 +290,7 @@ impl Spawner<'_, '_> {
         // Once all are there, since any can be told to do something.
         for (entity, id) in of_scene.iter().zip(&entities) {
             if !entity.on.is_empty() {
-                let connected = connected(entity, *id, &entities);
+                let connected = connected(entity, &entities);
                 self.commands.entity(*id).insert(connected);
             }
         }
@@ -342,16 +342,17 @@ impl Spawner<'_, '_> {
     }
 }
 
-/// What `entity`, which is spawned as `id`, is joined to, if `entities` are those of its scene.
-fn connected(entity: &SceneEntity, id: Entity, entities: &[Entity]) -> Connected {
+/// What `entity` is joined to, if `entities` are those of its scene.
+fn connected(entity: &SceneEntity, entities: &[Entity]) -> Connected {
     let mut connected = Connected::default();
     for (signal, actions) in &entity.on {
         for SceneAction { to, r#do } in actions {
-            let to = to.map_or(Some(&id), |index| entities.get(index));
-            match to {
-                Some(to) => connected.add(signal, *to, r#do),
-                None => error!("`{signal}` leads to an entity that is not in its scene"),
+            let to = to.map(|index| entities.get(index).copied());
+            if to == Some(None) {
+                error!("`{signal}` leads to an entity that is not in its scene");
+                continue;
             }
+            connected.add(signal, to.flatten(), r#do);
         }
     }
     connected

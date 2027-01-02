@@ -120,7 +120,7 @@ fn setup(app: &mut App) {
     }
     if cfg!(feature = "scene") {
         app.add_systems(Schedule::Startup, show_scene);
-        app.add_systems(Schedule::Update, next_scene);
+        app.add_systems(Schedule::Update, (next_scene, say_placed).chain());
         return;
     }
     app.add_systems(Schedule::Startup, spawn);
@@ -329,13 +329,35 @@ fn show_scene(commands: Commands) {
     commands.spawn(Scene { name });
 }
 
-/// Says what was placed, and goes from the first scene to the second.
-fn next_scene(placed: Query<Ref<Placed>>, mut scenes: Query<Mut<Scene>>) {
-    for placed in placed {
+/// The signal of what a scene places, that it is there.
+#[derive(Serialize)]
+struct Shown {}
+
+impl Event for Shown {
+    const NAME: &'static str = "rmod:signal/bench/placed/shown";
+}
+
+/// The action of this mod, to go from the first scene to the second.
+#[derive(Deserialize)]
+struct Next {}
+
+impl Event for Next {
+    const NAME: &'static str = "rmod:action/bench/next";
+}
+
+/// Says what was placed, in every frame.
+fn say_placed(placed: Query<(Entity, Ref<Placed>)>, shown: EventWriter<Shown>) {
+    for (entity, placed) in placed {
         println!("scene: {}", placed.0);
-        if let Some(mut scene) = scenes.next() {
-            scene.name = "two".to_owned();
-        }
+        shown.write_about(&entity, Shown {});
+    }
+}
+
+fn next_scene(next: EventReader<Next>, mut scenes: Query<Mut<Scene>>) {
+    if let Some((entity, Next {})) = next.read().next() {
+        assert!(entity.is_none());
+        let mut scene = scenes.next().expect("it is there from the start");
+        scene.name = "two".to_owned();
     }
 }
 

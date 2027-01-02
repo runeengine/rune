@@ -1,6 +1,6 @@
 # Connecting what a project places
 
-Status: built for entities, the first two of [the steps](#steps). Actions of a whole mod, and values, are designed.
+Status: built, but for [values](#values), the last of [the steps](#steps).
 
 "When the button is pressed, open the door", with a button and a door of mods whose authors do not know each other,
 and without code. The project [places](placing.md) both, and says which button opens which door. That is
@@ -11,7 +11,7 @@ and without code. The project [places](placing.md) both, and says which button o
 1. A mod says in `rmod.toml` which **signals** its components give, and which **actions** they take.
 2. A scene joins them: `on` of an entity says what happens when one of its components gives a signal.
 3. `rune` checks that all of these exist before anything runs.
-4. The runtime passes them on. To a mod, both are [events](mod-api.md#events) about an entity.
+4. The runtime passes them on. To a mod, both are [events](mod-api.md#events).
 
 ```toml
 # rmod.toml of @alice/ui
@@ -128,7 +128,7 @@ Where [scenes are checked](placing.md#checking), by `rune run` before a runtime 
 says what there is instead:
 
 ```text
-error: scenes/main.toml: entity 1: `on.mods.ui.button.pushed`: `@alice/ui` has the signal `pressed` for `button`
+error: scenes/main.toml: entity 1: `on.mods.ui.button.pushed`: `@alice/ui` has no such signal for `button`, but `pressed`
 error: scenes/main.toml: entity 1: `on.mods.ui.button.pressed`: no entity in this scene is called `gaet`
 error: scenes/main.toml: entity 1: `on.mods.ui.button.pressed`: entity 2 ("gate") has no `mods.castle.door`
 ```
@@ -138,7 +138,8 @@ error: scenes/main.toml: entity 1: `on.mods.ui.button.pressed`: entity 2 ("gate"
 - **Circles are allowed**: two lamps that switch each other on are not a mistake that `rune` could tell from a clock.
   Each step takes a frame, so nothing hangs.
 - **The [schema for editors](placing.md#writing-one)** has `on` with what the project's mods have, and all actions for
-  `do`. That an entity has the component is not in it, nor the names for `to`.
+  `do`. That an entity has the component is not in it, nor the names for `to`, nor that an action of a whole
+  mod has none.
 
 ## How they travel
 
@@ -173,14 +174,15 @@ fn open(open: EventReader<Open>, doors: Query<Mut<Door>>) {
 - **A frame later**, always. Passing them on within the frame would depend on the order in which mods run.
 - **The last signal of an entity counts**, also if it is despawned in the same frame: a coin that is taken is gone by
   the time that it is passed on. So the runtime keeps what such an entity was joined to until then.
-- **Actions of a whole mod** are events about no entity.
+- **Actions of a whole mod** are events about no entity, `rmod:action/@carol/score/add`. So a mod reads them without a
+  query.
 - **A signal that the project joins to nothing** is an event that nobody reads.
 
 The runtime finds the entity for `to` when it spawns the scene, since only then it knows which of ten gates it is. If
 it is gone by the time of the signal, nothing happens. Without `on` in any scene, nothing runs for it.
 
 In the JSON of [all scenes](placing.md#passing-them-to-the-runtime), an entity has `on` with the full names and, for
-`to`, the number of the entity in its scene.
+`to`, the number of the entity in its scene, which may be itself. Without it, the action is of a whole mod.
 
 ## Steps
 
@@ -190,7 +192,7 @@ Each is of use without the next.
    and shown on its pages.
 2. **In scenes** (done): `on` with `do` and `to`, checked by `rune run` and `rune pack`, in the schema for editors, and
    passed on by the runtime. `hello_web` has an example, and the book a part on it.
-3. **Actions of a whole mod**.
+3. **Actions of a whole mod** (done): `[actions.<name>]` in `rmod.toml`, and `do` without a component.
 4. **Values**: `schema` of an action, and `with`.
 
 ## Not taken

@@ -62,7 +62,7 @@ fn write(dir: &Path, name: &str, contents: &[u8]) -> Result<(), String> {
 }
 
 /// The JSON Schema of the scenes of a project with `mods`. It says what [reading them](crate::scenes::read) checks, but
-/// not that names are there once, and scenes and assets at all.
+/// not that names are there once, scenes, assets and what `to` names at all, and that actions of whole mods have no `to`.
 fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, String> {
     let in_entity = ["properties", "entity", "items", "properties"];
     // A table that has only `properties`.
@@ -74,6 +74,14 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
         })
     };
 
+    // An action that is written as `path`.
+    let known = |path: String, info: &rmod::ActionInfo| {
+        let mut known = json!({ "const": path });
+        if let Some(description) = &info.description {
+            known["description"] = json!(description);
+        }
+        known
+    };
     let mut of_mods = Map::new();
     // By alias, and the actions as they are written in `do`.
     let mut signals = Map::new();
@@ -108,12 +116,11 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
                 of_components.insert(name.clone(), only(lists.collect()));
             }
             for (action, info) in &component.actions {
-                let mut known = json!({ "const": format!("mods.{alias}.{name}.{action}") });
-                if let Some(description) = &info.description {
-                    known["description"] = json!(description);
-                }
-                actions.push(known);
+                actions.push(known(format!("mods.{alias}.{name}.{action}"), info));
             }
+        }
+        for (action, info) in &manifest.actions {
+            actions.push(known(format!("mods.{alias}.{action}"), info));
         }
         if !of_components.is_empty() {
             signals.insert(alias.clone(), only(of_components));
@@ -173,7 +180,7 @@ fn scene_schema(manifest: &Manifest, mods: &[ResolvedMod]) -> Result<Value, Stri
                 "type": "object",
                 "properties": {
                     "to": { "type": "string", "description": "The name of an entity in this scene. Without it, it is this one" },
-                    "do": { "description": "`mods.<mod>.<component>.<action>`" },
+                    "do": { "description": "`mods.<mod>.<component>.<action>`, or `mods.<mod>.<action>` for one of a whole mod, without `to`" },
                 },
                 "required": ["do"],
                 "additionalProperties": false,

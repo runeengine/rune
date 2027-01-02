@@ -61,6 +61,8 @@ mods.castle.door = {}
 - `on` is written at the entity that gives the signal, with the path of its component and the name of the signal.
 - `do` is what should be done, `mods.<mod>.<component>.<action>`.
 - `to` is the `name` of the entity that does it, in the same scene. Without it, it is the entity itself.
+- Some actions are for a whole mod, such as to add to a score, and not for one entity. They are written without a
+  component, and without `to`: `{ do = "mods.score.add" }`. These work from any scene.
 - The list can have several, such as for two doors. All of them are told in the next frame, in no certain order.
 - In a [scene that is placed several times](#scenes-in-scenes), each button opens the door that was placed with it.
 
