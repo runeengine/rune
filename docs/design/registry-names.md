@@ -49,17 +49,20 @@ rmod:component/mods.example.com:alice/enemies/enemy
 
 ### In paths
 
-In `deps/` and in the store, the host is a directory of its own, for `rmod.io` too:
+In `deps/` and in the store, the first directory says which registry the name is from, for `rmod.io` too. It is `local` for names
+that are in none:
 
 | Name | Directory |
 |---|---|
 | `alice/enemies` | `deps/rmod.io/alice/enemies/` |
 | `mods.example.com:alice/enemies` | `deps/mods.example.com/alice/enemies/` |
-| `enemies` | `deps/enemies/` |
+| `enemies` | `deps/local/enemies/` |
 
 - **There is no `:`**, as Windows allows none in the name of a file, and [the format](../spec/rmod.md#paths) none in a path.
-- **The name follows from the directory**: only a host has a `.`. Without `rmod.io`, `deps/alice/enemies/` could also be a directory
-  inside a mod called `alice`.
+- **The name follows from the directory**: below `local` it is one directory, and below a host two. Without the first,
+  `deps/alice/enemies/` could also be a directory inside a mod called `alice`.
+- **Each level has one kind of thing**: hosts and mods are not side by side. `local` cannot be a host, as it has no `.`.
+- **It goes by the name, not by `source`** in the lockfile: an `alice/enemies` that was added to the store by hand is below `rmod.io`.
 
 ### Without an `@`
 
