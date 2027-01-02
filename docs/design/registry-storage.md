@@ -104,7 +104,7 @@ Pro plans. So the client takes it apart:
    as it has to would break archives, and stores it only if the hash and size are right.
 4. The client asks to publish. The registry reads the manifest, lockfile, configs, scenes and schemas, and makes the checks
    that reading an archive does.
-5. Mods that are left out have to be from a [known registry](rpak-mods.md#known-registries), which has to have them with the
+5. Mods that are left out have to be from a registry where [they can be](rpak-mods.md#known-registries), which has to have them with the
    name, version and content hash of the lockfile. Those of any other have to be in the rpak. If the files of one are not
    stored here yet, as it is from a registry that does not share the bucket, they are downloaded and stored.
 6. The blobs are marked as needed by this version, and only then is it recorded.

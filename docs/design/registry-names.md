@@ -86,10 +86,58 @@ left is the host of a registry, which is [only asked if it is known or set up](r
   not. It knows its host from a setting, as it may be reached by another.
 - **Dependencies can be in other registries.** That they are there is checked where they are. Today all have to be in the
   same one.
-- **A known registry takes only dependencies in known registries**, as not everyone could get the others. One of a company can allow
-  its own and the known ones.
+- **A registry whose mods [can be left out](rpak-mods.md#known-registries) takes only dependencies in such registries**, as the others
+  may not be there for everyone, or for long. One of a company can allow its own as well.
 - **The same mod in two registries is two mods**, with a name each, and so with other content hashes. Their components are not the same
   either. An author should choose one.
+
+## GitHub
+
+Mods can come from releases on GitHub too, without a registry. Nothing does this today. It fits the same rule:
+`github.com` is a host like any other, with [another API](rpak-mods.md#known-registries).
+
+```toml
+[mods]
+enemies = "github.com/@alice/enemies@0.1"     # github.com/alice/enemies
+```
+
+| | |
+|---|---|
+| The mod | The repository `alice/enemies`. One has one mod |
+| Its versions | Releases with the tag `v<version>`, as in `v0.1.2`. Drafts and other tags are passed over |
+| The files | The one `.rmod` that is attached to the release. With none, or several, there is no such version |
+| `source` in the lockfile | `registry`, as the name says the rest |
+
+- **The mod calls itself that** in its `rmod.toml`, and its version is that of the tag, or it is refused. So a fork has to
+  take its own name, and a mod that is in `rmod.io` as well is [another mod](#publishing).
+- **Nothing is built.** Repositories have the source, and seldom the component. The author attaches what was packaged, best from
+  CI.
+- **What a version depends on** is only in its archive, as GitHub has no index of it. scribe downloads those it considers, the
+  newest first, and keeps them in the store.
+- **Nothing can be yanked.** An author can only delete a release.
+- **Some repositories cannot be named**: those with a `.`, and owners with a `_`, have no name that a mod can have. Upper case
+  does not matter to GitHub, so names are written in lower case.
+- **60 requests an hour** is what GitHub's API allows without signing in, for each address. A lockfile keeps them few: what is
+  locked and stored asks for nothing. A token can be given as for registries, with `scribe login`.
+
+### What it is not good for
+
+An author can delete a release or the repository, and change what is attached unless the repository has
+[immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases). Changed files are
+noticed by their content hash, but are gone all the same. So
+
+- **`rune pack` always puts these mods in the rpak.** Whoever gets it never asks GitHub, and it runs when the release is gone.
+- **Browsers need not ask it either**, and could not: release files come without CORS headers (tried in January 2027).
+- **Mods in `rmod.io` cannot depend on them**, by the [rule for publishing](#publishing). Mods on GitHub can depend on those in
+  `rmod.io`.
+
+For a mod that others are to build on, a registry is the better place.
+
+### Commits
+
+A commit or branch, such as a fix in a fork, cannot be named. It would take building the mod on the machine of whoever uses it, with
+the tools it needs, and running its build scripts. Cloning it and giving its `path` does the same today. If it is ever added, it is
+for projects only, with a `source` of its own in the lockfile, and such mods are put in the rpak too.
 
 ## Why not
 
@@ -120,6 +168,7 @@ published in earnest. Mods in `rmod.io` keep their names.
 1. Names with a host in `rmod_manifest` and `rpak_manifest`, and in both specifications.
 2. `source` in the lockfile, the setting for addresses, and asking several registries in `scribe`.
 3. The checks when publishing, in `rmod_registry`.
+4. [GitHub](#github), which needs nothing else of this to wait for it.
 
 ## Open questions
 

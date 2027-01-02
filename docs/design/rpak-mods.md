@@ -53,8 +53,8 @@ send requests to wherever it says, such as to a server in the user's own network
 
 - **Asked**: the [known registries](#known-registries), and those that the user has set up.
 - **Any other**: refused, naming the registry and the mods that are wanted from it.
-- **`rune pack` leaves out only mods of known registries** unless told otherwise, so that what it makes runs
-  for everyone. It says which mods it put in because their registry is not one.
+- **`rune pack` leaves out only mods of known registries that keep them for good**, unless told otherwise, so that what it
+  makes runs for everyone. It says which others it put in.
 
 ### Known registries
 
@@ -69,14 +69,21 @@ list, not to the format.
 - **An older Rune does not know a newer registry.** It refuses as above, and says that a newer Rune may know it, or that
   the user can add it.
 
-To be on it, a registry
+Each entry says two things apart:
+
+| | Is asked for mods | Mods are left out of rpaks |
+|---|---|---|
+| `rmod.io` | Yes | Yes |
+| `github.com`, [once it is supported](registry-names.md#github) | Yes | No |
+
+For its mods to be left out, a registry
 
 - keeps every version, with the same files, for good;
 - can be read by anyone, over HTTPS and [from any page](#what-the-registry-has-to-allow);
 - is run by someone who answers for what is in it, and removes malware.
 
-Each entry says two things apart: whether the registry is asked, and whether `rune pack` leaves its mods out. One that is
-to go from the list first loses only the second, so that rpaks that are around still run.
+One that is to go from the list is still asked at first, but its mods are no longer left out, so that rpaks that are around
+still run.
 
 **Another API** than that of [`rmod_api`](../../crates/rmod_api) is possible. The entry in the list, or the setting of the user, says which
 one a registry has, and scribe and the page need a client for it. All else stays, since files are checked by content hash
