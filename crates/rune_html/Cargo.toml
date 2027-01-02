@@ -1,0 +1,36 @@
+[package]
+name = "runeengine_html"
+description = "The window `rune run` shows web exports of game engines in, with an engine of its own"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Only an executable, which is to come with CEF (see docs/design/html-engine.md).
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.rune]
+release = "own"
+
+[features]
+# Building the executable, for which the crate `cef` downloads hundreds of MB.
+cef = ["dep:cef"]
+
+[lib]
+name = "rune_html"
+
+[[bin]]
+name = "rune-html"
+path = "src/main.rs"
+# It could not start without CEF next to it.
+test = false
+required-features = ["cef"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cef = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

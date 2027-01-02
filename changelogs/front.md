@@ -54,6 +54,8 @@ The `rune` command, `runeengine_cli`. Kept by the rules of
   projects with the export in `assets` and `html = "1"` in `[compat]`. They run in the browser. An rpak that is
   not the one of its name that was run before only gets the saves of that one if the user says so.
   Experimental: what `html = "1"` means may change.
+- With `RUNE_HTML_ENGINE` set to the directory of an engine, `rune run` shows such games in a window of their
+  own. The engine has to be built from source for now, and only works on Linux.
 - `rune self uninstall --dry-run` says what would be removed, without asking or removing anything.
 
 - Mods that other mods depend on need not be in `rune.toml`: `rune run`, `rune pack` and

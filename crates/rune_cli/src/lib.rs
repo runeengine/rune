@@ -129,10 +129,10 @@ fn html_command(
     };
     let result = match refused {
         Some(option) => Err(format!(
-            "a project for `{}` runs in the browser, and cannot be run with {option}",
+            "a project for `{}` is a web export of another engine, and cannot be run with {option}",
             rpak_site::RUNTIME_NAME
         )),
-        None => html::run(project_dir, source),
+        None => html::run(project_dir, source, args.web),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -8,3 +8,4 @@
 ### Added
 
 - First version, with what `rune run` did itself.
+- `Address::id`, for the directory of a game's saves.

@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use xtask::commit_msg::Report;
 use xtask::index::{self, KEY_PASSWORD_ENV, SigningKey};
-use xtask::{build_mod, commit_msg, language, package, pre_commit, pre_push, setup, tsc, versions};
+use xtask::{
+    build_mod, commit_msg, html_engine, language, package, pre_commit, pre_push, setup, tsc,
+    versions,
+};
 
 /// Release tasks: packaging runtimes and publishing their signed index. Also checks commits
 /// and their messages.
@@ -26,6 +29,14 @@ enum Task {
     BuildMod {
         /// Mod directories, with the rmod.toml and the crate of each
         dirs: Vec<PathBuf>,
+    },
+    /// Build the engine that shows web exports of other engines, for RUNE_HTML_ENGINE. Downloads
+    /// CEF, which takes hundreds of MB, unless it is in CEF_PATH
+    HtmlEngine {
+        /// Directory to put it in: a new one, or one with an engine to replace
+        out: PathBuf,
+        #[arg(long)]
+        release: bool,
     },
     /// Install tsc 7, the compiler of TypeScript, in .tools of the clone, unless PATH has it
     InstallTsc,
@@ -161,6 +172,7 @@ fn run(task: Task) -> xtask::Result<()> {
         Task::BuildMod { dirs } => build_mod::build_mods(build_mod::repository(), &dirs)?,
         #[cfg(feature = "web")]
         Task::Web { task } => xtask::web::run(task)?,
+        Task::HtmlEngine { out, release } => html_engine::build(&out, release)?,
         Task::InstallTsc => tsc::install(commit_msg::root()?.as_ref())?,
         Task::PackageRuntime {
             exe,

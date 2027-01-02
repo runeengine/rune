@@ -1,5 +1,6 @@
 //! `rune run` for projects of the runtime `html`: web exports of other engines, which are served to
-//! the user's browser (see `docs/design/web-exports.md`). It takes no toolchain.
+//! a window of their own (see `docs/design/html-engine.md`) or the user's browser (see
+//! `docs/design/web-exports.md`). It takes no toolchain.
 
 use crate::html_saves;
 use rpak::ASSETS_DIR;
@@ -7,12 +8,16 @@ use rpak_html_server::{Address, Server};
 use rpak_saves::{Files, GameId};
 use rpak_site::{RUNTIME_NAME, Settings, Site, VERSION};
 use rune_manifest::{MANIFEST_FILE_NAME, Manifest};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Environment variable that, set to `0`, leaves opening the page to the user, as with
 /// `rune run --web`.
 const OPEN_ENV: &str = "RUNE_WEB_OPEN";
+
+/// Environment variable with the directory of the engine to show games in, `rune-html` with the files of
+/// CEF. There is none to download yet, so without it games are shown in the browser.
+const ENGINE_ENV: &str = "RUNE_HTML_ENGINE";
 
 /// Whether the project in `dir` is run here: it is for `html`, and not for Rune. One that cannot be
 /// read is not, and fails as those of Rune do.
@@ -34,44 +39,62 @@ pub enum Source {
     File { sha256: String },
 }
 
-/// Serves the project in `dir`, and opens it, until the process is stopped.
-pub fn run(dir: &Path, source: &Source) -> Result<(), String> {
+/// Serves the project in `dir`, and opens it, until its window is closed or the process is stopped. With
+/// `browser` it is opened in the user's browser even if there is an engine.
+pub fn run(dir: &Path, source: &Source, browser: bool) -> Result<(), String> {
+    let engine = std::env::var_os(ENGINE_ENV).filter(|engine| !engine.is_empty() && !browser);
+    let engine = engine
+        .map(|dir| Engine::find(Path::new(&dir)))
+        .transpose()?;
     // Links and `..` out of the way: the address follows from the path, and saves from that.
     let dir = dir
         .canonicalize()
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    let (site, game) = match source {
+    let home = scribe::RuneHome::from_env().map_err(|e| e.to_string())?;
+    let html_dir = home.html_dir();
+    let (Project { site, project, .. }, game) = match source {
         Source::Directory => {
             let project = load(&dir)?;
             if project.excluded > 0 {
                 let excluded = project.excluded;
                 println!("Left out of assets, as `rune pack` does: {excluded} file(s)");
             }
-            (project.site, GameId::of_directory(&dir))
+            (project, GameId::of_directory(&dir))
         }
         Source::File { sha256 } => {
-            let (site, name) = load_unpacked(&dir)?;
-            let home = scribe::RuneHome::from_env().map_err(|e| e.to_string())?;
-            let game = html_saves::choose(&Files::new(home.html_dir()), &name, sha256)?;
-            (site, game)
+            let project = load_unpacked(&dir)?;
+            let name = &project.project.name;
+            let game = html_saves::choose(&Files::new(&html_dir), name, sha256)?;
+            (project, game)
         }
     };
-    let server = Server::bind(&Address::of(game.hash()), dir.join(ASSETS_DIR), site)
+    let address = Address::of(game.hash());
+    let server = Server::bind(&address, dir.join(ASSETS_DIR), site)
         .map_err(|e| e.to_string())?
         .on_error(|e| eprintln!("error: {e}"));
     let url = server.url();
-    println!("Open {url}");
-    let server = match source {
-        Source::Directory => {
-            println!("Reload the page to see changes; press Ctrl+C to stop.");
-            // The engine may have exported other files since.
-            server.reload_with(move || load(&dir).map(|project| project.site))
-        }
-        Source::File { .. } => {
-            println!("Press Ctrl+C to stop.");
-            server
-        }
+    let author = matches!(source, Source::Directory);
+    let server = if author {
+        // The engine may have exported other files since.
+        server.reload_with(move || load(&dir).map(|project| project.site))
+    } else {
+        server
     };
+
+    if let Some(engine) = engine {
+        if author {
+            println!("Ctrl+R in the window shows changes, and F12 the developer tools.");
+        }
+        std::thread::spawn(|| server.run());
+        let store = html_dir.join(address.id());
+        return engine.show(&url, &store, project.display_name(), author);
+    }
+    println!("Open {url}");
+    if author {
+        println!("Reload the page to see changes; press Ctrl+C to stop.");
+    } else {
+        println!("Press Ctrl+C to stop.");
+    }
     if std::env::var(OPEN_ENV).as_deref() != Ok("0") {
         open(&url);
     }
@@ -79,25 +102,69 @@ pub fn run(dir: &Path, source: &Source) -> Result<(), String> {
     Ok(())
 }
 
-/// A project directory.
+/// What shows games in a window of their own.
+struct Engine {
+    exe: PathBuf,
+}
+
+impl Engine {
+    /// The one in the directory `dir`.
+    fn find(dir: &Path) -> Result<Self, String> {
+        let exe = dir.join(format!("rune-html{}", std::env::consts::EXE_SUFFIX));
+        if !exe.is_file() {
+            return Err(format!(
+                "{ENGINE_ENV} is set, and there is no {}",
+                exe.display()
+            ));
+        }
+        Ok(Self { exe })
+    }
+
+    /// Shows the page at `url` until its window is closed, with its saves in the directory `store`. An
+    /// `author` can reload it, and look into it.
+    fn show(&self, url: &str, store: &Path, title: &str, author: bool) -> Result<(), String> {
+        let error = |e| format!("cannot run {}: {e}", self.exe.display());
+        let mut command = Command::new(&self.exe);
+        command
+            .args(["--url", url, "--title", title, "--store"])
+            .arg(store)
+            // It closes the window when this is closed, which it is however this process ends.
+            .stdin(Stdio::piped());
+        if author {
+            command.arg("--author");
+        }
+        let mut window = command.spawn().map_err(error)?;
+        // Waiting would close what it holds itself.
+        let _held = window.stdin.take();
+        let status = window.wait().map_err(error)?;
+        if !status.success() {
+            return Err(format!("the window of the game ended with {status}"));
+        }
+        Ok(())
+    }
+}
+
+/// What is run.
 struct Project {
     site: Site,
+    project: rune_manifest::Project,
     /// How many of its assets are left out.
     excluded: usize,
 }
 
 fn load(dir: &Path) -> Result<Project, String> {
-    let (_, settings) = read(dir)?;
+    let (manifest, settings) = read(dir)?;
     let (files, excluded) = rpak::list_assets(dir).map_err(|e| e.to_string())?;
     let site = Site::new(settings, files).map_err(|e| e.to_string())?;
     Ok(Project {
         site,
+        project: manifest.project,
         excluded: excluded.len(),
     })
 }
 
-/// What the rpak unpacked in `dir` is served as, and the name of its project.
-fn load_unpacked(dir: &Path) -> Result<(Site, String), String> {
+/// Of an rpak, which is unpacked in `dir`.
+fn load_unpacked(dir: &Path) -> Result<Project, String> {
     let (manifest, settings) = read(dir)?;
     let (mut files, hidden) = rpak::list_assets(dir).map_err(|e| e.to_string())?;
     // What was to be left out is not in it: all that is there was packed on purpose.
@@ -107,7 +174,11 @@ fn load_unpacked(dir: &Path) -> Result<(Site, String), String> {
     };
     files.extend(hidden.iter().filter_map(in_assets));
     let site = Site::new(settings, files).map_err(|e| e.to_string())?;
-    Ok((site, manifest.project.name))
+    Ok(Project {
+        site,
+        project: manifest.project,
+        excluded: 0,
+    })
 }
 
 /// Checks the project in `dir` by what [`run`] does.

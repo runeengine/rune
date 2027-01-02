@@ -1,0 +1,73 @@
+# Builds the window that `rune run` shows web exports of other engines in, and runs pages in it
+# (docs/design/html-engine.md).
+#
+# Apart from ci.yml, which releases wait for: it is in none of them yet. Nor does ci.yml build it, since
+# that downloads CEF, hundreds of MB.
+
+name: HTML engine
+
+on:
+  pull_request:
+    paths: &paths
+      - "crates/rune_html/**"
+      - "crates/xtask/src/html_engine.rs"
+      - .cargo/config.toml
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/html-engine.yml
+      - .github/scripts/install-rust.sh
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: html-engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Test HTML engine (Linux)
+    # It has a browser, and so the libraries that CEF needs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Where it is downloaded to, once for all steps.
+      CEF_PATH: ${{ github.workspace }}/target/cef
+      RUNE_HTML_ENGINE: ${{ github.workspace }}/target/html-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust and a linker
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang mold xvfb
+          bash .github/scripts/install-rust.sh
+          rustup component add clippy
+
+      - name: Build
+        run: cargo --locked xtask html-engine "$RUNE_HTML_ENGINE"
+
+      - name: Clippy
+        run: cargo clippy --locked -p runeengine_html --features cef --all-targets -- -D warnings
+
+      # Ubuntu only lets programs that it knows have namespaces, which the sandbox is made of.
+      - name: Allow the sandbox
+        run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Test
+        run: xvfb-run --auto-servernum cargo test --locked -p runeengine_html -- --include-ignored

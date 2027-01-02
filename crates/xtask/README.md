@@ -49,6 +49,9 @@ RUNE_DIST_KEY_PASSWORD=... cargo xtask publish-index --fragments dist --current 
 - `build-mod [<dir>...]`: build mods written in Rust into their mod directories, where `rmod.toml`
   is next to `Cargo.toml`. By default, all those in
   [`examples`](https://github.com/runeengine/rune/tree/main/examples). `setup` does it too.
+- `html-engine [--release] <dir>`: build the engine that `rune run` shows web exports of other engines in,
+  with `RUNE_HTML_ENGINE=<dir>`. On Linux only. It downloads CEF, which takes hundreds of MB, and
+  keeps it in `CEF_PATH` if that is set.
 - `install-tsc`: the part of `setup` that installs `tsc`, the compiler of TypeScript, in `.tools`.
 - `yank --version <v> [--undo] --current <dir> --key <key> [--out <dir>]`: mark a published
   version yanked, or no longer.

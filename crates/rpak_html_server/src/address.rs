@@ -21,6 +21,11 @@ impl Address {
         }
     }
 
+    /// What tells the game from all others in its address, for a directory of its own as well.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     pub fn port(&self) -> u16 {
         self.port
     }
@@ -49,6 +54,7 @@ mod tests {
             address.host(),
             "1700000000000000000000000000000a.localhost:27983"
         );
+        assert_eq!(address.id(), "1700000000000000000000000000000a");
         assert_eq!(address.port(), 27_983);
     }
 

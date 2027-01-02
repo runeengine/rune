@@ -64,7 +64,9 @@ and the binary is `rune`.
     as Godot, in its `assets`. It is served on this machine and opened in the browser, without a
     toolchain (`RUNE_WEB_OPEN=0` only says where). Experimental (see
     [`docs/design/web-exports.md`](https://github.com/runeengine/rune/blob/main/docs/design/web-exports.md)).
-    Saves are kept in the browser, by the directory of the project. For an rpak it is remembered in
+    With `RUNE_HTML_ENGINE=<directory>` it has a window of its own instead, on Linux, in an engine that has to
+    be [built](https://github.com/runeengine/rune/tree/main/crates/rune_html) for now; `--web` then still
+    takes the browser. Saves are kept by the browser or in `~/.rune/html`, by the directory of the project. For an rpak it is remembered in
     `~/.rune/html` which saves it has; if another file of the same name was run before, it asks whether
     to continue with the saves of that one.
   - The project's directory and requirement are remembered in `toolchains/projects.toml`,
@@ -122,7 +124,7 @@ and the binary is `rune`.
   writes are not there. If a config is not valid, it then fails as `rune run` does.
 - `rune self uninstall [--yes] [--keep-data] [--dry-run]`: undoes what Rune's installers did: removes the executable, what
   they added to `PATH` (lines in shell profiles, or the user's `PATH` on Windows) and their
-  receipt. It asks first, then whether to delete the runtimes, mods and credentials in `~/.rune`
+  receipt. It asks first, then whether to delete the runtimes, mods, credentials and saves of games in `~/.rune`
   too (yes by default). `--yes` does both without asking; `--keep-data` keeps them. Files there
   that are not Rune's always stay.
   - `--dry-run` only says what would be removed, as if every question were answered with yes.

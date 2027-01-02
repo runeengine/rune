@@ -154,7 +154,8 @@ fn uninstall(yes: bool, keep_data: bool, dry_run: bool) -> Result<(), String> {
         {
             delete_data = ask(
                 &format!(
-                    "Also delete the installed runtimes, mods and registry tokens in {}?",
+                    "Also delete the installed runtimes, mods, registry tokens and the saves of \
+                     games in {}?",
                     data.root.display()
                 ),
                 true,

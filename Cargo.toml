@@ -85,6 +85,8 @@ toml_edit = "0.25.22"
 
 # Command line
 carapace_spec_clap = "1.2.3"
+# The engine that web exports run in. Its version names the CEF that it is built for.
+cef = { version = "=154.5.0", default-features = false }
 clap = { version = "4.5.48", features = ["derive"] }
 clap_complete = "4.6.5"
 clap_usage = "5.0.0"

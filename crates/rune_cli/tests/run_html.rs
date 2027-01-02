@@ -27,7 +27,8 @@ fn rune(dir: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rune"));
     command
         .env("RUNE_HOME", dir.join("home"))
-        .env("RUNE_WEB_OPEN", "0");
+        .env("RUNE_WEB_OPEN", "0")
+        .env_remove("RUNE_HTML_ENGINE");
     command
 }
 
@@ -57,13 +58,17 @@ fn start(dir: &Path) -> Game {
 
 /// Runs the project or rpak at `path`, with the Rune home in `dir`.
 fn start_path(dir: &Path, path: &Path) -> Game {
+    start_with(dir, |command| {
+        command.arg("run").arg(path);
+    })
+}
+
+/// Runs what `args` adds to the command, with the Rune home in `dir`.
+fn start_with(dir: &Path, args: impl FnOnce(&mut Command)) -> Game {
     let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-    let mut process = rune(dir)
-        .arg("run")
-        .arg(path)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut command = rune(dir);
+    args(&mut command);
+    let mut process = command.stdout(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(process.stdout.take().unwrap()).lines();
     let url = lines
         .by_ref()
@@ -328,4 +333,78 @@ fn inspecting_says_whether_a_game_goes_online() {
         assert!(shown.contains(&lines), "{shown}");
         assert!(!shown.contains("\nrune:"), "{shown}");
     }
+}
+
+/// An engine whose window does what `script` says, in a directory of its own.
+#[cfg(unix)]
+fn engine(script: &str) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("rune-html");
+    fs::write(&exe, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    dir
+}
+
+#[cfg(unix)]
+#[test]
+fn an_engine_shows_the_game_until_its_window_is_closed() {
+    let _running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let manifest = MANIFEST.replace("version", "title = \"My Game\"\nversion");
+    let project = project(&manifest);
+    let dir = project.path();
+    let run = |engine: &Path, path: &Path| {
+        let mut command = rune(dir);
+        command.env("RUNE_HTML_ENGINE", engine).arg("run").arg(path);
+        command.output().unwrap()
+    };
+
+    let prints = engine(r#"printf '%s\n' "$@""#);
+    let output = run(prints.path(), dir);
+    assert!(output.status.success());
+    let printed = String::from_utf8(output.stdout).unwrap();
+    let args: Vec<_> = printed
+        .lines()
+        .skip_while(|line| *line != "--url")
+        .collect();
+    let [_, url, "--title", "My Game", "--store", store, "--author"] = args[..] else {
+        panic!("{printed}");
+    };
+    let id = url
+        .strip_prefix("http://")
+        .unwrap()
+        .split('.')
+        .next()
+        .unwrap();
+    assert_eq!(Path::new(store), dir.join("home/html").join(id));
+
+    // Whoever plays it has no use for the tools of whoever makes it.
+    assert!(pack(dir, "game.rpak").status.success());
+    let output = run(prints.path(), &dir.join("game.rpak"));
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert!(printed.contains("My Game"), "{printed}");
+    assert!(!printed.contains("--author"), "{printed}");
+
+    let fails = engine("exit 3");
+    let output = run(fails.path(), dir);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exit status: 3"));
+
+    let output = run(&dir.join("nowhere"), dir);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("RUNE_HTML_ENGINE"));
+}
+
+#[test]
+fn a_game_can_be_opened_in_the_browser_in_spite_of_an_engine() {
+    let project = project(MANIFEST);
+    let dir = project.path();
+    let game = start_with(dir, |command| {
+        command
+            .env("RUNE_HTML_ENGINE", "nowhere")
+            .args(["run", "--web"]);
+        command.arg(dir);
+    });
+    assert!(game.get("/index.html").0.starts_with("http/1.1 200"));
 }

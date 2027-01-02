@@ -42,7 +42,7 @@ this.
 |---|---|
 | CEF | The files of its "minimal" build |
 | `rune-html` | The window of [`rune run`](#rune-run) |
-| The program for CEF's other processes | Used by both |
+| The program for CEF's other processes | For the launcher. `rune-html` is its own |
 
 ### Updates
 
@@ -117,7 +117,9 @@ them, and hours of building for each update.
   other sites are refused; a link to one is opened in the user's browser after a question that shows
   its address.
 - **No connections of the engine's own**: Chromium looks for updates, and lists of bad sites, by
-  itself. These are turned off, as they have no use here.
+  itself. These are turned off, as they have no use here. There is no one switch for it: in CEF 154,
+  sign-in, the search engine and the time each asked Google until they were turned off by name. Each
+  new series has to be checked for others, which is a test for [the workflow](#updates).
 
 Serving from a scheme of ours, such as `rpak://game/`, would need no port. In WebKit such a page
 cannot have [threads](web-exports.md#threads), and with CEF it was not tried. HTTP is there already,
@@ -126,17 +128,27 @@ so it stays.
 ## `rune run`
 
 `rune` starts the server, and then `rune-html` with the address, the store and the title. That makes
-one window with CEF's own view in it.
+one window with CEF's own view in it. So far this is on Linux only, and with an engine that is built
+by hand (see [its README](../../crates/rune_html/README.md)). Without one, the game is opened in the
+browser.
 
 - **`rune` itself gets no new dependency**. It starts a program, as it does `rune-rt`.
-- **When the window is closed**, `rune-html` ends, and `rune` with it. Ctrl+C closes the window.
+- **When the window is closed**, `rune-html` ends, and `rune` with it. The other way around, `rune`
+  holds the standard input of `rune-html` open, which closes the window once that ends. So no window
+  is left if `rune` is killed.
 - **The title** is that of the project. The window starts at 1280×720, can be resized, and F11 makes
   it fullscreen.
 - **The store** is `~/.rune/html/<id>`. `rune` can remove it, which it cannot do with saves in the
-  user's browser.
-- **Developer tools** open with `--devtools`, for authors.
-- **`--browser`** opens the game in the user's browser, as now: to try it there, and for systems
-  without an engine. The saves are then others.
+  user's browser. `rune self uninstall` does so, after a question that says it.
+- **Developer tools** open with F12, and Ctrl+R reloads, but only for a project directory: who plays
+  an rpak has no use for them.
+- **`--web`** opens the game in the user's browser, as now. The saves are then others.
+- **An address that the game wants to open** is only printed for now. The question
+  [above](#what-both-share) is to be made.
+
+CEF has two styles of browser. In the plain one, "Alloy", a page cannot capture the mouse. So the
+window has the one of Chrome, which can, and tells the user that Esc ends it. It also brings all the
+commands of Chrome, such as Ctrl+T for a tab: `rune-html` refuses every one.
 
 A project directory can still be changed while it runs: reloading shows the changes.
 
@@ -231,8 +243,8 @@ most jobs of CI, have no use for that. So it is behind a feature, `cef`, which i
 
 - `rune_html` has its executable only with the feature.
 - `rpak_launcher` builds without it too, and then says that it cannot run games of `html`.
-- CI builds both with the feature in a job of its own, when they or what they depend on change. CEF
-  is kept in a cache there.
+- CI builds both with the feature in a workflow of its own, when they change, and downloads CEF each
+  time. A cache would take much of the space that GitHub gives the repository.
 
 Leaving them out of `default-members` would not do: CI builds the whole workspace. In a workspace of
 their own they would have another `Cargo.lock`, and the [check of
@@ -259,14 +271,14 @@ versions](toolchains.md#keeping-releases-in-lockstep) would not see them.
 ## Steps
 
 1. Done: `rpak_saves` and `rpak_html_server`, moved out of `rune_cli`. Nothing changed for users.
-2. `rune-html`, and `rune run` with an engine that is linked by hand, as toolchains can be.
+2. Done on Linux: `rune-html`, and `rune run` with an engine that is built by hand.
 3. The sandbox, on all three systems. Nothing is given to others before.
 4. The engine's archives, its index and key, and [the workflow](#updates) that updates them.
 5. The game as a screen of the launcher, once there is a portal to come back to.
 
 ### What was tried
 
-In January 2027, on Linux with X11, without a graphics card, and without the sandbox:
+In January 2027, on Linux with X11 and without a graphics card. The first and last had no sandbox:
 
 | With `bevy_cef` 0.15.1, Bevy 0.20 and CEF 154, in one window | |
 |---|---|
@@ -278,6 +290,14 @@ In January 2027, on Linux with X11, without a graphics card, and without the san
 | Capturing the mouse | Fails by itself. Works with a script as [above](#capturing-the-mouse), on a small page of ours |
 | Sounds in AAC | Not played |
 | The same program with CEF 158 in place of 154, not built again | Starts. Clicks, keys, fullscreen and capturing the mouse work, on the same page |
+
+| With `rune-html`, CEF 154 and the sandbox on, as a user who may have namespaces | |
+|---|---|
+| Godot 4.4.1 with and without threads, GDevelop's "Platformer" | Start. Godot's saves are there the next time, also after `rune` was killed |
+| Capturing the mouse, fullscreen, questions of the page | Work, on a small page of ours |
+| Other sites, other windows, downloads, commands of Chrome | Refused |
+| Connections of the engine's own | None left in 40 seconds |
+| Without namespaces, or as root | The game is not started |
 
 | Otherwise | |
 |---|---|
