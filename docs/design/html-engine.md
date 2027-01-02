@@ -210,15 +210,15 @@ anything is released](#steps), and Linux is where it is least clear.
 | Where | What |
 |---|---|
 | [`rpak_site`](../../crates/rpak_site) | The contract, as now |
-| `rpak_saves`, a new shared crate | Which game an rpak is, by its [identity](web-exports.md#identity), which saves a file has, and removing them. From `html_saves.rs` and `html.rs` of `rune_cli` |
-| `rpak_html_server`, a new shared crate | The server, and the address of a game. From `html.rs` of `rune_cli` |
+| [`rpak_saves`](../../crates/rpak_saves) | Which game an rpak is, by its [identity](web-exports.md#identity), and which saves a file has. Listing and removing them is to follow with the launcher |
+| [`rpak_html_server`](../../crates/rpak_html_server) | The server, and the address of a game. |
 | `rune_html`, a new executable | The native window, with [`cef`](https://github.com/tauri-apps/cef-rs) |
 | `rune_cli` | Getting the engine, starting `rune-html`, asking in the terminal |
 | `rpak_launcher` | The game as a screen: `bevy_cef`, capturing the mouse, the menu |
 
-The two new shared crates do not know each other. `rpak_saves` makes the hash that stands for a
-game. Its caller gives that to `rpak_html_server`, which makes the address from it, and names the
-store after it.
+The two shared crates `rpak_saves` and `rpak_html_server` do not know each other. `rpak_saves` makes
+the hash that stands for a game. Its caller gives that to `rpak_html_server`, which makes the
+address from it, and names the store after it.
 
 - **Saves are not only for a server**: the launcher lists and removes them while no game runs.
 - **Questions are left to the caller**: `rpak_saves` says that there is something to ask, and is
@@ -258,7 +258,7 @@ versions](toolchains.md#keeping-releases-in-lockstep) would not see them.
 
 ## Steps
 
-1. `rpak_saves` and `rpak_html_server`, moved out of `rune_cli`. Nothing changes for users.
+1. Done: `rpak_saves` and `rpak_html_server`, moved out of `rune_cli`. Nothing changed for users.
 2. `rune-html`, and `rune run` with an engine that is linked by hand, as toolchains can be.
 3. The sandbox, on all three systems. Nothing is given to others before.
 4. The engine's archives, its index and key, and [the workflow](#updates) that updates them.
