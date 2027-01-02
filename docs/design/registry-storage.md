@@ -100,14 +100,15 @@ popular game would cost more for reading than it saves.
 
 ### Archives
 
-They are made when asked for: blobs are unpacked, put into a tar, and compressed as the client asks with `Accept-Encoding` or a
-parameter. If it does not ask, they get fast zstd. They are not stored, only kept in the cache.
+They are made when asked for: blobs are unpacked, put into a tar, and compressed in the one way that was [chosen when
+publishing](archive-compression.md#in-a-registry). A client cannot ask for another. They are not stored, only kept in the cache, which so has one
+of each version.
 
 Their bytes can differ each time, so nothing may depend on them. Clients check [the content
 hash](archive-compression.md#what-identifies-a-package).
 
-**One file** is sent as it is stored if the client can read that, and else unpacked and compressed with gzip for
-browsers. Differences are always made whole first.
+**One file** has one form too, for the same reason: gzip, with `Content-Encoding`, as every browser undoes that. It cannot be what was chosen for
+a version, as versions with different ones share files.
 
 ## One bucket
 
@@ -144,7 +145,7 @@ Pro plans. So the client takes it apart:
 1. It sends the index. The registry answers which blobs are missing, and holds those it has for this upload, for a day.
 2. It sends each missing blob, large ones in parts.
 3. The blob Worker unpacks and hashes what arrives, as a stream, and stores it only if the hash and size are right.
-4. The client asks to publish. The registry reads the manifest, lockfile, configs, scenes and schemas, and makes the checks
+4. The client asks to publish, and says [how archives are to be compressed](archive-compression.md#in-a-registry). The registry reads the manifest, lockfile, configs, scenes and schemas, and makes the checks
    that reading an archive does.
 5. Mods that are left out have to be from a registry where [they can be](rpak-mods.md#known-registries), which has to have them with the
    name, version and content hash of the lockfile. Those of any other have to be in the rpak. If the files of one are not
