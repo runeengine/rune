@@ -190,7 +190,8 @@ still be downloaded. Yanking every version says something else, that they are no
 
 JSR limits how many scopes an account has, how many packages a scope creates in a week and how often
 it publishes. A public registry needs such limits against names being taken in bulk; a self-hosted
-one may turn them off.
+one may turn them off. How much an account may publish and store
+is in [Storing each file once](registry-storage.md#limits-for-each-account).
 
 ## Later, if at all
 

@@ -81,7 +81,8 @@ with `Content-Encoding`, which the browser undoes before the page sees it.
 This loses something: a static host may not compress files it knows nothing about, and blobs have no
 file extension. The download of everything can then be larger than the archive. PNG, Ogg and the
 like do not compress anyway; mods and uncompressed models do. See [Open
-questions](#open-questions).
+questions](#open-questions). Registries store and send blobs [compressed with
+Brotli](registry-storage.md#sending-files).
 
 ## Getting a build
 
@@ -96,7 +97,9 @@ questions](#open-questions).
    [removed](#removing).
 5. **Download the blobs that are missing**, a few at a time. Each is streamed to `<sha256>.partial`,
    without ever being whole in memory, and hashed on the way. It is stopped if it goes over `size`,
-   and renamed to `<sha256>` only if the hash is right.
+   and renamed to `<sha256>` only if the hash is right. For an index from a registry there are [two
+   addresses](registry-storage.md#sending-files): what the first does not have (404) is asked for at the
+   second. The registry gives both beside the index, which is a blob itself and cannot say it.
 6. **Compile the mods** that are not compiled yet, then record the build as complete.
 7. **Start** the runtime with a `File` for each asset path, taken from the blobs.
 

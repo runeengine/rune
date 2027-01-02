@@ -24,7 +24,8 @@ rune pack --compression xz
 
 - **It is a list, not whatever one likes**: a mod that somebody's tools cannot read would be of no use to them. A new
   way is added to the specification and to every reader first, and used by writers after that.
-- **Brotli is not in it**, as nothing at its start tells what it is.
+- **Brotli is not in it**, as nothing at its start tells what it is. Registries send [single files](registry-storage.md#sending-files) with
+  it, where a header says so.
 - **Files are still called `.rmod` and `.rpak`.** What is in them is the same.
 - **Several frames, streams or members after another** are read as one, as the tools of each format do.
 

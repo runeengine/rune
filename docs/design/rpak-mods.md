@@ -139,6 +139,7 @@ cannot tell what went wrong.
 - **No credentials**: with `*`, browsers send no cookies along.
 - **No preflight** is needed, as these are `GET` requests without headers of their own.
 - It is in `rmod_registry`, so that registries of others have it too.
+- **Single files** come from [a domain of their own](registry-storage.md#sending-files), where it is a setting of the bucket.
 
 Downloads never change, so they get `Cache-Control: public, max-age=31536000, immutable`. The index is asked for
 again each time, as it says what is yanked. Other known registries have to do the same.
