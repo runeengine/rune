@@ -20,30 +20,33 @@ different people.
 | Written | The mod |
 |---|---|
 | `@alice/enemies` | The one in `rmod.io` |
-| `mods.example.com/@alice/enemies` | The one in the registry of that host |
+| `mods.example.com:@alice/enemies` | The one in the registry of that host |
 | `enemies` | One in no registry: given by `path`, or added to the store by hand. As today |
 
 ```toml
 [mods]
 enemies = "@alice/enemies@0.1"
-bosses = "mods.example.com/@alice/enemies@2"
+bosses = "mods.example.com:@alice/enemies@2"
 ```
 
 **This is the whole name, wherever a mod is named**: `name` in its own `rmod.toml`, `[mods]`, `[dependencies]`, `rpak.lock`, `deps/`, the
 store, components and messages. Two mods are the same if their names are the same text, as now. So nothing else has to learn of
 registries: the two mods above are as different as `@alice/enemies` and `@bob/enemies`, and a project can have both.
 
+**Only in paths is the `:` a `/`**, as Windows allows none in the name of a file, and [the format](../spec/rmod.md#paths) none in a path.
+Each can be told from the other, as a scope starts with `@` and a host does not:
+
 ```text
 deps/mods.example.com/@alice/enemies/rmod.toml
-rmod:component/mods.example.com/@alice/enemies/enemy
+rmod:component/mods.example.com:@alice/enemies/enemy
 ```
 
 ### Rules
 
-- **The host** is a DNS name in lowercase, with at least one `.`, in its ASCII form. It has no port, path or scheme. So it cannot
+- **The host** is a DNS name in lowercase, with at least one `.`, in its ASCII form. It has no port, path or scheme, and a `:` after it. So it cannot
   be taken for a bare name, which has no `.`, nor for a scope, which starts with `@`.
 - **A name with a host has a scope**: registries only take mods in one.
-- **`rmod.io/` is refused**, as each mod is to have one name only.
+- **`rmod.io:` is refused**, as each mod is to have one name only.
 - **A name means the same everywhere**, in a project, in a mod, and in whichever registry that mod is. A mod in
   `mods.example.com` that depends on `@bob/paths` gets the one in `rmod.io`, and writes the host for one beside it.
 - **Scopes belong to a registry.** `@alice` in two of them need not be the same person. So whatever shows a name shows the
@@ -71,7 +74,7 @@ The name stays that of the registry, whatever it is reached by. The entries of t
 
 ```toml
 [[mod]]
-name = "mods.example.com/@alice/enemies"
+name = "mods.example.com:@alice/enemies"
 version = "2.0.1"
 source = "registry"
 content_hash = "6ee4d01132d13faddfa7c3348109faa9069c4e772ba5fd8b2f164b5627023517"
@@ -98,7 +101,7 @@ Mods can come from releases on GitHub too, without a registry. Nothing does this
 
 ```toml
 [mods]
-enemies = "github.com/@alice/enemies@0.1"     # github.com/alice/enemies
+enemies = "github.com:@alice/enemies@0.1"     # github.com/alice/enemies
 ```
 
 | | |
@@ -143,7 +146,9 @@ for projects only, with a `source` of its own in the lockfile, and such mods are
 
 - **A short name for each registry**, as in `other:@alice/enemies`: someone has to hand them out, and one's own registry would have
   none, or one that means something else elsewhere. Hosts are handed out already. Names get longer, but
-  are written once, with a short alias. `:` cannot be in the path of a file on Windows either.
+  are written once, with a short alias.
+- **A `/` after the host**, as in `github.com/@alice/enemies`: names would be the same in paths. But it looks like an address, which it is
+  not, and where the registry ends and the name in it begins is harder to see.
 - **A field**, as in `{ name = "@alice/enemies", registry = "..." }`: all that knows a mod by its name would need
   both, compiled mods too, which name components as text.
 - **Leaving it to the project** to say which registry a scope is from: the same published mod would then get other dependencies in each
