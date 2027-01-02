@@ -9,7 +9,8 @@ buckets that they share, and remove those that nothing needs any more.
 
 **Storage comes first.** It is paid for every month, for as long as a version exists. Computing and requests are paid once for
 each use. So where they are at odds, this design takes what stores less, even if it computes, reads or writes more. The one
-exception is that whole files are stored [as they are sent](#encodings), which takes 2 to 5% more than the smallest there is.
+exception is that whole files are stored [as they are sent](#encodings), at a level that does not take long, which takes 15 to 20% more than the
+smallest there is.
 
 ## Words
 
@@ -70,22 +71,22 @@ three ways. It has nothing to do with [how the package was compressed](archive-c
 
 1. **When it is published**, a file is compressed with Brotli at a fast level (5), so that publishing does not wait. If that does not save at least
    1%, it is stored plain, and stays so.
-2. **Later, a job** replaces it with Brotli at the highest level (11), or with a difference. It reads the new object back and
+2. **Later, a job** replaces it with Brotli at a higher level (9), or with a difference. It reads the new object back and
    checks its hash before the old one goes.
 3. **Files that wait for the job are watched.** What is to be done is recorded with the blob, not only in a queue. A job that fails is
    run again, a regular search finds what was forgotten, and somebody is told when files wait for more than two days
    without [a limit](#limits-for-each-account) being the reason.
 
-The window of Brotli is at most 16 MiB (`lgwin` 24), as browsers take no larger one. The job runs in a Cloudflare Container, started from a
-queue, as the highest level would take a Worker too long.
+The window of Brotli is 4 MiB (`lgwin` 22). One of 16 MiB, the largest that browsers take, was slower at level 9 and made nothing smaller.
+The job runs in a Cloudflare Container, started from a queue, as making differences takes too much memory for a Worker.
 
 Two versions after another of three wasm files from npm, in bytes:
 
-| | Plain | gzip 6, as today | Brotli 5 | Brotli 11 | xz 9e | Difference |
+| | Plain | gzip 6, as today | Brotli 5 | Brotli 9 | xz 9e | Difference |
 |---|---|---|---|---|---|---|
-| esbuild 0.28.2 | 13,978,850 | 3,783,875 | 3,162,977 | 2,678,528 | 2,615,800 | 707,113 |
-| resvg 2.6.2 | 2,478,606 | 950,547 | 829,989 | 692,224 | 680,308 | 871 |
-| tree-sitter 0.27.3 | 848,024 | 306,420 | 277,745 | 247,425 | 236,756 | 116,164 |
+| esbuild 0.28.2 | 13,978,850 | 3,783,875 | 3,162,977 | 3,063,452 | 2,615,800 | 707,113 |
+| resvg 2.6.2 | 2,478,606 | 950,547 | 829,989 | 813,683 | 680,308 | 871 |
+| tree-sitter 0.27.3 | 848,024 | 306,420 | 277,745 | 272,034 | 236,756 | 116,164 |
 
 The differences here are from the older version to the newer. The other way around, as below, it was 688,585 for esbuild. These are small
 steps between versions, and not mods of Rune, which have to be measured. Images and sound that are compressed already will gain little.
@@ -97,7 +98,7 @@ How fast the levels are, for esbuild on one core of a cloud machine:
 | Bytes | 4,209,985 | 3,482,718 | 3,162,977 | 3,130,271 | 3,063,452 | 2,778,308 | 2,678,528 |
 | MB of plain contents per second | 194 | 56 | 33 | 25 | 9 | 0.7 | 0.4 |
 
-Level 5 is the last before it gets slow for little gain. `workerd`, which Workers run on, took 0.4 seconds for the same file and made
+Level 5 is the last before it gets slow for little gain, and 9 the last before it gets very slow. `workerd`, which Workers run on, took 0.4 seconds for the same file and made
 the same bytes.
 
 ### Differences
@@ -116,7 +117,7 @@ contain stays whole, as a shared file is likely to be read, and no single order 
 several versions, this goes from the highest of them. Without such a file it stays whole, as does the highest prerelease when it is above the
 newest release.
 
-- **Only where it is the smallest**, compared with Brotli at the highest level.
+- **Only where it is the smallest**, compared with Brotli at level 9.
 - **Chains end**: after 16 differences comes a whole blob. Reading the oldest takes 17 reads, and time for each step.
 - **Only if both files together have at most 64 MiB**, as unpacking needs both in memory. Larger ones are stored whole.
 - **Never in a circle**: a file can change back, so that an old blob is in a newer version again. Before storing a difference, the
@@ -299,8 +300,8 @@ An account is one of [those shared by the registries](shared-accounts.md), so th
 - **For all accounts together** there are limits for each day too, as many accounts could be made to get around these. Somebody is told
   before they are reached, and when they are. Publishing is then refused, or the job waits, for everyone without raised limits.
 
-The job gets through about 0.4 MB a second, so 10 minutes are some 250 MB of plain contents and 60 minutes some 1.5 GB. Someone who
-publishes as much as they may each day has more and more files waiting, which are then larger than they could be.
+The job gets through about 8 MB a second with Brotli, and 1.5 MB with differences. So 10 minutes are some 5 GB of plain contents with the
+first and 0.9 GB with the second, and 60 minutes some 30 GB and 5 GB. Only who replaces many files every day has to wait.
 
 ## What it costs
 
@@ -323,17 +324,18 @@ Storage gets cheaper, and reading dearer where the cache has nothing, as R2 char
 
 | esbuild | Takes | Costs | Saves, next to Brotli 5 | Pays off after |
 |---|---|---|---|---|
-| Brotli 11 | 33 s | $0.0012 | 0.48 MB, $0.000009 a month | Some 11 years |
+| Brotli 9 | 1.7 s | $0.00006 | 0.10 MB, $0.0000018 a month | Some 3 years |
 | Difference | 10 s | $0.0003 | 2.47 MB, $0.000046 a month | 7 months |
 
-Cloudflare's paid plan includes 250 minutes a month at that size, which is enough for some 350 such files with both. Brotli 11 also makes
-downloads smaller. Level 9 would take 1.5 seconds and save 0.10 MB.
+Cloudflare's paid plan includes 250 minutes a month at that size, which is enough for some 1,300 such files with both.
+
+**Not level 11**: it would save another 0.38 MB, but takes 33 seconds, and storing less would only pay for that after some 11 years.
 
 ## Why not
 
 - **Unpacking archives in the Worker** as they come: this is what is done for mods, but rpaks do not fit in its memory, and
   all of one would be uploaded for each change.
-- **xz, or whatever is smallest, for whole files**: it takes 2 to 4% less than Brotli, but browsers do not undo it, so that each file would have
+- **xz, or whatever is smallest, for whole files**: it takes 13 to 16% less than Brotli at level 9, but browsers do not undo it, so that each file would have
   to be compressed again to be sent.
 - **gzip for single files**: every client knows it, but it is larger, and would be another form than the stored one.
 - **Differences for files that several packages contain**: each has another order of versions, and a change in one package could make files
@@ -354,7 +356,7 @@ downloads smaller. Level 9 would take 1.5 seconds and save 0.10 MB.
 3. The rpak registry on top of it, which has no uploads to change yet, with the [limits](#limits-for-each-account).
 4. The rmod registry stores files there. It has to before rpaks can be published that leave mods out, and bundled ones
    made. As [nothing has to stay compatible](../../CONTRIBUTING.md#compatibility), mods are published again.
-5. The job: first differences, which save the most, then Brotli at the highest level, then Infrequent Access. Each is of use by itself, and works on what is
+5. The job: first differences, which save the most, then Brotli at level 9, then Infrequent Access. Each is of use by itself, and works on what is
    stored already.
 6. Removing.
 
@@ -366,7 +368,8 @@ downloads smaller. Level 9 would take 1.5 seconds and save 0.10 MB.
 - **Differences for clients**: one that has the version before could get just the difference.
 - **16 steps, 64 MiB**, the 1% for plain files and the limits for accounts are guesses, and those for all accounts together have no
   numbers yet.
-- **Whether the highest level of Brotli is worth it**, [as it pays off so late](#what-it-costs).
+- **Level 9 when publishing already**: it is fast enough for that, perhaps in a Worker too. Whole files would then be done at once, and the job
+  would only make differences.
 - **Versions cannot be deleted**, so an account that has reached what it may store can only ask for more.
 - **One Durable Object for everything** is simple, but its storage ends at 10 GB. Splitting it by the first digits of the
   hash would do, as each blob is decided on by itself.
