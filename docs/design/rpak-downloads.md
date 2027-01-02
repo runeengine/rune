@@ -222,7 +222,7 @@ Each is of use without the next.
 
 ## Open questions
 
-- **Compressed blobs**: whether to also store some compressed, with a field in the index saying
+- **Compressed blobs**, where no registry [takes care of it](registry-storage.md#encodings): whether to also store some compressed, with a field in the index saying
   how, for hosts that do not compress. Measure with a real game first.
 - **Large files that change a little**: a 500 MB file is downloaded whole. Splitting files into
   chunks would help, but only where a change leaves most bytes alone, which compressed assets do
