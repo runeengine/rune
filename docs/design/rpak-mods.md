@@ -51,10 +51,36 @@ for project directories. Here it must take only what is locked, and fail where t
 Whoever makes an rpak writes its lockfile, and so the addresses in it. Opening a file must not make a machine
 send requests to wherever it says, such as to a server in the user's own network.
 
-- **Asked**: the official registry, and those that the user has set up.
+- **Asked**: the [known registries](#known-registries), and those that the user has set up.
 - **Any other**: refused, naming the registry and the mods that are wanted from it.
-- **`rune pack` leaves out only mods of the official registry** unless told otherwise, so that what it makes runs
-  for everyone.
+- **`rune pack` leaves out only mods of known registries** unless told otherwise, so that what it makes runs
+  for everyone. It says which mods it put in because their registry is not one.
+
+### Known registries
+
+There can be more than one registry that everyone is expected to reach, as JSR came to be next to npm. So no rule here is
+about one registry: they are about a list, which has only `https://rmod.io` at first. Adding another is a change to the
+list, not to the format.
+
+- **Nothing in an rpak says that a registry is known.** The lockfile has the address of the one each mod is from, and mods of
+  several can be in one project.
+- **The list comes with Rune**, and is given to `rpak` and `scribe` by what uses them, as
+  [all that is Rune's own](rpak-format.md#what-the-crates-know-of-runtimes). Another runtime can have another list.
+- **An older Rune does not know a newer registry.** It refuses as above, and says that a newer Rune may know it, or that
+  the user can add it.
+
+To be on it, a registry
+
+- keeps every version, with the same files, for good;
+- can be read by anyone, over HTTPS and [from any page](#what-the-registry-has-to-allow);
+- is run by someone who answers for what is in it, and removes malware.
+
+Each entry says two things apart: whether the registry is asked, and whether `rune pack` leaves its mods out. One that is
+to go from the list first loses only the second, so that rpaks that are around still run.
+
+**Another API** than that of [`rmod_api`](../../crates/rmod_api) is possible. `registry+` in the lockfile means that one, so another
+gets a word of its own there, and a client in scribe and in the page. All else stays, since files are checked by content hash
+wherever they are from.
 
 ### When it fails
 
@@ -94,7 +120,7 @@ only where there is no compiled one from this build of jco.
 - **Which registries**: a page exported with an rpak may ask those its lockfile names, as whoever put it up chose
   both. One that opens any file goes by [the rule above](#which-registries-are-asked).
 - **A content security policy** of the site has to allow connecting to the registry.
-- **The registry learns** the address of whoever plays, and which mods. Whoever puts up a page should know that.
+- **Each registry learns** the address of whoever plays, and which mods. Whoever puts up a page should know that.
 
 ### What the registry has to allow
 
@@ -108,13 +134,13 @@ cannot tell what went wrong.
 - It is in `rmod_registry`, so that registries of others have it too.
 
 Downloads never change, so they get `Cache-Control: public, max-age=31536000, immutable`. The index is asked for
-again each time, as it says what is yanked.
+again each time, as it says what is yanked. Other known registries have to do the same.
 
 ## When to bundle
 
 With an option of `rune pack`, such as `--bundled`, and never by itself:
 
-- without a network, or in one that cannot reach the registry;
+- without a network, or in one that cannot reach the registries;
 - on a site that does not allow other connections;
 - to keep a project for long, or hand it to someone as one file that is sure to run.
 
@@ -124,7 +150,7 @@ A registry for rpaks can offer a bundled one of each version as a download. It
 ## What it costs
 
 - **The first run needs a network.** Today running an rpak needs no registry. That only stays so for bundled ones.
-- **Projects depend on the registry for as long as they are played.** That versions are never deleted becomes
+- **Projects depend on each registry they have mods from, for as long as they are played.** That versions are never deleted becomes
   more important. Where one has to be, for legal reasons or malware, the rpaks without it no longer run.
 
 ## Why not
@@ -152,6 +178,12 @@ them.
 
 ## Open questions
 
+- **The same name in two registries**: `@alice/enemies` can be someone else's in each. The lockfile tells them apart, but
+  `[mods]` and the dependencies of mods have only the name, and a project can have [only one mod of
+  it](../spec/rpak.md#what-mods-depend-on). It has to be settled before there is a second registry: how a name says which
+  one it means, and whether the two can be in one project.
+- **A list that is updated by itself**, signed as the [index of runtimes](releasing.md) is, so that an older Rune learns of a
+  newer registry.
 - **Mirrors**: whether a registry that is gone can be replaced by another with the same files. The content hash
   would make that safe.
 - **Mods of private registries** in a browser: they would need a token in the page.

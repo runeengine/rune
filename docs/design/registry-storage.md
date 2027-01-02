@@ -104,8 +104,9 @@ Pro plans. So the client takes it apart:
    as it has to would break archives, and stores it only if the hash and size are right.
 4. The client asks to publish. The registry reads the manifest, lockfile, configs, scenes and schemas, and makes the checks
    that reading an archive does.
-5. Mods that are left out have to be in the rmod registry, with the name, version and content hash of the lockfile.
-   Those of other registries have to be in the rpak.
+5. Mods that are left out have to be from a [known registry](rpak-mods.md#known-registries), which has to have them with the
+   name, version and content hash of the lockfile. Those of any other have to be in the rpak. If the files of one are not
+   stored here yet, as it is from a registry that does not share the bucket, they are downloaded and stored.
 6. The blobs are marked as needed by this version, and only then is it recorded.
 
 **A blob counts as there only if something published needs it.** Otherwise one could find out what somebody else is
@@ -122,8 +123,8 @@ repeated or lost would make a count wrong, and with one too low, files in use ar
 
 - **Who needs a blob is recorded**, as pairs of a blob and a holder: a published version, or an upload, which ends by
   itself. Adding or removing the same pair twice changes nothing.
-- **A published rpak holds** its index and files, and the listings and files of the mods it leaves out. A bundled one can
-  then be made for as long as the rpak is there.
+- **A published rpak holds** its index and files, and the listings and files of the mods it leaves out, whichever registry
+  they are from. A bundled one can then be made for as long as the rpak is there, even if that registry is not.
 - **A blob without a holder is not removed at once**, but after seven days, if it still has none.
 - **One Durable Object decides**, so that a blob is not removed while an upload is told that it is there. It marks a blob
   before deleting it from R2, and one that is marked counts as missing until that is done.
@@ -182,6 +183,8 @@ Storage gets cheaper, and reading dearer, as R2 charges for each object read ($0
 
 - **One Durable Object for everything** is simple, but its storage ends at 10 GB. Splitting it by the first digits of the
   hash would do, as each blob is decided on by itself.
+- **Mods too large to download in the Worker** from another registry, which may allow more than ours: they could have to be
+  in the rpak.
 - **Limits for each account**: how much one may upload, and how many files an rpak may have.
 - **Making a bundled rpak of thousands of files**: each is a request to R2, of which a Worker can make 10,000 by default.
 
