@@ -329,7 +329,7 @@ Storage gets cheaper, and reading dearer where the cache has nothing, as R2 char
 
 Cloudflare's paid plan includes 250 minutes a month at that size, which is enough for some 1,300 such files with both.
 
-**Not level 11**: it would save another 0.38 MB, but takes 33 seconds, and storing less would only pay for that after some 11 years.
+**Not level 11**: it would save another 0.38 MB, but takes 33 seconds, and storing less would only pay for that after some 13 years.
 
 ## Why not
 
